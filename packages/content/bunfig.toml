@@ -1,0 +1,3 @@
+# `bun test` は test/ の下だけ。ブラウザーのテスト（e2e/）は、ルートの `bun run test:browser`。
+[test]
+root = "./test"

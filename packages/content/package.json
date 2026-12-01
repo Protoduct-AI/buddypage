@@ -1,0 +1,28 @@
+{
+  "name": "@app/content",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "dev": "bun build.ts && wrangler dev --local --port 8789"
+  },
+  "dependencies": {
+    "mermaid": "12.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sucrase": "3.35.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "0.28.2",
+    "typescript": "^7.0.2",
+    "wrangler": "4.167.0"
+  },
+  "exports": {
+    "./protocol": "./src/protocol.ts"
+  }
+}

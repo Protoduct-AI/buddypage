@@ -1,0 +1,39 @@
+{
+  "name": "@app/editor",
+  "private": true,
+  "type": "module",
+  "description": "The document editor behind one package: schema, block IDs, ID-marked Markdown, Yjs mapping (server-safe), and the browser editor.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts",
+    "./import": "./src/import.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@tiptap/core": "3.35.0",
+    "@tiptap/extension-collaboration": "3.35.0",
+    "@tiptap/extension-collaboration-caret": "3.35.0",
+    "@tiptap/extension-link": "3.35.0",
+    "@tiptap/extension-list": "3.35.0",
+    "@tiptap/extension-table": "3.35.0",
+    "@tiptap/extension-unique-id": "3.35.0",
+    "@tiptap/pm": "3.35.0",
+    "@tiptap/starter-kit": "3.35.0",
+    "@tiptap/y-tiptap": "3.3.1",
+    "lib0": "0.2.120",
+    "marked": "17.0.6",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-view": "1.43.1",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "happy-dom": "21.0.4",
+    "miniflare": "5.20261123.0-beta",
+    "typescript": "^7.0.2",
+    "y-protocols": "1.0.7"
+  }
+}

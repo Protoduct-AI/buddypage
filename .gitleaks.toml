@@ -1,0 +1,58 @@
+# 秘密を探す道具 gitleaks の設定（TX-3。docs/threat-model.md の N10）。`bun run check:supply` が読む。
+#
+# 決まり:
+#   - gitleaks の既定の決まり（AWS・GitHub・Cloudflare など、各社の鍵の形と、秘密鍵の PEM）は、全部そのまま使う。
+#   - 例外は「当て推量の決まり generic-api-key」だけに、場所を絞って付ける。形の決まった鍵の決まりは、テストの中でも止まる。
+#   - 例外を足すときは、理由を1行書く。値そのものを、ここに書かない。
+
+[extend]
+useDefault = true
+
+# 手元でできるもの（束・依存・手元の状態）。束は check:supply が別に写して探す。
+[[allowlists]]
+description = "依存・束ねた出力・手元の状態（探す相手ではない）"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)\.wrangler[^/]*/''',
+  '''(^|/)\.bundle-check/''',
+  '''(^|/)packages/[^/]+/dist/''',
+  '''(^|/)packages/calc/gen/''',
+  '''(^|/)playwright-report/''',
+  '''(^|/)test-results/''',
+  '''(^|/)\.setup/''',
+  '''(^|/)bun\.lock$''',
+]
+
+# テストの作り物の印・鍵（「本物でない」と分かる名前と値の見本）。当て推量の決まりだけを外す。
+[[allowlists]]
+description = "テストの作り物の値（generic-api-key だけ外す。形の決まった鍵は止まる）"
+targetRules = ["generic-api-key"]
+paths = [
+  '''\.test\.[cm]?[jt]sx?$''',
+  '''(^|/)packages/[^/]+/test/''',
+  '''(^|/)e2e/''',
+]
+
+# D1 の移行ファイルの指紋（sha256。秘密ではない）。
+[[allowlists]]
+description = "移行ファイルの sha256 の一覧"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)packages/api/drizzle/released\.json$''']
+
+
+# 束ねた出力（check:supply が /tmp の下の bundle-outputs/ に写して探す）。縮めたコードの名前（idempotencyKey など）が、
+# 当て推量の決まりに鍵と見える。形の決まった鍵の決まりは、束でも止まる。
+[[allowlists]]
+description = "束ねた出力の当て推量"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)bundle-outputs/''']
+
+# Excalidraw（@excalidraw/excalidraw）が自分の配布物に持つ、excalidraw.com の Firebase の公開の設定（当社の鍵ではない。
+# ブラウザーに出す前提の値）。その設定の行の、gcp-api-key だけを外す。
+[[allowlists]]
+description = "Excalidraw の配布物の、excalidraw.com の Firebase の公開の設定"
+targetRules = ["gcp-api-key"]
+condition = "AND"
+paths = ['''(^|/)bundle-outputs/[^/]+/assets/excalidraw-[^/]+\.js$''']
+regexTarget = "line"
+regexes = ['''VITE_APP_FIREBASE_CONFIG''']

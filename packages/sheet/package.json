@@ -1,0 +1,26 @@
+{
+  "name": "@app/sheet",
+  "private": true,
+  "type": "module",
+  "description": "The spreadsheet rules behind one package: A1 references to and from IDs, forbidden functions and reference shapes, the first formula check, input reading (yen, times, dates), row/column order keys, limits, and the Yjs storage (cells on @app/ykv), and the IronCalc engine wrapper (separate entry, so the room never loads wasm).",
+  "exports": {
+    ".": "./src/index.ts",
+    "./engine": "./src/engine/index.ts",
+    "./engine-node": "./src/engine/node.ts",
+    "./engine-wasm-url": "./src/engine/wasm-url.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@app/ykv": "workspace:*",
+    "@ironcalc/wasm": "0.9.1",
+    "fractional-indexing": "3.2.0",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

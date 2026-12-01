@@ -1,0 +1,1 @@
+ALTER TABLE `artifacts` ADD `purge_progress` text;

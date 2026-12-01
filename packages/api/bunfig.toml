@@ -1,0 +1,4 @@
+# `bun test` は src/ の下だけを回す。workerd の上のテスト（test/workerd/）は `bun run test:workerd`。
+# 配布用の束を調べるテスト（test/bundle.test.ts）は、package.json の test が名指しで回す。
+[test]
+root = "./src"

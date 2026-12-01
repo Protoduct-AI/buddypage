@@ -1,0 +1,36 @@
+{
+  // 中身の Worker（ページの枠の runner と、配る束。SPEC v07 4.1・4.2）。決まったファイルとヘッダーだけを配る。
+  // 利用者のデータ・ログイン・cookie・D1・R2・KV のつなぎを持たない。**ここに束ねを足さない。**
+  //
+  // 手元: `bun run dev`（束を作ってから、8789 番で立てる。本体は 8787 番、画面の開発は 5173 番）。
+  // 置くときの決まり（セルフホストの手順書。SPEC v07 3b 章の V5、4.8 の P8）:
+  //   - 本体と**別の登録ドメイン**に置くのがいちばんよい（cookie が届かない。Firefox で重いページが本体を固めない）。
+  //     本体が自分のドメインなら、この Worker を workers.dev のホスト名に置けば、別の登録ドメインになる。
+  //   - Cloudflare Access の後ろに置かない（置くと、枠が runner を読めない）。
+  //   - 依頼のヘッダーをログに残さない（下の observability を切ったまま。Logpush も付けない）。
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // 配置の名前（製品の名前ではない）。置くときに置き換える。REPLACE_WITH_WORKER_NAME
+  "name": "app-content-local",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "observability": { "enabled": false },
+  "logpush": false,
+
+  "vars": {
+    // この Worker のオリジン（runner の CSP に入る）。置くときに、自分の値に置き換える。
+    "CONTENT_ORIGIN": "http://localhost:8789",
+    // 本体のオリジン（runner の frame-ancestors に入る）。空白で区切って並べられる。CONTENT_ORIGIN と同じなら、全部を断る。
+    "APP_ORIGINS": "http://localhost:8787 http://localhost:5173"
+  },
+
+  // 配るファイル（build.ts が作る dist/public）。どの依頼も、先にこの Worker が受ける（決まったファイル以外を 404 にし、
+  // ヘッダーを付けるため）。html_handling は "none"（/runner.html を /runner へ移さない）。
+  "assets": {
+    "directory": "./dist/public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
+}

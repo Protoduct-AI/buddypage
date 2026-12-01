@@ -1,0 +1,8 @@
+// workerd のテスト専用（TS-2b）。本体の代わりの Worker と、束ね CALC（計算の Worker。packages/calc/wrangler.jsonc の名前）。
+{
+  "name": "calc-test-caller",
+  "main": "caller.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "services": [{ "binding": "CALC", "service": "app-calc-local" }]
+}

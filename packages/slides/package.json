@@ -1,0 +1,26 @@
+{
+  "name": "@app/slides",
+  "private": true,
+  "type": "module",
+  "description": "The slide-deck rules behind one package: six layouts on a 1280x720 canvas, slots that are document tabs narrowed to a few parts, Markdown to and from a slot, order keys, the slide map on @app/ykv, the deck check, and the overflow estimate (server-safe, no DOM).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
+    "test": "bun test",
+    "measure:browser": "bun scripts/measure-browser.ts"
+  },
+  "dependencies": {
+    "@app/board": "workspace:*",
+    "@app/editor": "workspace:*",
+    "@app/ykv": "workspace:*",
+    "fractional-indexing": "3.2.0",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "miniflare": "5.20261123.0-beta",
+    "typescript": "^7.0.2"
+  }
+}

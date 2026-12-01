@@ -1,0 +1,362 @@
+/* シートの画面（TS-4）の見た目。値は全部トークン（tokens.css）から引く。見本 C: ほぼ白と黒、線は少なく（格子の線は
+   薄い1色だけ）、大きな丸み（外の箱、式の欄、知らせ、タブ）、癖の無いゴシック。暗い見た目は、トークンが替わるだけ。 */
+
+.sheet-grid-wrap {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+
+.sheet-scroller {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: var(--radius-card);
+  background: var(--color-bg-paper);
+  box-shadow: var(--shadow-paper);
+  font-family: var(--font-body);
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  color: var(--color-text);
+  overscroll-behavior: contain;
+  /* 見出しの行と列の下に、スクロールで隠さない（scrollIntoView・焦点の移動。WCAG 2.2 の 2.4.11）。 */
+  /* lint-tokens-ignore: 見出しの高さ（HEAD_H 32px）と幅（HEAD_W 56px）。grid.tsx の数と同じ */
+  scroll-padding: 32px 0 0 56px;
+}
+
+.sheet-sizer {
+  position: relative;
+}
+
+.sheet-cell {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  /* lint-tokens-ignore: 行の高さ（ROW_H 32px）に文字を真ん中で置く */
+  line-height: 32px;
+  border-right: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  cursor: cell;
+  user-select: none;
+}
+.sheet-cell-range {
+  background: var(--color-bg-sunken);
+}
+.sheet-cell-blocked {
+  color: var(--color-text-sub);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption-size);
+  background: var(--color-warn-wash);
+}
+.sheet-cell-error {
+  color: var(--color-danger);
+}
+.sheet-link {
+  color: var(--color-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* 見出しの行と列（スクロールしても見える）。 */
+.sheet-col-heads {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  width: 100%;
+  background: var(--color-bg-paper);
+}
+.sheet-row-heads {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--color-bg-paper);
+}
+.sheet-corner {
+  position: sticky;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  background: var(--color-bg-paper);
+  border-start-start-radius: var(--radius-card);
+}
+.sheet-head {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  color: var(--color-text-sub);
+  font-size: var(--text-caption-size);
+  user-select: none;
+  cursor: default;
+}
+.sheet-col-head {
+  top: 0;
+  border-bottom: 1px solid var(--color-line-div);
+}
+.sheet-row-head {
+  left: 0;
+  border-right: 1px solid var(--color-line-div);
+}
+.sheet-head-on {
+  color: var(--color-text);
+  font-weight: 600;
+  background: var(--color-bg-sunken);
+}
+
+/* 選んだセル（黒い枠）と、選んだ範囲（枠）。 */
+.sheet-active-box,
+.sheet-range-box {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 1;
+}
+.sheet-active-box {
+  outline: 2px solid var(--color-text);
+  outline-offset: -2px;
+  border-radius: var(--radius-xs);
+}
+.sheet-range-box {
+  outline: 1px solid var(--color-text);
+  outline-offset: -1px;
+}
+
+/* 相手の選んでいるセル（色の枠と、名前の札。色だけで人を分けない）。 */
+.sheet-peer {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 1;
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.sheet-peer-tag {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-xs) var(--radius-xs) var(--radius-xs) 0;
+  color: var(--color-on-person);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+
+/* 入力（選んだセルの上。直していない間は見えない）。 */
+.sheet-input {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  font: inherit;
+  /* lint-tokens-ignore: 行の高さ（ROW_H 32px）に、セルと同じ位置で字を置く */
+  line-height: 32px;
+  color: transparent;
+  background: transparent;
+  caret-color: transparent;
+  opacity: 0;
+  /* 直していない間は、押しを下のセルに通す（押しで選ぶのはセル。焦点はここのまま）。 */
+  pointer-events: none;
+}
+.sheet-input-editing {
+  opacity: 1;
+  pointer-events: auto;
+  color: var(--color-text);
+  caret-color: var(--color-text);
+  background: var(--color-bg-paper);
+  outline: 2px solid var(--color-text);
+  outline-offset: -2px;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-float);
+  white-space: pre;
+  /* lint-tokens-ignore: 複数行のときの行の高さ（22px）。1行のときは、上の 32px */
+  line-height: 22px;
+  padding-top: var(--space-1);
+}
+
+/* 式の欄。 */
+.sheet-formula-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border-radius: var(--radius-input);
+  background: var(--color-bg-sunken);
+}
+.sheet-name-box,
+.sheet-formula-input {
+  min-width: 0;
+  height: var(--size-hit);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-input);
+  background: var(--color-bg-paper);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-small-size);
+}
+.sheet-name-box {
+  width: 6rem;
+  text-align: center;
+}
+.sheet-formula-input {
+  flex: 1;
+  font-family: var(--font-mono);
+}
+.sheet-name-box:focus-visible,
+.sheet-formula-input:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.sheet-fx {
+  color: var(--color-text-sub);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption-size);
+}
+.sheet-error {
+  padding: 0 var(--space-3);
+  color: var(--color-danger);
+  font-size: var(--text-small-size);
+}
+
+/* 知らせ（計算の様子・読むだけ・構造の大きさ）。 */
+.sheet-note {
+  color: var(--color-text-sub);
+  font-size: var(--text-small-size);
+}
+.sheet-calc-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-box);
+  background: var(--color-bg-sunken);
+  font-size: var(--text-small-size);
+}
+.sheet-calc-notice-warn {
+  background: var(--color-warn-wash);
+}
+
+/* シートのタブ（下）。 */
+.sheet-tabs {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+}
+.sheet-tab {
+  flex: none;
+  height: var(--size-hit);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-chip);
+  color: var(--color-text-sub);
+  font-size: var(--text-small-size);
+}
+.sheet-tab:hover {
+  background: var(--color-bg-sunken);
+}
+.sheet-tab-on {
+  background: var(--color-on);
+  color: var(--color-on-text);
+}
+.sheet-tab-on:hover {
+  background: var(--color-on);
+}
+.sheet-tab:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* 格子に焦点があるとき（入力は見えない）、選んだセルの枠を、焦点の色で太くする（WCAG 2.2 の焦点の見え方）。 */
+.sheet-scroller:has(.sheet-input:focus-visible) .sheet-active-box,
+.sheet-scroller:has(.sheet-input:focus) .sheet-active-box {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}
+
+@media (max-width: 640px) {
+  .sheet-name-box {
+    width: 4.5rem;
+  }
+}
+
+/* TS-5: 列の幅の取っ手（見出しの右の端。乗せると線が出る）。 */
+.sheet-col-resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  z-index: 1;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+}
+.sheet-col-resize::after {
+  content: "";
+  position: absolute;
+  top: 25%;
+  left: 3px;
+  width: 2px;
+  height: 50%;
+  border-radius: var(--radius-full);
+  background: transparent;
+}
+.sheet-col-resize:hover::after,
+.sheet-col-resize:active::after {
+  background: var(--color-text-sub);
+}
+
+/* 色のメニュー: 見本（丸）と、帯のボタンの下の色の線。色だけで伝えない（名前を添える）。 */
+.sheet-swatch {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  outline: 1px solid var(--color-line-strong);
+  outline-offset: -1px;
+}
+.sheet-swatch-bar {
+  position: absolute;
+  bottom: -3px;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  border-radius: var(--radius-full);
+}
+
+/* タブの帯（タブ、…、＋）。 */
+.sheet-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.sheet-tabs-bar .sheet-tabs {
+  min-width: 0;
+}
+
+/* エラーの値の説明（選んだセルがエラーのとき。式の欄の下）。 */
+.sheet-error-hint {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: 0 var(--space-3);
+  color: var(--color-text-sub);
+  font-size: var(--text-small-size);
+}
+.sheet-error-hint > .font-mono {
+  color: var(--color-danger);
+}

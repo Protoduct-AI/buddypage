@@ -1,0 +1,43 @@
+{
+  // T2a-4（MCP の doc_create・doc_read・doc_edit と HTTP の経路）のローカルの workerd テスト専用。束ねは T1-8a2 の
+  // 設定（OAuth と MCP）に、部屋（行き先の形を切り替えられる部屋の見本）と R2 を足したもの。Cloudflare には何も作らない。
+  "$schema": "../../../../../node_modules/wrangler/config-schema.json",
+  "name": "app-t2a-4-fixture",
+  "main": "t2a-4-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "vars": { "LOGIN_PROVIDER": "access", "WRITE_FREEZE": "0" },
+  "assets": {
+    "directory": "../../../../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/oauth/*", "/s/*", "/mcp", "/mcp/*", "/.well-known/*", "/__t2a4/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../../drizzle"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "app-files" }],
+  "kv_namespaces": [
+    { "binding": "SESSIONS", "id": "00000000000000000000000000000001" },
+    { "binding": "OAUTH_KV", "id": "00000000000000000000000000000002" }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "DocToolsRoomFixture" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DocToolsRoomFixture"] }],
+  "ratelimits": [
+    { "name": "RL_REGISTER", "namespace_id": "4201", "simple": { "limit": 100, "period": 60 } },
+    { "name": "RL_TOKEN", "namespace_id": "4202", "simple": { "limit": 100, "period": 60 } },
+    { "name": "RL_AUTHORIZE", "namespace_id": "4203", "simple": { "limit": 100, "period": 60 } },
+    { "name": "RL_MCP", "namespace_id": "4204", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_MCP_WAIT", "namespace_id": "4210", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_WRITE", "namespace_id": "4205", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_ROOM_TICKET", "namespace_id": "4206", "simple": { "limit": 600, "period": 60 } }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "sharp",
+  "version": "0.35.5",
+  "private": true,
+  "license": "MIT",
+  "description": "Empty stand-in for sharp. See README.md in this folder.",
+  "main": "index.js"
+}

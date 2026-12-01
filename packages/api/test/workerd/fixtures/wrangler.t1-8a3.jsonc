@@ -1,0 +1,17 @@
+{
+  // ローカルの workerd テスト専用。D1 はテストごとの一時フォルダに作る。
+  "$schema": "../../../../../node_modules/wrangler/config-schema.json",
+  "name": "app-t1-8a3-fixture",
+  "main": "t1-8a3-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../../drizzle"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@excalidraw/mermaid-to-excalidraw",
+  "version": "2.2.2",
+  "private": true,
+  "license": "MIT",
+  "description": "Empty stand-in for @excalidraw/mermaid-to-excalidraw. See README.md in this folder.",
+  "type": "module",
+  "main": "index.js",
+  "exports": "./index.js"
+}

@@ -1,0 +1,20 @@
+{
+  // テスト用の小さな Worker の設定（test/workerd/db.test.ts だけが使う。配布しない）。
+  // 本体の設定（packages/api/wrangler.jsonc）と同じ D1 の ID・同じ移行のフォルダを指す。
+  // 本体の入口（src/index.ts）には、テスト用の道を足さない（SPEC 8.4）ので、表と権限の関数を
+  // 本物の workerd の D1 で動かすための入口を、ここに別に置いてある。
+  "$schema": "../../../../../node_modules/wrangler/config-schema.json",
+  "name": "app-t1-3-fixture",
+  "main": "t1-3-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../../drizzle"
+    }
+  ]
+}

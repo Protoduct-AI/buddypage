@@ -1,0 +1,1 @@
+ALTER TABLE `artifacts` ADD `page_width` text;

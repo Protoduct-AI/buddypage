@@ -1,0 +1,279 @@
+/* 印刷用の見た目（T2b-10。PDF の書き出し）。画面の見た目 C を、紙に合わせたもの: 白地に黒い字、癖の無いゴシック、
+   広い余白、線は最小（表の罫線と引用の線だけ。紙では線が無いと表が読めない）。ダークモードでも紙は白。 */
+
+@media screen {
+  .export-print {
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    display: none !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 18mm 17mm 20mm;
+  }
+
+  /* 紙の色と字の大きさ。紙は、画面のテーマ（暗い画面も）によらず白地に黒い字なので、テーマのトークンを使わず、ここで決める。 */
+  .export-print {
+    /* lint-tokens-ignore: 印刷の紙はテーマによらず白地・黒字 */
+    --ep-ink: #111;
+    /* lint-tokens-ignore: 印刷の紙はテーマによらず白地・黒字 */
+    --ep-ink-sub: #333;
+    /* lint-tokens-ignore: 印刷の紙はテーマによらず白地・黒字 */
+    --ep-ink-muted: #555;
+    /* lint-tokens-ignore: 印刷の紙はテーマによらず白地・黒字 */
+    --ep-paper: #fff;
+    /* lint-tokens-ignore: 印刷の紙はテーマによらず白地・黒字 */
+    --ep-wash: #f2f2f2;
+    /* lint-tokens-ignore: 印刷の紙はテーマによらず白地・黒字 */
+    --ep-line: #c8c8c8;
+    /* lint-tokens-ignore: 紙の字の大きさは pt で決める */
+    --ep-size-title: 22pt;
+    /* lint-tokens-ignore: 紙の字の大きさは pt で決める */
+    --ep-size-h1: 16pt;
+    /* lint-tokens-ignore: 紙の字の大きさは pt で決める */
+    --ep-size-h2: 13.5pt;
+    /* lint-tokens-ignore: 紙の字の大きさは pt で決める */
+    --ep-size-h3: 12pt;
+    /* lint-tokens-ignore: 紙の字の大きさは pt で決める */
+    --ep-size-body: 10.5pt;
+    /* lint-tokens-ignore: 紙の字の大きさは pt で決める */
+    --ep-size-table: 9.5pt;
+    /* lint-tokens-ignore: 紙の字の大きさは pt で決める */
+    --ep-size-code: 9pt;
+    /* lint-tokens-ignore: 紙の字の大きさは pt で決める */
+    --ep-size-inline-code: 0.92em;
+    /* lint-tokens-ignore: 紙の字の大きさは pt で決める */
+    --ep-size-note: 0.9em;
+  }
+
+  body.export-printing > *:not(.export-print) {
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    display: none !important;
+  }
+
+  body.export-printing {
+    /* 画面の幅の決まり（最小の幅など）を紙に持ち込まない。 */
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    min-width: 0 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    width: auto !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    background: var(--ep-paper) !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    color: var(--ep-ink) !important;
+  }
+
+  .export-print {
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    display: block !important;
+    color: var(--ep-ink);
+    background: var(--ep-paper);
+    font-family: var(--font-body, system-ui, sans-serif);
+    font-size: var(--ep-size-body);
+    line-height: 1.7;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .export-print .ep-title {
+    font-family: var(--font-heading, var(--font-body, system-ui, sans-serif));
+    font-size: var(--ep-size-title);
+    line-height: 1.3;
+    font-weight: 700;
+    margin: 0 0 14pt;
+  }
+
+  .export-print .ep-tab + .ep-tab {
+    break-before: page;
+  }
+
+  .export-print .ep-tab-title {
+    font-size: var(--ep-size-h1);
+    font-weight: 700;
+    margin: 0 0 10pt;
+  }
+
+  .export-print h2,
+  .export-print h3,
+  .export-print h4,
+  .export-print h5,
+  .export-print h6 {
+    font-weight: 700;
+    line-height: 1.35;
+    margin: 14pt 0 6pt;
+    break-after: avoid;
+  }
+  .export-print .ep-h1 {
+    font-size: var(--ep-size-h1);
+  }
+  .export-print .ep-h2 {
+    font-size: var(--ep-size-h2);
+  }
+  .export-print .ep-h3 {
+    font-size: var(--ep-size-h3);
+  }
+  .export-print .ep-h4,
+  .export-print .ep-h5,
+  .export-print .ep-h6 {
+    font-size: var(--ep-size-body);
+  }
+
+  .export-print p {
+    margin: 0 0 6pt;
+    orphans: 3;
+    widows: 3;
+  }
+
+  .export-print ul,
+  .export-print ol {
+    margin: 0 0 6pt;
+    padding-inline-start: 18pt;
+  }
+  /* 画面の土台の CSS は、リストの印を消している。紙では出す。 */
+  .export-print ul {
+    list-style: disc outside;
+  }
+  .export-print ul ul {
+    list-style-type: circle;
+  }
+  .export-print ul ul ul {
+    list-style-type: square;
+  }
+  .export-print ol {
+    list-style: decimal outside;
+  }
+  .export-print ol[type="a"] {
+    list-style-type: lower-alpha;
+  }
+  .export-print ol[type="A"] {
+    list-style-type: upper-alpha;
+  }
+  .export-print ol[type="i"] {
+    list-style-type: lower-roman;
+  }
+  .export-print ol[type="I"] {
+    list-style-type: upper-roman;
+  }
+  .export-print li > p {
+    margin-bottom: 2pt;
+  }
+  .export-print ul.ep-tasks {
+    list-style: none;
+    padding-inline-start: 4pt;
+  }
+  .export-print ul.ep-tasks > li {
+    display: flex;
+    gap: 6pt;
+  }
+  .export-print ul.ep-tasks > li > :not(.ep-box) {
+    flex: 1;
+  }
+  .export-print .ep-done > p {
+    color: var(--ep-ink-muted);
+    text-decoration: line-through;
+  }
+
+  .export-print blockquote {
+    margin: 0 0 8pt;
+    padding: 0 0 0 10pt;
+    border-inline-start: 2pt solid var(--ep-line);
+    color: var(--ep-ink-sub);
+  }
+
+  .export-print pre {
+    margin: 0 0 8pt;
+    padding: 8pt 10pt;
+    border-radius: var(--radius-box);
+    background: var(--ep-wash);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--ep-size-code);
+    line-height: 1.55;
+    break-inside: avoid;
+  }
+  .export-print code {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--ep-size-inline-code);
+    background: var(--ep-wash);
+    border-radius: var(--radius-chip);
+    padding: 0 2pt;
+  }
+  .export-print pre code {
+    background: none;
+    padding: 0;
+  }
+
+  .export-print a {
+    color: var(--ep-ink);
+    text-decoration: underline;
+  }
+  .export-print a[href^="http"]::after,
+  .export-print a[href^="mailto:"]::after {
+    content: " (" attr(href) ")";
+    color: var(--ep-ink-muted);
+    font-size: var(--ep-size-note);
+    overflow-wrap: anywhere;
+  }
+
+  .export-print .ep-chip {
+    background: var(--ep-wash);
+    border-radius: var(--radius-full);
+    padding: 0 4pt;
+  }
+
+  .export-print hr {
+    border: 0;
+    border-top: 0.75pt solid var(--ep-line);
+    margin: 10pt 0;
+  }
+
+  .export-print table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    /* 線をまとめた表は、外の線の半分が外にはみ出す。右の線が紙の端で切れないように、少し狭める。 */
+    width: calc(100% - 2pt);
+    margin: 0 0 10pt;
+    font-size: var(--ep-size-table);
+    break-inside: auto;
+  }
+  .export-print tr {
+    break-inside: avoid;
+  }
+  .export-print th,
+  .export-print td {
+    overflow-wrap: anywhere;
+    border: 0.75pt solid var(--ep-line);
+    padding: 4pt 6pt;
+    vertical-align: top;
+    text-align: start;
+  }
+  .export-print th {
+    background: var(--ep-wash);
+    font-weight: 700;
+  }
+  /* biome-ignore lint/style/noDescendingSpecificity: 表のセルの中の段落だけを詰める（前の li > p と別の物） */
+  .export-print th > p,
+  /* biome-ignore lint/style/noDescendingSpecificity: 同上 */
+    .export-print
+    td
+    > p {
+    margin: 0;
+  }
+
+  .export-print figure {
+    margin: 0 0 10pt;
+    break-inside: avoid;
+  }
+  .export-print img {
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--radius-card);
+  }
+  .export-print .ep-missing {
+    color: var(--ep-ink-muted);
+    font-style: italic;
+  }
+}

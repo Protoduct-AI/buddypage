@@ -1,0 +1,376 @@
+/* このファイルは build/build.py が tokens.json から作る。手で直さない。 */
+/* :root は案1。[data-theme] は案2（ユニバーサル）の差し替え分。 */
+:root{
+  --color-bg-app: #F3EEE2; /* 生成り: 画面の地、ボードの地 */
+  --color-bg-paper: #FDFBF6; /* 紙: 文書の紙、カード、メニュー、帯 */
+  --color-bg-sunken: #EAE4D5; /* 生成り（濃）: 横の欄、押せる物に乗ったとき */
+  --color-bg-pressed: #DFD7C4; /* 生成り（押）: 押している間 */
+  --color-line: #D9D0BC; /* 罫: 区切りの線（飾り） */
+  --color-line-strong: #8F856E; /* 罫（濃）: 入力欄やチェックの枠（3:1 以上） */
+  --color-text: #1F1E1B; /* 墨: 本文、題 */
+  --color-text-sub: #4A473F; /* 薄墨: 補助の文、アイコン */
+  --color-text-muted: #676255; /* 鼠: 日時、注記（4.5:1 以上） */
+  --color-text-disabled: #9A9483; /* 灰: 使えない物（読ませない文字だけ） */
+  --color-text-on-dark: #F3EEE2; /* 生成り: 濃い地の上の文字 */
+  --color-ai: #1C4B7C; /* 藍: 主役の色。主なボタン、リンク、選択中 */
+  --color-ai-hover: #163D66; /* 藍（濃）: 主なボタンに乗ったとき */
+  --color-ai-deep: #14284B; /* 濃藍: 左の柱（ナビゲーション） */
+  --color-ai-bright: #3D7AB0; /* 縹: フォーカスの輪、選択の縁（3:1 以上） */
+  --color-ai-mist: #C8DAE8; /* 藍霞: 選んだ文字の地 */
+  --color-ai-wash: #E3ECF3; /* 藍白: 選択中の行、チップ */
+  --color-rail-icon: #A9B8CF; /* 藍鼠: 左の柱の、選んでいないアイコン */
+  --color-agent: #6B4A9E; /* 菫: エージェント専用。カーソル、ラベル、AI に頼む */
+  --color-agent-line: #B9A6D9; /* 薄菫: エージェントの枠、作業中の点線 */
+  --color-agent-wash: #EDE7F5; /* 菫白: エージェントのコメントの地 */
+  --color-ok: #2C6E49; /* 常磐: できた、保存済み */
+  --color-ok-wash: #E2EFE5; /* 常磐白: 足した文字の地 */
+  --color-warn: #7A5000; /* 芥子（濃）: 再接続中、注意 */
+  --color-warn-wash: #F6EBCB; /* 芥子白: 注意の帯の地 */
+  --color-danger: #A8323A; /* 茜: エラー、消す */
+  --color-danger-wash: #F7E3E1; /* 茜白: 消した文字の地、エラーの地 */
+  --color-sticky-kariyasu: #EFDD94; /* 刈安（黄）: 付箋 1 */
+  --color-sticky-wakaba: #C5DDB5; /* 若葉（緑）: 付箋 2 */
+  --color-sticky-sora: #BAD3E6; /* 空（青）: 付箋 3 */
+  --color-sticky-sakura: #F0C6C1; /* 桜（桃）: 付箋 4 */
+  --color-sticky-fuji: #D3C8E8; /* 藤（紫）: 付箋 5 */
+  --color-person-matsuba: #2F6F4A; /* 松葉: 人のカーソル 1 */
+  --color-person-akane: #A8323A; /* 茜: 人のカーソル 2 */
+  --color-person-kuchiba: #8A5A2B; /* 朽葉: 人のカーソル 3 */
+  --color-person-asagi: #1A747A; /* 浅葱: 人のカーソル 4 */
+  --color-focus: #3D7AB0; /* 縹: フォーカスの輪 */
+  --color-grid: #1C4B7C; /* 藍: ボードの方眼の線（薄めて使う） */
+  --color-link: #1C4B7C; /* 藍: リンク */
+  --color-on: #1C4B7C; /* 藍: 選んでいる物の塗り（道具、切り替え、主なボタン） */
+  --color-on-text: #FDFBF6; /* 紙: 選んでいる物の上の文字 */
+  --color-btn-fill: #FDFBF6; /* 紙: ふつうのボタンの地 */
+  --color-line-card: #D9D0BC; /* 罫: カードの枠 */
+  --color-line-btn: #8F856E; /* 罫（濃）: ふつうのボタンの枠 */
+  --color-line-float: #8F856E; /* 罫（濃）: 浮く物（道具の帯、メニュー）の枠 */
+  --color-line-input: #8F856E; /* 罫（濃）: 入力欄・チェック・丸い選択の枠（3:1 以上） */
+  --color-line-div: #D9D0BC; /* 罫: 区切りの線 */
+  --color-canvas: #F3EEE2; /* 生成り: ボードの地 */
+  --color-sticky-text: #1B1D21; /* 黒: 付箋の上の文字（暗い画面でも同じ） */
+  --color-on-person: #FFFFFF; /* 白: 人の色の上の文字 */
+  --color-scrim: rgba(31,30,27,.45); /* 墨の幕: 窓（確認、共有、横から出る板）の後ろを暗くする幕。文字は載せない */
+  --font-heading: "Shippori Mincho", "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --font-body: "Zen Kaku Gothic New", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  --font-mono: "M PLUS 1 Code", "JetBrains Mono", ui-monospace, monospace;
+  --text-display-size: 36px; --text-display-line: 1.35; --text-display-weight: 600;
+  --text-h1-size: 28px; --text-h1-line: 1.4; --text-h1-weight: 600;
+  --text-h2-size: 22px; --text-h2-line: 1.45; --text-h2-weight: 600;
+  --text-h3-size: 18px; --text-h3-line: 1.5; --text-h3-weight: 700;
+  --text-doc-size: 17px; --text-doc-line: 1.9; --text-doc-weight: 400;
+  --text-body-size: 15px; --text-body-line: 1.7; --text-body-weight: 400;
+  --text-ui-size: 14px; --text-ui-line: 1.5; --text-ui-weight: 500;
+  --text-small-size: 13px; --text-small-line: 1.5; --text-small-weight: 400;
+  --text-caption-size: 12px; --text-caption-line: 1.5; --text-caption-weight: 500;
+  --text-mono-size: 14px; --text-mono-line: 1.6; --text-mono-weight: 400;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-full: 999px;
+  --radius-btn: 4px;
+  --radius-input: 4px;
+  --radius-chip: 4px;
+  --radius-card: 6px;
+  --radius-float: 6px;
+  --radius-menu: 6px;
+  --radius-section: 4px;
+  --radius-sticky: 2px;
+  --radius-nav: 4px;
+  --radius-box: 6px;
+  --radius-agent: 4px;
+  --radius-bar: 6px;
+  --radius-row: 4px;
+  --radius-check: 4px;
+  --radius-table: 4px;
+  --radius-thumb: 3px;
+  --radius-mini: 4px;
+  --radius-mark: 2px;
+  --radius-tick: 2px;
+  --radius-focus: 2px;
+  --radius-flag: 4px 4px 4px 0;
+  --radius-flag-agent: 0 4px 4px 0;
+  --radius-tag-agent: 4px;
+  --radius-gem: 0px;
+  --radius-panel: 0px;
+  --radius-item: 4px;
+  --shadow-1: 0 1px 2px rgba(31,30,27,.08);
+  --shadow-sticky: 0 1px 2px rgba(31,30,27,.08), 0 6px 8px -6px rgba(31,30,27,.25);
+  --shadow-2: 0 4px 12px rgba(31,30,27,.10), 0 1px 2px rgba(31,30,27,.06);
+  --shadow-3: 0 12px 32px rgba(31,30,27,.16), 0 2px 6px rgba(31,30,27,.08);
+  --shadow-paper: 0 0 0 1px #D9D0BC, 0 8px 24px rgba(31,30,27,.06);
+  --shadow-float: 0 4px 12px rgba(31,30,27,.10), 0 1px 2px rgba(31,30,27,.06);
+  --shadow-card: 0 1px 2px rgba(31,30,27,.08);
+  --shadow-raise: 0 4px 12px rgba(31,30,27,.10);
+  --size-rail: 64px;
+  --size-bar: 48px;
+  --size-toolbar: 44px;
+  --size-side: 328px;
+  --size-doc: 720px;
+  --size-doc-wide: 960px;
+  --size-hit: 32px;
+  --size-hit-touch: 44px;
+  --size-hit-main: 44px;
+  --size-nav: 248px;
+  --size-sticky-band: 6px;
+  --size-gap: 16px;
+  --size-page-pad: 36px;
+  --size-line: 1px;
+  --size-ctl: 36px;
+  --size-inset: 0px;
+  --size-list-pad: 0px;
+  --size-nav-pad: 12px;
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-ease: cubic-bezier(.2,.7,.2,1);
+  --color-sheet-red: #B3261E; /* 赤: シートの文字色 */
+  --color-sheet-orange: #A34100; /* 橙: シートの文字色 */
+  --color-sheet-yellow: #7A5C00; /* 黄: シートの文字色 */
+  --color-sheet-green: #17663A; /* 緑: シートの文字色 */
+  --color-sheet-blue: #1558B0; /* 青: シートの文字色 */
+  --color-sheet-purple: #6B3FA0; /* 紫: シートの文字色 */
+  --color-sheet-gray: #5E5E5E; /* 灰: シートの文字色 */
+  --color-sheet-red-fill: #FBE3E1; /* 赤（地）: シートのセルの背景色 */
+  --color-sheet-orange-fill: #FCE8D6; /* 橙（地）: シートのセルの背景色 */
+  --color-sheet-yellow-fill: #FBF0C4; /* 黄（地）: シートのセルの背景色 */
+  --color-sheet-green-fill: #DDF1E3; /* 緑（地）: シートのセルの背景色 */
+  --color-sheet-blue-fill: #DCE8FB; /* 青（地）: シートのセルの背景色 */
+  --color-sheet-purple-fill: #ECE3F8; /* 紫（地）: シートのセルの背景色 */
+  --color-sheet-gray-fill: #EDEDED; /* 灰（地）: シートのセルの背景色 */
+}
+[data-theme^="u-"]{ /* 案2 共通（A・B で同じ） */
+  --color-sticky-kariyasu: #F5E482; /* 黄: 付箋 1 */
+  --color-sticky-wakaba: #C6E6B9; /* 緑: 付箋 2 */
+  --color-sticky-sora: #A5D8FB; /* 青: 付箋 3 */
+  --color-sticky-sakura: #DDA1A6; /* 桃: 付箋 4 */
+  --color-sticky-fuji: #BBA3C0; /* 紫: 付箋 5 */
+  --color-person-matsuba: #375E35; /* 緑: 人のカーソル 1 */
+  --color-person-akane: #99405A; /* 赤紫: 人のカーソル 2 */
+  --color-person-kuchiba: #715C09; /* 黄土: 人のカーソル 3 */
+  --color-person-asagi: #39716D; /* 青緑: 人のカーソル 4 */
+  --text-ui-size: 15px; --text-ui-line: 1.5; --text-ui-weight: 500;
+  --text-small-size: 14px; --text-small-line: 1.55; --text-small-weight: 400;
+  --text-caption-size: 13px; --text-caption-line: 1.5; --text-caption-weight: 500;
+  --size-hit: 36px;
+  --size-hit-main: 44px;
+  --size-bar: 56px;
+  --size-toolbar: 48px;
+  --size-side: 340px;
+}
+[data-theme="u-a"]{ /* A 和の配色 */
+  --color-focus: #1C4B7C; /* 藍: フォーカスの輪 */
+  --color-text-on-dark: #FDFBF6; /* 紙: 濃い地の上の文字 */
+  --color-agent: #7B52B8; /* 菫（明）: エージェント専用。藍との差を広げるため、案1より明るくした */
+}
+[data-theme="u-b"]{ /* B 中立 */
+  --color-bg-app: #F4F5F7; /* 薄い灰: 画面の地、ボードの地 */
+  --color-bg-paper: #FFFFFF; /* 白: 文書の紙、カード、メニュー、帯 */
+  --color-bg-sunken: #ECEEF1; /* 灰（1）: 左のメニュー、横の欄、乗ったとき */
+  --color-bg-pressed: #DDE1E6; /* 灰（2）: 押している間 */
+  --color-line: #D3D7DD; /* 線: 区切りの線（飾り） */
+  --color-line-strong: #767D87; /* 線（濃）: 入力欄・チェック・セクションの枠 */
+  --color-text: #1B1D21; /* 黒: 本文、題 */
+  --color-text-sub: #43484F; /* 濃い灰: 補助の文、アイコン */
+  --color-text-muted: #5C636D; /* 灰: 日時、注記 */
+  --color-text-disabled: #969CA5; /* 薄い灰: 使えない物 */
+  --color-text-on-dark: #FFFFFF; /* 白: 濃い地の上の文字 */
+  --color-ai: #1F5AA6; /* 青（差し色）: 主なボタン、リンク、選択中 */
+  --color-ai-hover: #184A8A; /* 青（濃）: 主なボタンに乗ったとき */
+  --color-ai-deep: #123A6E; /* 青（深）: （案2では使わない） */
+  --color-ai-bright: #2F6FCC; /* 青（明）: 選択の縁 */
+  --color-ai-mist: #C9DCF5; /* 青（霞）: 選んだ文字の地 */
+  --color-ai-wash: #E7F0FB; /* 青（白）: 選択中の行、人のチップ */
+  --color-focus: #1F5AA6; /* 青（差し色）: フォーカスの輪 */
+  --color-grid: #5C636D; /* 灰: ボードの方眼の線（薄めて使う） */
+  --color-agent: #2B2F36; /* 墨: エージェント専用（色ではなく形と言葉で分ける） */
+  --color-agent-line: #8E949D; /* 灰: エージェントの枠 */
+  --color-agent-wash: #E6E9ED; /* 灰（1）: エージェントが書いている途中の文字の地 */
+  --color-ok: #1B6B43; /* 緑: できた、保存済み */
+  --color-ok-wash: #E2F2E8; /* 緑（白）: 足した文字の地 */
+  --color-warn: #7A4E00; /* 黄土: 再接続中、注意 */
+  --color-warn-wash: #FBF0D2; /* 黄（白）: 注意の帯の地 */
+  --color-danger: #B3261E; /* 赤: エラー、消す */
+  --color-danger-wash: #FBE9E7; /* 赤（白）: 消した文字の地 */
+  --color-link: #1F5AA6; /* 青: リンク */
+  --color-on: #1F5AA6; /* 青: 選んでいる物の塗り */
+  --color-on-text: #FFFFFF; /* 白: 選んでいる物の上の文字 */
+  --color-btn-fill: #FFFFFF; /* 白: ふつうのボタンの地 */
+  --color-line-card: #D3D7DD; /* 線: カードの枠 */
+  --color-line-btn: #767D87; /* 線（濃）: ふつうのボタンの枠 */
+  --color-line-float: #767D87; /* 線（濃）: 浮く物の枠 */
+  --color-line-input: #767D87; /* 線（濃）: 入力欄の枠 */
+  --color-line-div: #D3D7DD; /* 線: 区切りの線 */
+  --color-canvas: #F4F5F7; /* 薄い灰: ボードの地 */
+  --color-scrim: rgba(27,29,33,.45); /* 灰墨の幕: 窓（確認、共有、横から出る板）の後ろを暗くする幕。文字は載せない */
+  --font-heading: "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  --font-body: "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  --font-mono: "M PLUS 1 Code", "JetBrains Mono", ui-monospace, monospace;
+  --shadow-paper: 0 0 0 1px #D3D7DD, 0 8px 24px rgba(27,29,33,.06);
+}
+[data-theme="u-c"],[data-theme="u-c-dark"]{ /* C 白と黒・丸い・軽い（第1候補） */
+  --color-bg-app: #FFFFFF; /* 白: 画面の地 */
+  --color-bg-paper: #FFFFFF; /* 白: カード、浮く物 */
+  --color-bg-sunken: #F7F7F7; /* 面（1）: 左のメニュー、サムネイル、タイル、コメントのカード */
+  --color-bg-pressed: #ECECEC; /* 面（2）: 乗せたとき、今いる所 */
+  --color-line: #EBEBEB; /* 髪の毛の線: 表の行の区切り（飾り） */
+  --color-line-strong: #888888; /* 灰の線: 入力欄・チェックの枠（3:1 以上） */
+  --color-text: #0D0D0D; /* 黒: 本文、題 */
+  --color-text-sub: #404040; /* 濃い灰: 補助の文、アイコン */
+  --color-text-muted: #666666; /* 灰: 日時、注記 */
+  --color-text-disabled: #A3A3A3; /* 薄い灰: 使えない物 */
+  --color-text-on-dark: #FFFFFF; /* 白: 黒い地の上の文字 */
+  --color-ai: #0D0D0D; /* 黒: 主役。主なボタン */
+  --color-ai-hover: #2B2B2B; /* 黒（明）: 主なボタンに乗せたとき */
+  --color-ai-deep: #0D0D0D; /* 黒: （使わない） */
+  --color-ai-bright: #0D0D0D; /* 黒: 選んだ物の縁 */
+  --color-ai-mist: #CFE0F7; /* 青（霞）: 選んだ文字の地 */
+  --color-ai-wash: #F0F0F0; /* 面: 選択中の行、チップ */
+  --color-link: #1558B0; /* 青: リンク（色を使うのはここと、選んだ文字だけ） */
+  --color-focus: #0D0D0D; /* 黒: フォーカスの輪 */
+  --color-on: #0D0D0D; /* 黒: 選んでいる物の塗り */
+  --color-on-text: #FFFFFF; /* 白: 選んでいる物の上の文字 */
+  --color-btn-fill: #F2F2F2; /* 面: ふつうのボタンの地（枠なし） */
+  --color-line-card: transparent; /* なし: カードの枠（使わない） */
+  --color-line-btn: transparent; /* なし: ふつうのボタンの枠（使わない） */
+  --color-line-float: transparent; /* なし: 浮く物の枠（影で分ける） */
+  --color-line-input: #888888; /* 灰の線: 入力欄・チェック・丸い選択の枠（3:1 以上） */
+  --color-line-div: transparent; /* なし: 区切りの線（余白で分ける） */
+  --color-canvas: #F5F5F5; /* 面: ボードの地 */
+  --color-grid: #0D0D0D; /* 黒: ボードの点（薄めて使う） */
+  --color-agent: #0D0D0D; /* 黒: エージェント（色ではなく形と言葉で分ける） */
+  --color-agent-line: #C8C8C8; /* 灰: エージェントの枠 */
+  --color-agent-wash: #EFEFEF; /* 面: 書いている途中の文字の地 */
+  --color-ok: #17663A; /* 緑: できた */
+  --color-ok-wash: #E6F4EA; /* 緑（白）: 足した文字の地 */
+  --color-warn: #7A4E00; /* 黄土: 注意 */
+  --color-warn-wash: #FBF0D2; /* 黄（白）: 注意の地 */
+  --color-danger: #B3261E; /* 赤: エラー、消す */
+  --color-danger-wash: #FBE9E7; /* 赤（白）: 消した文字の地 */
+  --color-strip: #FFFFFF; /* 白: 開いているもののタブの帯の地（帯の面は作らない） */
+  --color-strip-on: #ECECEC; /* 灰: 開いているもののタブの、選んでいるタブの面 */
+  --color-list-bg: #F7F7F7; /* 薄い灰: リスト表示の表を乗せる、角の丸い面 */
+  --color-scrim: rgba(0,0,0,.40); /* 黒の幕: 窓（確認、共有、横から出る板）の後ろを暗くする幕。文字は載せない */
+  --font-heading: "Inter", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  --font-body: "Inter", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  --font-mono: "M PLUS 1 Code", "JetBrains Mono", ui-monospace, monospace;
+  --text-display-size: 40px; --text-display-line: 1.3; --text-display-weight: 600;
+  --text-h1-size: 34px; --text-h1-line: 1.3; --text-h1-weight: 600;
+  --text-h2-size: 24px; --text-h2-line: 1.4; --text-h2-weight: 600;
+  --text-h3-size: 18px; --text-h3-line: 1.5; --text-h3-weight: 600;
+  --text-ui-size: 15px; --text-ui-line: 1.5; --text-ui-weight: 500;
+  --text-small-size: 14px; --text-small-line: 1.6; --text-small-weight: 400;
+  --text-caption-size: 13px; --text-caption-line: 1.5; --text-caption-weight: 400;
+  --radius-btn: 999px;
+  --radius-input: 999px;
+  --radius-chip: 999px;
+  --radius-card: 20px;
+  --radius-float: 24px;
+  --radius-menu: 18px;
+  --radius-section: 24px;
+  --radius-sticky: 14px;
+  --radius-nav: 999px;
+  --radius-box: 16px;
+  --radius-agent: 8px;
+  --radius-bar: 999px;
+  --radius-row: 16px;
+  --radius-check: 8px;
+  --radius-table: 14px;
+  --radius-thumb: 10px;
+  --radius-mini: 6px;
+  --radius-mark: 4px;
+  --radius-tick: 999px;
+  --radius-focus: 8px;
+  --radius-flag: 999px 999px 999px 4px;
+  --radius-flag-agent: 8px 8px 8px 3px;
+  --radius-tag-agent: 8px;
+  --radius-gem: 4px;
+  --radius-panel: 24px;
+  --radius-item: 12px;
+  --shadow-float: 0 12px 48px rgba(0,0,0,.12), 0 2px 6px rgba(0,0,0,.06);
+  --shadow-card: 0 1px 3px rgba(0,0,0,.06);
+  --shadow-raise: 0 6px 24px rgba(0,0,0,.10);
+  --shadow-paper: none;
+  --shadow-sticky: 0 1px 2px rgba(0,0,0,.08), 0 4px 10px -4px rgba(0,0,0,.12);
+  --size-sticky-band: 0px;
+  --size-gap: 24px;
+  --size-page-pad: 48px;
+  --size-nav: 276px;
+  --size-bar: 60px;
+  --size-ctl: 40px;
+  --size-hit-main: 44px;
+  --size-inset: 8px;
+  --size-list-pad: 10px 12px 6px;
+  --size-nav-pad: 14px;
+  --motion-fast: 120ms;
+  --motion-base: 220ms;
+  --motion-ease: cubic-bezier(.2,.8,.2,1);
+}
+[data-theme="u-c-dark"]{ /* C の暗い画面 */
+  --color-bg-app: #121212; /* 黒: 画面の地 */
+  --color-bg-paper: #242424; /* 面（0）: カード、浮く物 */
+  --color-bg-sunken: #1C1C1C; /* 面（1）: 左のメニュー、サムネイル、タイル */
+  --color-bg-pressed: #2A2A2A; /* 面（2）: 乗せたとき、今いる所 */
+  --color-line: #2C2C2C; /* 髪の毛の線: 表の行の区切り */
+  --color-line-strong: #8A8A8A; /* 灰の線: 入力欄・チェックの枠 */
+  --color-text: #F2F2F2; /* 白: 本文、題 */
+  --color-text-sub: #C7C7C7; /* 薄い灰: 補助の文、アイコン */
+  --color-text-muted: #A0A0A0; /* 灰: 日時、注記 */
+  --color-text-disabled: #6E6E6E; /* 濃い灰: 使えない物 */
+  --color-text-on-dark: #0D0D0D; /* 黒: 白いボタンの上の文字 */
+  --color-ai: #F2F2F2; /* 白: 主役。主なボタン（白地に黒い文字） */
+  --color-ai-hover: #D9D9D9; /* 白（暗）: 乗せたとき */
+  --color-ai-bright: #F2F2F2; /* 白: 選んだ物の縁 */
+  --color-ai-mist: #2F4468; /* 青（霞）: 選んだ文字の地 */
+  --color-ai-wash: #2A2A2A; /* 面: 選択中の行 */
+  --color-link: #8AB4F8; /* 青: リンク */
+  --color-focus: #FFFFFF; /* 白: フォーカスの輪 */
+  --color-on: #F2F2F2; /* 白: 選んでいる物の塗り */
+  --color-on-text: #0D0D0D; /* 黒: 選んでいる物の上の文字 */
+  --color-btn-fill: #2A2A2A; /* 面: ふつうのボタンの地 */
+  --color-line-float: #333333; /* 髪の毛の線: 浮く物の枠（暗い画面では影が見えないので線を足す） */
+  --color-line-input: #8A8A8A; /* 灰の線: 入力欄の枠 */
+  --color-canvas: #161616; /* 黒: ボードの地 */
+  --color-grid: #F2F2F2; /* 白: ボードの点 */
+  --color-agent: #F2F2F2; /* 白: エージェント */
+  --color-agent-line: #5A5A5A; /* 灰: エージェントの枠 */
+  --color-agent-wash: #2A2A2A; /* 面: 書いている途中の文字の地 */
+  --color-ok: #7BD39A; /* 緑: できた */
+  --color-ok-wash: #173524; /* 緑（暗）: 足した文字の地 */
+  --color-warn: #E8C36A; /* 黄: 注意 */
+  --color-warn-wash: #3A2E10; /* 黄（暗）: 注意の地 */
+  --color-danger: #F2A39B; /* 赤: エラー */
+  --color-danger-wash: #3E1D1A; /* 赤（暗）: 消した文字の地 */
+  --color-strip: #121212; /* 黒: 開いているもののタブの帯の地 */
+  --color-strip-on: #2A2A2A; /* 濃い灰: 開いているもののタブの、選んでいるタブの面 */
+  --color-list-bg: #1C1C1C; /* 濃い灰: リスト表示の表を乗せる、角の丸い面 */
+  --color-scrim: rgba(0,0,0,.60); /* 黒の幕（濃）: 窓（確認、共有、横から出る板）の後ろを暗くする幕。文字は載せない。暗い画面では濃くして、窓の面との差を保つ */
+  --shadow-float: 0 12px 48px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4);
+  --shadow-card: none;
+  --shadow-raise: 0 6px 24px rgba(0,0,0,.5);
+  --color-sheet-red: #F2A39B; /* 赤: シートの文字色 */
+  --color-sheet-orange: #F5B37A; /* 橙: シートの文字色 */
+  --color-sheet-yellow: #E8C36A; /* 黄: シートの文字色 */
+  --color-sheet-green: #7BD39A; /* 緑: シートの文字色 */
+  --color-sheet-blue: #8AB4F8; /* 青: シートの文字色 */
+  --color-sheet-purple: #C7A6F2; /* 紫: シートの文字色 */
+  --color-sheet-gray: #B0B0B0; /* 灰: シートの文字色 */
+  --color-sheet-red-fill: #4A2220; /* 赤（地）: シートのセルの背景色 */
+  --color-sheet-orange-fill: #4A3018; /* 橙（地）: シートのセルの背景色 */
+  --color-sheet-yellow-fill: #45380F; /* 黄（地）: シートのセルの背景色 */
+  --color-sheet-green-fill: #1B3D29; /* 緑（地）: シートのセルの背景色 */
+  --color-sheet-blue-fill: #1C3354; /* 青（地）: シートのセルの背景色 */
+  --color-sheet-purple-fill: #35264D; /* 紫（地）: シートのセルの背景色 */
+  --color-sheet-gray-fill: #3A3A3A; /* 灰（地）: シートのセルの背景色 */
+}

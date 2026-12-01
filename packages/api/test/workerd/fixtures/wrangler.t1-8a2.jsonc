@@ -1,0 +1,39 @@
+{
+  // T1-8a2（MCP の入口と読む道具）のローカルの workerd テスト専用。束ねは本体（wrangler.jsonc）の OAuth と MCP に
+  // かかわる所と同じ（RL_MCP を含む）。D1・KV はテストごとの一時フォルダに作る。Cloudflare には何も作らない。
+  "$schema": "../../../../../node_modules/wrangler/config-schema.json",
+  "name": "app-t1-8a2-fixture",
+  "main": "t1-8a2-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "vars": { "LOGIN_PROVIDER": "access", "WRITE_FREEZE": "0" },
+  "assets": {
+    "directory": "../../../../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/oauth/*", "/s/*", "/mcp", "/mcp/*", "/.well-known/*", "/__t1_8a2/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../../drizzle"
+    }
+  ],
+  // T2b-2: 画像の道具（upload_image）を本物の入口で確かめるための、手元だけの R2。
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "app-files-t1-8a2" }],
+  "kv_namespaces": [
+    { "binding": "SESSIONS", "id": "00000000000000000000000000000001" },
+    { "binding": "OAUTH_KV", "id": "00000000000000000000000000000002" }
+  ],
+  "ratelimits": [
+    { "name": "RL_REGISTER", "namespace_id": "4201", "simple": { "limit": 100, "period": 60 } },
+    { "name": "RL_TOKEN", "namespace_id": "4202", "simple": { "limit": 100, "period": 60 } },
+    { "name": "RL_AUTHORIZE", "namespace_id": "4203", "simple": { "limit": 100, "period": 60 } },
+    { "name": "RL_MCP", "namespace_id": "4204", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_MCP_WAIT", "namespace_id": "4210", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_WRITE", "namespace_id": "4205", "simple": { "limit": 100, "period": 60 } }
+  ]
+}

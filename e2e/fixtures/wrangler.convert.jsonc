@@ -1,0 +1,62 @@
+{
+  // T2a-5 のブラウザーのテスト（e2e/doc-editor-real.spec.ts。playwright.config.ts の3つ目のサーバー）用。
+  // packages/api/test/workerd/fixtures/wrangler.local-login.jsonc の写しで、違うのは main（convert-worker.mjs: 部屋の
+  // 行き先の形を文書ごとに切り替える）、部屋のクラスの名前、番号、道（このフォルダからの相対）。**配る束には入らない。**
+  "name": "app-convert-fixture",
+  "main": "convert-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "vars": {
+    "PUBLIC_ORIGIN": "http://127.0.0.1:8799",
+    "LOGIN_PROVIDER": "access",
+    "ACCESS_TEAM_DOMAIN": "local-login.cloudflareaccess.com",
+    "ACCESS_AUD": "1111111111111111111111111111111111111111111111111111111111111111",
+    "BOOTSTRAP_OWNER_EMAIL": "ume@local.invalid",
+    "WRITE_FREEZE": "0"
+  },
+  "assets": {
+    "directory": "../../packages/web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    "run_worker_first": [
+      "/api/*",
+      "/oauth/*",
+      "/s/*",
+      "/mcp",
+      "/mcp/*",
+      "/.well-known/*",
+      "/fonts/*",
+      "/__local/*",
+      "/__fixture/*"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../packages/api/drizzle"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "app-files" }],
+  "kv_namespaces": [
+    { "binding": "SESSIONS", "id": "00000000000000000000000000000001" },
+    { "binding": "OAUTH_KV", "id": "00000000000000000000000000000002" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "ConvertRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConvertRoom"] }],
+  "ratelimits": [
+    { "name": "RL_REGISTER", "namespace_id": "4201", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_TOKEN", "namespace_id": "4202", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_AUTHORIZE", "namespace_id": "4203", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_MCP", "namespace_id": "4204", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_MCP_WAIT", "namespace_id": "4210", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_ROOM_TICKET", "namespace_id": "4205", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_WRITE", "namespace_id": "4206", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_PUBLIC", "namespace_id": "4207", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_UPLOAD", "namespace_id": "4208", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_EXPORT", "namespace_id": "4209", "simple": { "limit": 1000, "period": 60 } }
+  ],
+  "triggers": { "crons": ["* * * * *", "17 * * * *", "0 3 * * *"] }
+}

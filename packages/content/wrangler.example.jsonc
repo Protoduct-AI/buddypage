@@ -1,0 +1,31 @@
+{
+  // 中身の Worker（ページの枠）の設定のひな形（セルフホスト。TO-3）。
+  //
+  // ふつうは手で写さず、`bun run setup` が、これを元に `wrangler.deploy.jsonc`（git に入れない）を作る。
+  // 決まり（README.md）: 本体と別の登録ドメインがいちばんよい（workers.dev で足りる）。Access の後ろに置かない。
+  // 束ね・秘密を足さない。依頼のヘッダーをログに残さない（observability と logpush は切ったまま）。
+  // 束ねの形は `wrangler.jsonc` と同じにする（scripts/setup.test.ts が見張る）。
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "REPLACE_WITH_CONTENT_WORKER_NAME",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  // workers.dev で出すなら true。自分のドメインなら false にして、"routes" に { "pattern": "<ホスト>", "custom_domain": true }。
+  "workers_dev": false,
+  "observability": { "enabled": false },
+  "logpush": false,
+
+  "vars": {
+    // この Worker のオリジン（`https://ホスト` だけ）。CONTENT_ORIGIN の1つのホスト名だけで配る。
+    "CONTENT_ORIGIN": "REPLACE_WITH_CONTENT_ORIGIN",
+    // 本体のオリジン（本体の PUBLIC_ORIGIN と同じ）。
+    "APP_ORIGINS": "REPLACE_WITH_PUBLIC_ORIGIN"
+  },
+
+  "assets": {
+    "directory": "./dist/public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
+}

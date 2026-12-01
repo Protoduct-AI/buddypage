@@ -1,0 +1,20 @@
+# `packages/api/.dev.vars` に写して使う（git に入れない）。`wrangler dev` が、このフォルダから読む。
+# デプロイした配置では、`wrangler secret put <名前>` で入れる。値を、ファイル・チャット・仕様書に書かない。
+
+# セッションの Cookie の署名鍵。作り方: openssl rand -hex 32
+SESSION_SECRET=""
+
+# 部屋の接続券の署名鍵。SESSION_SECRET とは別の値にする。作り方: openssl rand -hex 32
+ROOM_TICKET_SECRET=""
+
+# 公開リンクの印を閉じる鍵（持ち主が後から URL をコピーするため）と、公開の添付の署名の道の鍵。ほかとは別の値。
+# 作り方: openssl rand -hex 32。替え方は docs/self-host.md の「公開リンクの鍵を替える」。
+LINK_TOKEN_KEY=""
+
+# 鍵を替える間だけ、前の LINK_TOKEN_KEY を入れる（替え終わったら消す）。ふだんは空。
+LINK_TOKEN_KEY_PREVIOUS=""
+
+# 秘密ではない設定（wrangler.jsonc の vars）を、手元だけ変えたいときも、ここに書ける。
+# セルフホスト（LOGIN_PROVIDER="access"）の組織の owner になる人のメール。Access が確かめたメールと比べる。
+# 無い・置き換え前の値のまま・メールの形でないときは、誰も入れずに 503 で断る。本物のメールを、この見本には書かない。
+# BOOTSTRAP_OWNER_EMAIL="owner@example.com"

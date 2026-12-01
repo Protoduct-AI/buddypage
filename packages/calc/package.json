@@ -1,0 +1,24 @@
+{
+  "name": "@app/calc",
+  "private": true,
+  "type": "module",
+  "description": "The sheet calculation Worker (SPEC v07 S3, TS-2b): computes the values of a range and checks formulas with IronCalc, one fresh wasm instance per call. Reached only through the main Worker's service binding; no routes, no storage, no secrets.",
+  "exports": {
+    "./wire": "./src/wire.ts"
+  },
+  "scripts": {
+    "build:core": "bun scripts/build-core.ts",
+    "typecheck": "bun scripts/build-core.ts && tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@app/sheet": "workspace:*"
+  },
+  "devDependencies": {
+    "@app/shared": "workspace:*",
+    "@cloudflare/workers-types": "^5.20261124.1",
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2",
+    "wrangler": "4.167.0"
+  }
+}

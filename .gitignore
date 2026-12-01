@@ -1,0 +1,50 @@
+# deps
+node_modules/
+
+# builds
+dist/
+build/
+*.tsbuildinfo
+
+# cloudflare / wrangler
+.wrangler/
+.wrangler-shared/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+worker-configuration.d.ts
+
+# local db artifacts
+*.sqlite
+*.sqlite-*
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# test output
+playwright-report/
+test-results/
+.bundle-check/
+
+# logs
+*.log
+
+# editor / os
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.wrangler-e2e/
+.wrangler-e2e-real/
+.wrangler-e2e-convert/
+.wrangler-e2e-cross/
+
+# deploy configs with account-specific IDs (T1-2b)
+packages/api/wrangler.*.local.jsonc
+# bun run setup が作る配置の設定と状態（TO-3。置き場の ID・オリジン・メールを含む。秘密は入らない）
+packages/*/wrangler.deploy.jsonc
+.setup/
+# 公開用の木の見張りが拒む、手元の字の一覧（scripts の oss-boundary が読む）
+.oss-deny-words

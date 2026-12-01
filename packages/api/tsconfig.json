@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "ESNext.TypedArrays"],
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["src/**/*.ts", "drizzle.config.ts"],
+  // テスト（src の中の *.test.ts と src/test/）は、型の検査の対象外（Glance と同じ）。
+  // workerd の上のテスト（test/）は tsconfig.test.json で検査する。
+  "exclude": ["src/**/*.test.ts", "src/test/**"]
+}

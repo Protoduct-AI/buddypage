@@ -1,0 +1,23 @@
+// 計算だけの Worker（TS-2b。SPEC v07 S3）の設定。本体（packages/api/wrangler.jsonc）の束ね `CALC` が、この名前を指す。
+//
+// **外からの道を持たない**: `workers_dev` と `preview_urls` は false、`routes`・`route` は書かない（src/config.test.ts が見張る）。
+// 本体の束ね（サービスの束ね）からだけ呼べる。**束ね・秘密・保存場所を持たない**（D1・R2・KV・Durable Object・vars を足さない）。
+//
+// 手元: リポジトリの根で `bun run dev:api`（本体と、この Worker を1つの `wrangler dev` で束ねて動かす）。
+// 配置: `bun scripts/deploy.ts --calc-config <自分の設定>`（docs/self-host.md の 2d）。名前を替えたら、本体の `services` も同じ名前にする。
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // 配置の名前。替えるときは、本体の wrangler の `services[].service` も同じにする。REPLACE_WITH_CALC_WORKER_NAME
+  "name": "app-calc-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // 1回の呼び出しの CPU の上限（ms。仮の値。@app/sheet の CALC_WORKER_CPU_MS と同じ。テスト）。越えると Cloudflare が止める。
+  // 出典: https://developers.cloudflare.com/workers/wrangler/configuration/#limits （2026-11-28 確認）
+  "limits": { "cpu_ms": 5000 },
+  "observability": { "enabled": true },
+  // IronCalc の糊ごと包んだ中身（gen/core.js）と wasm（gen/ironcalc.wasm）を、束ねる前に作る。
+  // どこから動かしても同じ所に作るように、ワークスペースの名前で動かす（`wrangler dev -c` を2つ並べると、今いるフォルダで動くため）。
+  "build": { "command": "bun run --filter '@app/calc' build:core", "watch_dir": ["src", "../sheet/src"] }
+}

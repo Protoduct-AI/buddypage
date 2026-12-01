@@ -1,0 +1,318 @@
+/* スライドの画面（TL-4）の見た目。値は全部トークン（tokens.css）から引く。見本 C: ほぼ白と黒、線は少なく、大きな丸み。
+   1枚の中の組み方（段落の間・リストの字下げ・項目の間）は、はみ出しの見積もり（@app/slides の fit.ts）と同じ数を、
+   canvas.tsx が変数で渡す（--slide-block-gap など）。文字の大きさと行の高さは、欄の箱に直に付ける。 */
+
+.slide-paper {
+  background: var(--color-bg-paper);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  border-radius: var(--radius-card);
+}
+.slide-stage {
+  box-shadow: var(--shadow-raise);
+}
+.slide-thumb {
+  border-radius: var(--radius-thumb);
+}
+
+.slide-box {
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: pre-wrap;
+}
+.slide-box-overflow {
+  outline: 2px dashed var(--color-line-strong);
+  outline-offset: 4px;
+  border-radius: var(--radius-xs);
+}
+
+/* 欄の中（エディターと、縮めた絵の両方）。 */
+:is(.slide-slot .ProseMirror, .slide-static) {
+  outline: none;
+  height: 100%;
+  font: inherit;
+  color: inherit;
+}
+:is(.slide-slot .ProseMirror, .slide-static) p {
+  margin: 0;
+}
+:is(.slide-slot .ProseMirror, .slide-static) > * + * {
+  margin-top: var(--slide-block-gap);
+}
+:is(.slide-slot .ProseMirror, .slide-static) :is(ul, ol) {
+  margin: 0;
+  padding-inline-start: var(--slide-indent);
+}
+:is(.slide-slot .ProseMirror, .slide-static) ul {
+  list-style: disc;
+}
+:is(.slide-slot .ProseMirror, .slide-static) ol {
+  list-style: decimal;
+}
+:is(.slide-slot .ProseMirror, .slide-static) li + li,
+:is(.slide-slot .ProseMirror, .slide-static) li > * + * {
+  margin-top: var(--slide-item-gap);
+}
+:is(.slide-slot .ProseMirror, .slide-static) code {
+  font-family: var(--font-mono);
+  /* lint-tokens-ignore: 欄の文字の大きさ（型の表で決まる）に比べた割合 */
+  font-size: 0.9em;
+  background: var(--color-bg-sunken);
+  border-radius: var(--radius-xs);
+  padding: 0 0.15em;
+}
+:is(.slide-slot .ProseMirror, .slide-static) :is(a, .slide-link) {
+  color: var(--color-link);
+  text-decoration-line: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* 直す欄: 乗せると、欄の場所が分かる薄い面（線は引かない）。焦点のある欄は、焦点の線。 */
+.slide-slot {
+  border-radius: var(--radius-xs);
+  transition: background-color var(--motion-fast);
+}
+.slide-slot:hover {
+  background: var(--color-bg-sunken);
+}
+.slide-slot:focus-within {
+  background: transparent;
+  outline: 3px solid var(--color-focus);
+  outline-offset: 4px;
+}
+.slide-placeholder {
+  color: var(--color-text-muted);
+}
+
+/* ほかの人とエージェントのカーソル（文書のエディターと同じ形。doc/editor.css の .doc-caret を、欄の中に写したもの）。 */
+.slide-slot .doc-caret {
+  position: relative;
+  margin-inline: -1px;
+  border-inline-start: 2px solid currentColor;
+  pointer-events: none;
+  word-break: normal;
+}
+.slide-slot .doc-caret-flag {
+  position: absolute;
+  bottom: 100%;
+  inset-inline-start: -2px;
+  white-space: nowrap;
+  border-radius: var(--radius-flag);
+  padding: 0 var(--space-1);
+  font-family: var(--font-body);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  font-weight: var(--text-caption-weight);
+  color: var(--color-on-person);
+  user-select: none;
+}
+.slide-slot .doc-caret[data-kind="agent"] {
+  border-inline-start-style: dashed;
+}
+.slide-slot .doc-caret[data-kind="agent"] .doc-caret-flag {
+  border-radius: var(--radius-flag-agent);
+}
+
+.slide-image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.slides-note {
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  color: var(--color-text-sub);
+}
+.slides-note-warn {
+  color: var(--color-text);
+  background: var(--color-warn-wash);
+  border-radius: var(--radius-chip);
+  padding: var(--space-1) var(--space-3);
+}
+
+.slides-rail {
+  width: calc(168px + var(--space-12));
+}
+@media (max-width: 700px) {
+  .slides-rail {
+    width: auto;
+    max-height: 12rem;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   見せる画面と公開リンクの絵（TL-5）。1枚の中は、上の直す画面・縮めた絵と同じ組み方（.slide-static）。
+   --------------------------------------------------------------------------------------------- */
+.slide-picture {
+  flex: none;
+}
+.slide-image-alt {
+  color: var(--color-text-muted);
+  /* lint-tokens-ignore: 欄の文字の大きさ（型の表で決まる）に比べた割合 */
+  font-size: 0.6em;
+}
+
+/* 全画面の板。外は、どの見た目・暗い画面でも黒（スライドの外を見せない。発表の決まりの形）。 */
+.slides-present {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  /* lint-tokens-ignore: 発表の幕は、どの見た目でも黒（スライドの紙の外を消す） */
+  background: #000;
+  color: var(--color-text-on-dark);
+  outline: none;
+}
+.slides-present:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}
+.slides-present-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.slides-present-stage .slide-paper {
+  border-radius: 0;
+}
+.slides-present-hit {
+  cursor: pointer;
+}
+.slides-present-end {
+  display: grid;
+  gap: var(--space-3);
+  text-align: center;
+}
+.slides-present-controls {
+  position: absolute;
+  inset-inline: 0;
+  bottom: var(--space-6);
+  margin-inline: auto;
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-full);
+  /* lint-tokens-ignore: 黒い幕の上に浮く帯（どの見た目でも同じ濃さの灰） */
+  background: rgba(38, 38, 38, 0.92);
+  transition: opacity var(--motion-fast);
+}
+/* 開いた時のキーの案内（TL-6a の Q11）。帯と同じ濃さの灰の丸い札を、上の真ん中に2秒。絵の押しを妨げない。 */
+.slides-present-keys {
+  position: absolute;
+  inset-inline: 0;
+  top: var(--space-6);
+  margin-inline: auto;
+  width: max-content;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-full);
+  /* lint-tokens-ignore: 黒い幕の上に浮く札（下の帯と同じ濃さの灰） */
+  background: rgba(38, 38, 38, 0.92);
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  pointer-events: none;
+}
+.slides-present-idle {
+  cursor: none;
+}
+.slides-present-idle .slides-present-controls {
+  opacity: 0;
+}
+.slides-present-controls:focus-within {
+  opacity: 1;
+}
+.slides-present-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--size-ctl);
+  height: var(--size-ctl);
+  border-radius: var(--radius-full);
+  color: inherit;
+}
+.slides-present-btn:hover:not(:disabled) {
+  /* lint-tokens-ignore: 黒い幕の上の帯の、乗ったときの面 */
+  background: rgba(255, 255, 255, 0.14);
+}
+.slides-present-btn:disabled {
+  opacity: 0.4;
+}
+.slides-present-btn:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.slides-present-btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.slides-present-count {
+  min-width: 4.5rem;
+  text-align: center;
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 押せるリンク（TL-6a の Q10）: 公開リンクの並びでは、重ねた「発表する」ボタンより上に描く。 */
+.slide-link-live {
+  position: relative;
+  z-index: 1;
+  cursor: pointer;
+}
+
+/* 外へ出る前の確かめ（TL-6a の Q10）。全画面の板の中でも出る。見た目 C: 白い面、大きな丸み、黒地に白文字の主ボタン。 */
+.slides-leave {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: var(--color-scrim);
+}
+.slides-leave-card {
+  display: grid;
+  gap: var(--space-3);
+  width: min(32rem, 100%);
+  padding: var(--space-6);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-paper);
+  color: var(--color-text);
+  box-shadow: var(--shadow-raise);
+}
+.slides-leave-host {
+  overflow-wrap: anywhere;
+  font-size: var(--text-h3-size);
+  line-height: var(--text-h3-line);
+  font-weight: var(--text-h3-weight);
+  unicode-bidi: isolate;
+}
+.slides-leave-url {
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+  max-height: 6rem;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-box);
+  background: var(--color-bg-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+}
+.slides-leave-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+/* 公開リンクの縦の並び: 紙に薄い影（線は引かない）。押すと、その1枚から発表する。 */
+.slide-public {
+  box-shadow: var(--shadow-raise);
+}
+.slide-public-open:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 4px;
+}

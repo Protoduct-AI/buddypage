@@ -1,0 +1,26 @@
+{
+  // T1-11（直しの一覧 18）: 部屋の新しい道（写しで試す、purged、修復、知らせの定期のやり直し）を、本物の workerd で
+  // 確かめるための設定。test/workerd/room-recovery.test.ts だけが使う。配る束には入らない（test/bundle.test.ts）。
+  "name": "app-t1-11-room-fixture",
+  "main": "t1-11-room-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "vars": { "WRITE_FREEZE": "0", "LOGIN_PROVIDER": "access" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../../drizzle"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "t1-11-room-files" }],
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "RecoveryRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RecoveryRoom"] }],
+  "ratelimits": [{ "name": "RL_ROOM_TICKET", "namespace_id": "4205", "simple": { "limit": 600, "period": 60 } }],
+  // 本物の定期実行の振り分け（src/cron）を通す。テストは `--test-scheduled` の /__scheduled で起こす。
+  "triggers": { "crons": ["* * * * *"] }
+}

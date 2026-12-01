@@ -1,0 +1,21 @@
+{
+  "name": "@app/ykv",
+  "private": true,
+  "type": "module",
+  "description": "Key → value kept on a Yjs array (append the new value, delete the old ones by ID). The struct count stays near the number of live keys when one writer keeps writing. Shared by the board and the sheet.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "lib0": "0.2.120",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

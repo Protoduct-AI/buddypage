@@ -1,0 +1,81 @@
+{
+  // 本体の Worker の設定のひな形（セルフホスト。TO-3）。
+  //
+  // ふつうは手で写さず、`bun run setup` が、これを元に `wrangler.deploy.jsonc`（git に入れない）を作る
+  // （置き場の ID・名前・オリジン・頻度の制限の番号を入れる）。手で作るときは、`REPLACE_WITH_…` を全部、自分の値にする。
+  // 手元の `bun run dev:api` は、隣の `wrangler.jsonc` を使う（このファイルは使わない）。
+  // 束ねの形は `wrangler.jsonc` と同じにする（scripts/setup.test.ts が見張る。束ねを足すときは両方に足す）。
+  // 各項目の説明は `wrangler.jsonc` と docs/self-host.md。
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "REPLACE_WITH_WORKER_NAME",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // workers.dev で出すなら true。自分のドメインなら false にして、"routes" に { "pattern": "<ホスト>", "custom_domain": true }。
+  "workers_dev": false,
+  "observability": { "enabled": true },
+
+  // 秘密（SESSION_SECRET・ROOM_TICKET_SECRET・LINK_TOKEN_KEY）は、ここに書かない。`bun run setup` が乱数を作って
+  // `wrangler secret put` で入れる（値は画面にもファイルにも出さない）。
+  "vars": {
+    "PUBLIC_ORIGIN": "REPLACE_WITH_PUBLIC_ORIGIN",
+    "LOGIN_PROVIDER": "access",
+    "ACCESS_TEAM_DOMAIN": "REPLACE_WITH_ACCESS_TEAM_DOMAIN",
+    // Access の「守る」アプリを作った後に入れる（それまでは、ログインが 503 で断る）。
+    "ACCESS_AUD": "REPLACE_WITH_ACCESS_AUD",
+    "BOOTSTRAP_OWNER_EMAIL": "REPLACE_WITH_OWNER_EMAIL",
+    "WRITE_FREEZE": "0",
+    // 中身の Worker（packages/content）のオリジン。置かないときは、この行を消す（文書の図は文のまま出る）。
+    "CONTENT_ORIGIN": "REPLACE_WITH_CONTENT_ORIGIN",
+    "MAIL_PROVIDER": "none"
+    // 組織の上限（TC-4。置かなければ上限なし）。置くときは、ここに "LIMIT_ARTIFACTS": "5000" などを足す
+    // （名前の一覧は docs/self-host.md の 7d。bun run setup の流し直しでも消えない）。
+  },
+
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    "run_worker_first": ["/api/*", "/oauth/*", "/s/*", "/mcp", "/mcp/*", "/.well-known/*", "/fonts/*"]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "REPLACE_WITH_D1_NAME",
+      "database_id": "REPLACE_WITH_D1_ID",
+      "migrations_dir": "drizzle"
+    }
+  ],
+
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "REPLACE_WITH_R2_BUCKET" }],
+
+  "kv_namespaces": [
+    { "binding": "SESSIONS", "id": "REPLACE_WITH_KV_SESSIONS_ID" },
+    { "binding": "OAUTH_KV", "id": "REPLACE_WITH_KV_OAUTH_ID" }
+  ],
+
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "ArtifactRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ArtifactRoom"] }],
+
+  // 計算の Worker（packages/calc）。置かないときは、この行を消す（シートの計算の結果を返さない）。
+  "services": [{ "binding": "CALC", "service": "REPLACE_WITH_CALC_WORKER_NAME" }],
+
+  // namespace_id は、アカウントの中で、ほかの Worker と重ならない整数（`bun run setup` は配置の名前から決める）。
+  "ratelimits": [
+    { "name": "RL_REGISTER", "namespace_id": "REPLACE_WITH_RATELIMIT_ID", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RL_TOKEN", "namespace_id": "REPLACE_WITH_RATELIMIT_ID", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_AUTHORIZE", "namespace_id": "REPLACE_WITH_RATELIMIT_ID", "simple": { "limit": 30, "period": 60 } },
+    { "name": "RL_MCP", "namespace_id": "REPLACE_WITH_RATELIMIT_ID", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_MCP_WAIT", "namespace_id": "REPLACE_WITH_RATELIMIT_ID", "simple": { "limit": 30, "period": 60 } },
+    { "name": "RL_ROOM_TICKET", "namespace_id": "REPLACE_WITH_RATELIMIT_ID", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_WRITE", "namespace_id": "REPLACE_WITH_RATELIMIT_ID", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_PUBLIC", "namespace_id": "REPLACE_WITH_RATELIMIT_ID", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_UPLOAD", "namespace_id": "REPLACE_WITH_RATELIMIT_ID", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RL_EXPORT", "namespace_id": "REPLACE_WITH_RATELIMIT_ID", "simple": { "limit": 10, "period": 60 } }
+  ],
+
+  "triggers": { "crons": ["* * * * *", "17 * * * *", "0 3 * * *"] }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "elkjs",
+  "version": "0.12.2",
+  "private": true,
+  "license": "MIT",
+  "description": "Empty stand-in for elkjs. See README.md in this folder.",
+  "main": "index.js"
+}

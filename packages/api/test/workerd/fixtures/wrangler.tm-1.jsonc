@@ -1,0 +1,108 @@
+// TM-1（メールの送る仕組み）のローカルの workerd テスト専用。本体の wrangler.jsonc に、メールの束ね（send_email）と
+// MAIL_PROVIDER=cloudflare を足したもの。`wrangler dev --local` の束ねは送らない（送るまね）。Cloudflare には何も作らない。
+{
+  // 本体の Worker の設定。**T1-1 だけが触る**（SPEC 10.2）。束ねはここに全部書いてある。
+  //
+  // 手元（`bun run dev:api`）は、このファイルのままで動く（ID は手元用の印で、Cloudflare には何も作らない）。
+  // デプロイするときは、`REPLACE_WITH_…` と書いた所を、自分の値に置き換える（検証用の配置は T1-2b が
+  // `wrangler.staging.jsonc` を作る）。本番の ID・ドメイン・Access の AUD は、このファイルに書かない。
+  "$schema": "../../../../../node_modules/wrangler/config-schema.json",
+  // 配置の名前（製品の名前ではない）。デプロイするときに置き換える。REPLACE_WITH_WORKER_NAME
+  "name": "app-tm-1-fixture",
+  "main": "../../../src/index.ts",
+  "compatibility_date": "2026-11-01",
+  // nodejs_compat: MCP の入口（agents）が AsyncLocalStorage を使う。
+  // global_fetch_strictly_public: OAuth のライブラリが CIMD を開く前提（SPEC 7.3）。
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "observability": { "enabled": true },
+
+  // 秘密でない設定。秘密（署名鍵）は `wrangler secret put`。手元は `.dev.vars`（.dev.vars.example）。
+  "vars": {
+    // 本体の URL。Host ヘッダーから作らない（SPEC 6.1）。
+    "PUBLIC_ORIGIN": "http://localhost:8787",
+    // ログインの提供元。この入口（OSS 版）は "access"（Cloudflare Access）だけ。ほかの値では、誰も入れずに 503 で断る。
+    "LOGIN_PROVIDER": "access",
+    // Cloudflare Access（セルフホスト）。例: "myteam.cloudflareaccess.com" と、アプリの AUD。
+    "ACCESS_TEAM_DOMAIN": "REPLACE_WITH_ACCESS_TEAM_DOMAIN",
+    "ACCESS_AUD": "REPLACE_WITH_ACCESS_AUD",
+    // セルフホストの組織の owner になる人のメール（Access が確かめたメールと比べる。SPEC 9.1）。
+    // 置き換え前の値のまま・メールの形でないときは、誰も入れずに 503 で断る。
+    "BOOTSTRAP_OWNER_EMAIL": "REPLACE_WITH_OWNER_EMAIL",
+    // "1" で、書き換える要求を 503 で断る（保守用）。
+    "WRITE_FREEZE": "0",
+    // メール（TM-1。src/mail/config.ts）。"none"（既定。メールを送らない。招待はリンクのコピー、通知はアプリの中だけ）か
+    // "cloudflare"（Cloudflare のメール送信。Workers Paid と、Cloudflare に載せた送り元のドメインが要る）。
+    // cloudflare にするときは、下の MAIL_FROM と、束ね "send_email" の2つを足す。足し忘れると /api/health が 503。
+    "MAIL_PROVIDER": "cloudflare",
+    "MAIL_FROM": "notify@example.com"
+  },
+
+  // メールの束ね（TM-1）。MAIL_PROVIDER を "cloudflare" にするときだけ、コメントを外す。
+  // 手元の `wrangler dev` では、送らずに、宛先と題を端末に出し、本文を .wrangler/tmp/email/ に置く（送るまね）。
+  // 出典: https://developers.cloudflare.com/email-service/configuration/send-bindings/ （2026-11-28 確認）
+  "send_email": [{ "name": "MAIL" }],
+
+  // 画面（React の SPA）の静的ファイル。下の道は、Worker が先に受ける。それ以外は静的ファイルが返る。
+  // 静的ファイルに無い道は、Worker に来る（"none"）。画面の道（/d/…、/trash など）には Worker が index.html を返し、
+  // 無い /assets/… には、画面の殻ではなく、キャッシュなしの 404 を返す（app.ts の 9a・10。SPEC v04 10.2a の表の2）。
+  // "single-page-application" をやめたのは、run_worker_first を配列で書くと、静的ファイルの層が、無い /assets/…
+  // にも殻を返す（_headers の immutable つきで）ため。有る /assets/… は、今までどおり Worker を動かさない。
+  // 出典: https://developers.cloudflare.com/workers/static-assets/routing/worker-script/ （「If no asset matches,
+  // Cloudflare invokes that version's fetch() handler.」2026-11-26 確認）
+  "assets": {
+    "directory": "../../../../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    // /fonts/* も Worker が先に受ける（無い書体の道に、画面の殻を長いキャッシュつきで返さないため。直しの一覧の 63）。
+    "run_worker_first": ["/api/*", "/oauth/*", "/s/*", "/mcp", "/mcp/*", "/.well-known/*", "/fonts/*"]
+  },
+
+  // D1（本体）。
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app-db", // REPLACE_WITH_D1_NAME
+      "database_id": "00000000-0000-0000-0000-000000000000", // REPLACE_WITH_D1_ID
+      "migrations_dir": "../../../drizzle"
+    }
+  ],
+
+  // R2（版の写し、画像、書き出し）。
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "app-files" }], // REPLACE_WITH_R2_BUCKET
+
+  // KV（2つ）。SESSIONS: セッション。OAUTH_KV: OAuth のライブラリの保存（正本にしない。SPEC 7.3）。
+  "kv_namespaces": [
+    { "binding": "SESSIONS", "id": "00000000000000000000000000000001" }, // REPLACE_WITH_KV_ID
+    { "binding": "OAUTH_KV", "id": "00000000000000000000000000000002" } // REPLACE_WITH_KV_ID
+  ],
+
+  // Durable Object（文書・ボード1つにつき1つの部屋）。SQLite つき（new_sqlite_classes）。
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "ArtifactRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ArtifactRoom"] }],
+
+  // 入口ごとの頻度の制限（荒いブレーキ。正確な回数は台帳で決める。SPEC 5.1）。
+  // namespace_id は、アカウントの中で重ならない整数にする（REPLACE）。period は 10 か 60。
+  // RL_REGISTER・RL_TOKEN・RL_AUTHORIZE の数字は試作D の値。ほかの7つは、根拠の無い仮の値
+  // （使う作業が、足りるかを報告する。T1-11 で、見直しが要るかを報告する）。
+  "ratelimits": [
+    { "name": "RL_REGISTER", "namespace_id": "4201", "simple": { "limit": 10, "period": 60 } }, // OAuth の登録（T1-8a1）
+    { "name": "RL_TOKEN", "namespace_id": "4202", "simple": { "limit": 60, "period": 60 } }, // OAuth のトークンの入口（T1-8a1）
+    { "name": "RL_AUTHORIZE", "namespace_id": "4203", "simple": { "limit": 30, "period": 60 } }, // 同意の画面（T1-8a1）
+    { "name": "RL_MCP", "namespace_id": "4204", "simple": { "limit": 120, "period": 60 } }, // MCP の呼び出し（T1-8a2）
+    { "name": "RL_MCP_WAIT", "namespace_id": "4210", "simple": { "limit": 30, "period": 60 } }, // get_events の待ち（TC-6a。人ごと、待ちに入る呼び出しだけ）
+    { "name": "RL_ROOM_TICKET", "namespace_id": "4205", "simple": { "limit": 60, "period": 60 } }, // 接続券の発行（T1-4a）
+    { "name": "RL_WRITE", "namespace_id": "4206", "simple": { "limit": 120, "period": 60 } }, // API の書き換え（T1-5a ほか）
+    { "name": "RL_PUBLIC", "namespace_id": "4207", "simple": { "limit": 120, "period": 60 } }, // 公開リンク（T1-6a）
+    { "name": "RL_UPLOAD", "namespace_id": "4208", "simple": { "limit": 10, "period": 60 } }, // アップロード（段2a。Glance の値）
+    { "name": "RL_EXPORT", "namespace_id": "4209", "simple": { "limit": 10, "period": 60 } } // 書き出し（段2b）
+  ],
+
+  // 定期実行。時刻は src/cron/types.ts の CRON と同じ並び（テストが見張る）。処理の振り分けは src/cron/index.ts。
+  //   "* * * * *"   毎分: 部屋への知らせのやり直し（T1-4b）
+  //   "17 * * * *"  毎時: OAuth の台帳の掃除（T1-8a1）
+  //   "0 3 * * *"   毎日: ごみ箱の30日後の削除（T1-5a）
+  "triggers": { "crons": ["* * * * *", "17 * * * *", "0 3 * * *"] }
+}

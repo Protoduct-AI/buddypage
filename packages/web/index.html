@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- data-theme と title の、パーセント記号で囲んだ印は、vite.config.ts がビルドのときに置き換える。
+     見た目は src/tokens/theme.ts、名前は @app/shared の product.ts の1か所から来る。
+     行内のスクリプトは置かない（CSP の script-src を 'self' だけにしておくため）。 -->
+<html lang="ja" data-theme="%APP_THEME%">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>%APP_NAME%</title>
+    <!-- 仮の印（public/favicon.svg）と、見た目の書体（public/fonts/v1/。自分の所から配る。外の配布元は読まない。版のフォルダの決まりは packages/web/FONTS.md）。 -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/fonts/v1/fonts.css" />
+    <link rel="preload" href="/fonts/v1/inter/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

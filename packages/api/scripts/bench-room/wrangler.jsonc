@@ -1,0 +1,24 @@
+{
+  // T1-4c の計測だけが使う設定（`bun packages/api/scripts/bench-room.ts`）。手元の `wrangler dev --local` だけで動かす。
+  // ID は手元用の印で、Cloudflare には何も作らない。デプロイしない。
+  "name": "app-bench-room",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "vars": { "WRITE_FREEZE": "0", "LOGIN_PROVIDER": "access" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../drizzle"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "app-files" }],
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "BenchRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BenchRoom"] }],
+  "ratelimits": [{ "name": "RL_ROOM_TICKET", "namespace_id": "4205", "simple": { "limit": 100000, "period": 60 } }]
+}

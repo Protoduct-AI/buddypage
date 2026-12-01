@@ -1,0 +1,24 @@
+{
+  "baseline": {
+    "version": null,
+    "commit": "8413d40210c0b61f937dc542ee8c1ca4f89fa84f",
+    "lastMigration": "0013_org_settings.sql",
+    "note": "1.0.0 を出す前の基準（main 8413d40。TO-5 の仮の決め）。1.0.0 を出したら、そのコミットと版で --record し直す。"
+  },
+  "migrations": {
+    "0000_tables.sql": "60e52fb5ca770b380cacaad8edd1564ed14454841adecf99375ea7c799243032",
+    "0001_immutable_rows.sql": "22f30c77f627df716b6b88c7646f90633dd4c14f765aaafe98d551e58417c12b",
+    "0002_purge_progress.sql": "435609af37a9663cf0033e48f52ae763229964c0f8234123692e2022bda1744c",
+    "0003_version_title.sql": "942f64d0a465e2016d41aa2eba3873eb9242fc2061b461923e812e766caf6e16",
+    "0004_last_editor.sql": "c44d43f9c8fef9ed4a52198f02c9564e4313c815107b5a2cc860458d97139400",
+    "0005_questions.sql": "1b968a3e80f22fad603b8296d19f38b5f5426804ee67ba55d050f742b68e94f4",
+    "0006_notices.sql": "fd9b504c5480539cfda345dd0dd1ed7d4dff2b22a4029e915a2d6751a9071c7f",
+    "0007_kinds.sql": "442860cb64b5921379cda14f4c77398a6b398c3361abcbe64b31406e2b7d6f55",
+    "0008_link_token_enc.sql": "1344eef2f5855c0d79cc7dfd24775fb527bdbf6a8f57716b99c6e8340edca50d",
+    "0009_mail.sql": "085c2d271cdbf2d18b77e3d0fbf6e0f152302d3e1025d4b25a5fbce953965273",
+    "0010_comment_created.sql": "72d98f0dc32bca101528d582d3b1f302e41cf24cf31d8de599625bc735a3acf0",
+    "0011_invitations.sql": "e4d3787970448bf4e359e36eae1c6537e686b3c6aa46fac330d703aacc80ba79",
+    "0012_page_width.sql": "b2994f717c8dd948f1e6f767ca6b3932bdc69d03bd7d6b67cdd3d4d03710f124",
+    "0013_org_settings.sql": "3c8340fee6da1cc2197588cb0e80e9afce3709258a65c66981bb87da69818179"
+  }
+}

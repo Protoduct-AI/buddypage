@@ -1,0 +1,51 @@
+/* ボードの描く部品（Excalidraw）に、見た目 C の書体と地を渡す。部品の形は変えない（SPEC v06 2.4: パッチは当てない）。
+   見本 C と違う所は、T3a-5・T3a-6 の報告の一覧で本人に見せる（T3a-7）。 */
+
+.board-canvas .excalidraw {
+  /* Excalidraw の画面の文字（メニュー・道具の名前）を、アプリと同じ書体に。 */
+  --ui-font: var(--font-body);
+}
+
+/* 地は画面のトークン（Excalidraw の地は透明にしてある。canvas.tsx の viewBackgroundColor）。 */
+.board-canvas {
+  background-color: var(--color-canvas);
+}
+
+/* 書体を選ぶ所は出さない: 段3a で配る書体は、見た目 C の1つ（Helvetica の名前に結びつけた Inter と Noto Sans JP）だけ。
+   ほかの書体（Virgil・Excalifont など）のファイルは配っていないので、選ぶと外の配布元へ取りに行こうとする
+   （CSP が止めるが、文字は代わりの書体で出る）。書体を足すときは、ファイルを配ってから、ここを外す。
+   見出し（「フォントの種類」）ごと隠す（T3a-6。T3a-5 の報告 4章の 7）。 */
+.board-canvas .FontPicker__container,
+.board-canvas fieldset:has(.FontPicker__container) {
+  display: none;
+}
+
+/* ---- Excalidraw の自前の UI のうち、下の浮く道具の帯（toolbar/）と重なるもの・段3a で使わないものを隠す（T3a-6） ----
+   公開の設定で消せないもの（`UIOptions.tools` は画像だけ）。display: none なので、読み上げにも出ない（名前の無いボタンが残らない）。
+   キーの道具（R・V・T など）はそのまま効く。Excalidraw の版を上げたら、board-toolbar の e2e（隠したものが見えない）を回す。 */
+
+/* 上の道具の帯（「その他のツール」の Web 埋め込み・Mermaid・レーザーを含む）と、その下の小さな案内（4章の 1・5・10）。 */
+.board-canvas .App-toolbar-container,
+.board-canvas .App-toolbar,
+.board-canvas .HintViewer,
+/* 共同作業のときに帯の横に出るレーザーの札。 */
+.board-canvas .Island:has(.ToolIcon__LaserPointer),
+/* 左上のメニュー（名前の無いボタン。4章の 4）。 */
+.board-canvas .main-menu-trigger,
+/* 右上のライブラリと参加者の丸（上の帯の丸と二重。4章の 4・8）。 */
+.board-canvas .layer-ui__wrapper__top-right,
+/* 右下のヘルプ（4章の 4）。左下の拡大・縮小と元に戻すは残す（名前があり、キーの無い人も使うため）。 */
+.board-canvas .help-icon,
+/* スマホの幅の Excalidraw の下の帯（下の浮く道具の帯と重なる）。スマホの形は本人に聞く（4章の 11）。 */
+  .board-canvas[data-board-toolbar]
+  .App-bottom-bar
+  .App-toolbar-content {
+  display: none;
+}
+
+/* 右クリックのメニューのうち、段3a で使わないもの（ライブラリは隠した、書き出しは段3b。4章の 5）。 */
+.board-canvas .context-menu li[data-testid="addToLibrary"],
+.board-canvas .context-menu li[data-testid="copyAsPng"],
+.board-canvas .context-menu li[data-testid="copyAsSvg"] {
+  display: none;
+}

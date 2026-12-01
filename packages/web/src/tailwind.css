@@ -1,0 +1,143 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+/* デザイントークン（色・丸み・影・余白・書体・文字の大きさ）。見た目は <html data-theme> で切り替わる。 */
+@import "./tokens/tokens.css";
+
+@custom-variant dark (&:is([data-theme$="-dark"] *));
+
+/* 部品（components/ui）が使う名前を、トークンに割り当てる。値はここに書かない（全部 var(--…)）。 */
+@theme inline {
+  /* 色 */
+  --color-background: var(--color-bg-app);
+  --color-foreground: var(--color-text);
+  --color-card: var(--color-bg-paper);
+  --color-card-foreground: var(--color-text);
+  --color-popover: var(--color-bg-paper);
+  --color-popover-foreground: var(--color-text);
+  --color-primary: var(--color-on);
+  --color-primary-foreground: var(--color-on-text);
+  --color-secondary: var(--color-btn-fill);
+  --color-secondary-foreground: var(--color-text);
+  --color-muted: var(--color-bg-sunken);
+  --color-muted-foreground: var(--color-text-muted);
+  --color-accent: var(--color-bg-pressed);
+  --color-accent-foreground: var(--color-text);
+  --color-destructive: var(--color-danger);
+  --color-destructive-foreground: var(--color-on-text);
+  --color-success: var(--color-ok);
+  --color-warning: var(--color-warn);
+  --color-border: var(--color-line);
+  --color-border-strong: var(--color-line-strong);
+  --color-input: var(--color-line-input);
+  --color-ring: var(--color-focus);
+  --color-surface: var(--color-bg-sunken);
+  --color-surface-2: var(--color-bg-pressed);
+
+  /* 書体。font-mono は、トークンの --font-mono をそのまま読む。 */
+  --font-sans: var(--font-body);
+  --font-display: var(--font-heading);
+
+  /* 文字の役割（text-ui など）。大きさ・行の高さ・太さを、トークンから引く。 */
+  --text-display: var(--text-display-size);
+  --text-display--line-height: var(--text-display-line);
+  --text-display--font-weight: var(--text-display-weight);
+  --text-h1: var(--text-h1-size);
+  --text-h1--line-height: var(--text-h1-line);
+  --text-h1--font-weight: var(--text-h1-weight);
+  --text-h2: var(--text-h2-size);
+  --text-h2--line-height: var(--text-h2-line);
+  --text-h2--font-weight: var(--text-h2-weight);
+  --text-h3: var(--text-h3-size);
+  --text-h3--line-height: var(--text-h3-line);
+  --text-h3--font-weight: var(--text-h3-weight);
+  --text-doc: var(--text-doc-size);
+  --text-doc--line-height: var(--text-doc-line);
+  --text-doc--font-weight: var(--text-doc-weight);
+  --text-body: var(--text-body-size);
+  --text-body--line-height: var(--text-body-line);
+  --text-body--font-weight: var(--text-body-weight);
+  --text-ui: var(--text-ui-size);
+  --text-ui--line-height: var(--text-ui-line);
+  --text-ui--font-weight: var(--text-ui-weight);
+  --text-small: var(--text-small-size);
+  --text-small--line-height: var(--text-small-line);
+  --text-small--font-weight: var(--text-small-weight);
+  --text-caption: var(--text-caption-size);
+  --text-caption--line-height: var(--text-caption-line);
+  --text-caption--font-weight: var(--text-caption-weight);
+  --text-mono: var(--text-mono-size);
+  --text-mono--line-height: var(--text-mono-line);
+  --text-mono--font-weight: var(--text-mono-weight);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground text-body;
+    font-family: var(--font-body);
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+  }
+  /* リンクの既定は、まわりの文字の色と飾りを継ぐ（全部を青にしない。T1-12）。題や一覧の行のリンクは、
+     画面ごとに色を上書きしなくてよい。 */
+  a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+}
+
+/* 文書の中身（T1-9 以降）が使うので、どの画面にまだ無くても作っておく。 */
+@source inline("link");
+
+/* 文章の中のリンク（`link`）。色（--color-link）に加えて下線を付け、色だけで見分けさせない（SPEC 4.2、WCAG 1.4.1）。 */
+@utility link {
+  color: var(--color-link);
+  text-decoration-line: underline;
+  text-decoration-thickness: from-font;
+  text-underline-offset: 0.2em;
+  &:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* チップ（T2b-7）: メンションと日付。本文・コメント・公開の画面で同じ見た目。名前を出せない人は、薄くして斜体にする
+   （色だけで見分けさせない）。 */
+.chip {
+  display: inline-block;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-chip);
+  background: var(--color-bg-sunken);
+  color: var(--color-text);
+  font-weight: 500;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.chip.chip-hidden {
+  color: var(--color-text-sub);
+  font-style: italic;
+  font-weight: 400;
+}
+.ProseMirror .chip.ProseMirror-selectednode {
+  outline: 2px solid var(--color-focus, currentColor);
+  outline-offset: 1px;
+}
+
+/* 端末が「動きを減らす」設定のときは、動きを全部止める（設計書 15.22）。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: 動きを減らす設定は、どの部品の指定より強くする */
+    animation-duration: 0ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 同上 */
+    transition-duration: 0ms !important;
+  }
+}

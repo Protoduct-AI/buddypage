@@ -1,0 +1,16 @@
+// 計算だけの Worker の設定のひな形（セルフホスト。TO-3）。
+//
+// ふつうは手で写さず、`bun run setup` が、これを元に `wrangler.deploy.jsonc`（git に入れない）を作る。変えるのは `name` だけ
+// （本体の `services` の `CALC` も同じ名前にする）。外からの道・束ね・秘密・保存場所・vars を足さない（配置のスクリプトが止める）。
+// 項目の説明は `wrangler.jsonc`。束ねの形は `wrangler.jsonc` と同じにする（scripts/setup.test.ts が見張る）。
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "REPLACE_WITH_CALC_WORKER_NAME",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "limits": { "cpu_ms": 5000 },
+  "observability": { "enabled": true },
+  "build": { "command": "bun run --filter '@app/calc' build:core", "watch_dir": ["src", "../sheet/src"] }
+}
