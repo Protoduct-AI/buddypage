@@ -238,6 +238,11 @@ describe('作る設定', () => {
       ex,
     )
     expect(both.warnings.join('\n')).toContain('同じ登録ドメイン')
+    // workers.dev どうしでは「workers.dev に置け」とは言わず、別にする道（自分のドメイン・別のアカウント）を出す（TO-6）。
+    expect(both.warnings.join('\n')).toContain('acct.workers.dev の下')
+    expect(both.warnings.join('\n')).toContain('別のアカウントの workers.dev')
+    expect(both.warnings.join('\n')).not.toContain('例 workers.dev')
+    expect(plan.warnings.join('\n')).toContain('中身は workers.dev のホスト名でよい')
     // 別の登録ドメインなら出ない。
     expect(makePlan(INPUTS, ids, ex).warnings.join('\n')).not.toContain('同じ登録ドメイン')
   })

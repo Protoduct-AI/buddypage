@@ -100,7 +100,7 @@ function originOf(env: Pick<Bindings, 'PUBLIC_ORIGIN'>): string | null {
 
 /** 1つの要求のための MCP サーバー（「誰か」は、この要求のものだけ）。 */
 export function buildServer(context: ToolContext, tools: readonly ToolDefinition[] = STAGE1_TOOLS): McpServer {
-  const server = new McpServer({ name: PRODUCT.name, version: '1.0.0' }, { instructions: SERVER_INSTRUCTIONS })
+  const server = new McpServer({ name: PRODUCT.name, version: '1.0.1' }, { instructions: SERVER_INSTRUCTIONS })
   for (const tool of tools) {
     server.registerTool(
       tool.name,

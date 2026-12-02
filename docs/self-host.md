@@ -182,7 +182,7 @@ openssl rand -hex 32 | bunx wrangler secret put LINK_TOKEN_KEY -c packages/api/w
 
 1. 中身の Worker を置く（`bun run setup` なら自動。手でなら、`packages/content/wrangler.deploy.jsonc` の `name`、`CONTENT_ORIGIN` に自分の
    オリジン、`APP_ORIGINS` に本体のオリジン）。**本体と別の登録ドメイン**が勧めです（本体が自分のドメインなら、中身は workers.dev の
-   ホスト名で足ります）。**Access の後ろに置かないでください**（置くと、枠が中身を読めません）。1つのホスト名だけで出します
+   ホスト名で足ります。本体も workers.dev なら、同じアカウントの workers.dev どうしは同じ登録ドメインです。別にするには、本体を自分のドメインに置くか、中身を別のアカウントの workers.dev に置きます）。**Access の後ろに置かないでください**（置くと、枠が中身を読めません）。1つのホスト名だけで出します
    （workers.dev と自分のドメインの両方に出すと、片方は全部断られます）。
 2. 本体の Worker の vars に `CONTENT_ORIGIN`（中身のオリジン。`https://ホスト` だけ。道・`*` は書けない。本体と同じオリジンは使えない）。
 3. 画面を組むときにも同じ値と本体のオリジンを渡す: `CONTENT_ORIGIN=https://… PUBLIC_ORIGIN=https://… bun run build:web`

@@ -14,7 +14,20 @@ How to upgrade: `bun run upgrade` (see `docs/self-host.md`, 2a). To roll back, d
 (they are written so that the previous version keeps working). Breaking changes are listed first in each version, under
 `### 壊す変更` (Breaking changes).
 
-## 1.0.0 — 未公開
+## 1.0.1 — 2026-12-03
+
+### 直したもの / Fixed
+
+- `bun run setup`: 本体と中身の Worker が同じアカウントの workers.dev の下にあるとき、同じ登録ドメインになると知らせ、別にする方法
+  （本体を自分のドメインに置く、または中身を別のアカウントの workers.dev に置く）を出す。`docs/self-host.md`（英語版も）、
+  `packages/content/README.md`、`packages/content/wrangler.example.jsonc` も同じ説明に。The setup warning and docs now explain that
+  hostnames under one account's workers.dev share a registrable domain, and how to separate them.
+- 開発用の依存の ws を 8.23.1 に（`package.json` の overrides。GHSA-37g9-w4hg-h9qr。置く Worker の束には入らない）。Dev-only
+  dependency ws pinned to 8.23.1 (GHSA-37g9-w4hg-h9qr); not in the deployed bundles.
+- 1.0.0 の節の移行の一覧を、本当に入っている 0000〜0016 に直した。The 1.0.0 entry now lists migrations 0000–0016.
+- 移行・設定の手順の変更は無し。No migration or configuration changes.
+
+## 1.0.0 — 2026-12-01
 
 ### 足したもの / Added
 
@@ -37,4 +50,4 @@ How to upgrade: `bun run upgrade` (see `docs/self-host.md`, 2a). To roll back, d
 - クラウド版のメール（TM-4）: ログインの提供元が確かめた主のメールを利用者の行に持ち、間を空けて、また招待を開く・受ける前に読み直す
   （移行 0014。`users.email_checked_at` を足すだけ）。クラウド版では、共有の口がメールで利用者を探さない（招待を使う）。
 - 設定の画面の「使用量」: 組織の数と上限（上限を置いたときだけ出る）。上限に当たったときの文から案内する。ごみ箱から戻せないときは、戻すのも作るのと同じに数えると出す。Settings > Usage (shown when limits are set).
-- D1 の移行 0000〜0014。
+- D1 の移行 0000〜0016（0015 は `orgs` に作った人と消した時刻の列、0016 はアカウントを消す受付の表 `account_deletions` と `users.deleted_at`）。

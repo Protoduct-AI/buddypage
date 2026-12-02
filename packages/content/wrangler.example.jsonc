@@ -2,7 +2,7 @@
   // 中身の Worker（ページの枠）の設定のひな形（セルフホスト。TO-3）。
   //
   // ふつうは手で写さず、`bun run setup` が、これを元に `wrangler.deploy.jsonc`（git に入れない）を作る。
-  // 決まり（README.md）: 本体と別の登録ドメインがいちばんよい（workers.dev で足りる）。Access の後ろに置かない。
+  // 決まり（README.md）: 本体と別の登録ドメインがいちばんよい（本体が自分のドメインなら、workers.dev で足りる）。Access の後ろに置かない。
   // 束ね・秘密を足さない。依頼のヘッダーをログに残さない（observability と logpush は切ったまま）。
   // 束ねの形は `wrangler.jsonc` と同じにする（scripts/setup.test.ts が見張る）。
   "$schema": "../../node_modules/wrangler/config-schema.json",

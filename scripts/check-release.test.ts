@@ -43,7 +43,7 @@ const LOG = (body: string) => `# 版の記録\n\n前書き\n\n${body}`
 describe('版の記録（CHANGELOG.md）', () => {
   test('今のリポジトリの CHANGELOG.md と package.json は決まりどおり', () => {
     expect(checkChangelog(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8'), packageVersion())).toEqual([])
-    expect(packageVersion()).toBe('1.0.0')
+    expect(packageVersion()).toBe('1.0.1')
   })
 
   test('壊す変更は節の頭。major を上げたら壊す変更が要り、壊す変更があれば major を上げる', () => {

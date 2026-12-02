@@ -740,10 +740,14 @@ export function makePlan(
   const crons = (api.triggers as { crons: string[] }).crons
   const dos = (api.durable_objects as { bindings: { name: string; class_name: string }[] }).bindings
   const warnings: string[] = []
-  if (inp.contentOrigin !== null && sameSiteGuess(inp.contentOrigin, inp.publicOrigin))
+  if (inp.contentOrigin !== null && sameSiteGuess(inp.contentOrigin, inp.publicOrigin)) {
+    const site = registrableDomain(new URL(inp.publicOrigin).hostname)
     warnings.push(
-      '中身の Worker が、本体と同じ登録ドメインらしい。別の登録ドメイン（例 workers.dev）がよい（packages/content/README.md）',
+      site.endsWith('.workers.dev')
+        ? `中身の Worker と本体が、同じ ${site} の下（同じ登録ドメイン）。別にするには、本体を自分のドメインに置くか、中身を別のアカウントの workers.dev に置く（packages/content/README.md）`
+        : '中身の Worker が、本体と同じ登録ドメインらしい。別の登録ドメインに置く（本体が自分のドメインなら、中身は workers.dev のホスト名でよい。packages/content/README.md）',
     )
+  }
   if (inp.accessAud === undefined)
     warnings.push(
       'ACCESS_AUD がまだ無い。置いた後、Access のアプリを作り、--access-aud を付けてもう一度流す（それまでログインは 503）',

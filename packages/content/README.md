@@ -21,6 +21,8 @@
 
 - 本体と**別の登録ドメイン**に置くのがいちばんよい（本体の cookie が届かない。Firefox で重いページが本体を固めない）。
   本体が自分のドメインなら、この Worker を workers.dev のホスト名に置けば、別の登録ドメインになる。
+  本体も workers.dev なら、同じアカウントの `<名前>.<アカウント>.workers.dev` どうしは同じ登録ドメインになる。別にするには、本体を自分の
+  ドメインに置くか、この Worker を別のアカウントの workers.dev に置く。
 - 会社のドメインの Domain 付き cookie（社内の SSO など）は、同じドメインの下に置いた中身の Worker にも届く。
 - `CONTENT_ORIGIN` の1つのホスト名だけで配る（workers.dev とカスタムドメインの両方に出すと、`CONTENT_ORIGIN` でない方は全部 421）。
 - Cloudflare Access の後ろに置かない（置くと、枠が runner を読めない）。

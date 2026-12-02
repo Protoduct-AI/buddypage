@@ -176,7 +176,7 @@ describe('workerd: MCP through the real Worker entry', () => {
       clientInfo: { name: 'workerd-test', version: '0' },
     })
     expect(init.status).toBe(200)
-    expect(init.body?.result).toMatchObject({ serverInfo: { version: '1.0.0' } })
+    expect(init.body?.result).toMatchObject({ serverInfo: { version: '1.0.1' } })
 
     const listed = await rpc(server, t.access_token, 'tools/list')
     expect(listed.status).toBe(200)

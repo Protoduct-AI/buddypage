@@ -188,7 +188,9 @@ Document diagrams (```mermaid blocks) and pages (HTML, React, SVG, Mermaid) run 
 
 1. Deploy the content Worker (automatic with `bun run setup`; by hand, set `name`, `CONTENT_ORIGIN` to its own origin and `APP_ORIGINS`
    to the app's origin in `packages/content/wrangler.deploy.jsonc`). A **different registrable domain** from the app is recommended (if
-   the app is on your own domain, a workers.dev hostname is enough). **Do not put it behind Access** (the frame could not load it).
+   the app is on your own domain, a workers.dev hostname is enough. If the app is on workers.dev too, hostnames under the same
+   account's `<account>.workers.dev` are the same registrable domain; to separate them, put the app on your own domain, or the content
+   Worker on another account's workers.dev). **Do not put it behind Access** (the frame could not load it).
    Serve it on one hostname only (if it is on both workers.dev and your domain, one of them refuses every request).
 2. Set `CONTENT_ORIGIN` in the main Worker's vars (the content origin: `https://host` only, no path, no `*`, not the app's origin).
 3. Pass the same value and the app origin when building the app: `CONTENT_ORIGIN=https://… PUBLIC_ORIGIN=https://… bun run build:web`
