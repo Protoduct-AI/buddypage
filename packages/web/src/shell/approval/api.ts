@@ -5,6 +5,7 @@
 // - POST /api/approvals/:id/reject    → { approval }
 // 答えの本文を読みたい（409 でも今の状態が入っている）ので、lib/api.ts ではなく、ここで fetch する。
 // Cookie は同じオリジンなので付く。書き換えは JSON（サーバーの CSRF の守りは Origin を見る）。
+import { memoGuard } from '@/lib/memo'
 
 export type ShareRole = 'viewer' | 'commenter' | 'editor'
 export type VersionChoice = 'latest' | 'current' | number
@@ -60,6 +61,17 @@ export interface SlideChangeRow {
   moved?: true
   /** `hidden`: 型が見せていない欄（中身は残り、型を替えると出る）。 */
   slots: { name: string; before: string | null; after: string | null; hidden?: true }[]
+  /** 章の名前の変化（TQ-11）。 */
+  chapter?: { before: string | null; after: string | null }
+  /** HTML のスライドのソースの違う所（TG-3）。 */
+  html?: PageHunk[]
+}
+
+/** テーマ・共通の CSS の変化（TG-3。サーバーの slides/ops/plan.ts の `DeckChange` と同じ形）。 */
+export interface SlidesDeckChange {
+  /** テーマのキーごとの前と後（値の JSON の文字。既定なら null）。 */
+  theme?: { key: string; before: string | null; after: string | null }[]
+  css?: PageHunk[]
 }
 
 /** シートの下見の1行（TS-3。サーバーの sheet/ops/plan.ts の `SheetChangeRow` と同じ形）。 */
@@ -160,6 +172,7 @@ export interface ApprovalView {
         baseVersion: number | null
         changes: SlideChangeRow[]
         summary: { added: number; edited: number; moved: number; deleted: number }
+        deck?: SlidesDeckChange
       }
     | {
         kind: 'sheet.edit'
@@ -178,6 +191,12 @@ export interface ApprovalView {
         hunks: PageHunk[]
         summary: { replaced: number; rewritten: number; format_set: number }
       }
+    | {
+        /** T6: 共有のプロジェクトへ移す。行き先が今の自分に見えなければ、どちらも null。 */
+        kind: 'artifact.move'
+        folder: { id: string; name: string } | null
+        project: { id: string; name: string; memberCount: number; hasGuests: boolean } | null
+      }
     | null
   baseMetaRev: number | null
   currentMetaRev: number
@@ -195,7 +214,7 @@ export interface ApiAnswer<T> {
 async function call<T>(path: string, init?: RequestInit): Promise<ApiAnswer<T>> {
   let res: Response
   try {
-    res = await fetch(path, { credentials: 'include', ...init })
+    res = await memoGuard(path, init?.method, () => fetch(path, { credentials: 'include', ...init }))
   } catch {
     return { status: 0, body: null }
   }

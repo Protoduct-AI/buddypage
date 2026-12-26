@@ -4,14 +4,14 @@
 
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { assignIds, docModel, listTabs, parseMarkdown, tabBody } from '@app/editor'
-import { type ApiKeyScope, DOC_RULES } from '@app/shared'
+import { type ApiKeyScope, DOC_RULES, DOC_EDITOR_RULES } from '@app/shared'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { Hono } from 'hono'
 import * as Y from 'yjs'
 import { onError } from '../db/client'
 import { artifacts, attachments, auditLog } from '../db/schema'
 import { seedApiKey, seedArtifact, seedAttachment, seedCast, seedLinkShare, seedVersion } from '../db/seed'
-import { ATTACHMENT_MAX_BYTES, ATTACHMENTS_PER_DOC, attachmentIdOf, imageRefsIn } from '../lib/attachments'
+import { ATTACHMENT_MAX_BYTES, ATTACHMENTS_PER_DOC, attachmentIdOf, attachmentRefsIn } from '../lib/attachments'
 import { NOT_FOUND_BODY } from '../lib/artifact-input'
 import { contentKey, PURGE_CLAIMED, sha256HexOfBytes } from '../lib/storage'
 import { PUBLIC_ATTACHMENT_CSP, securityHeaders } from '../middleware/security-headers'
@@ -193,7 +193,7 @@ async function fixture() {
   /** 人が部屋につないで、文書の頭に Markdown のブロックを入れる。 */
   async function write(id: string, markdown: string, userId = cast.owner) {
     const harness = roomFor(id)
-    const client = await harness.connect(userId, { rules: EDITOR })
+    const client = await harness.connect(userId, { rules: DOC_EDITOR_RULES })
     const root = tabBody(client.doc, listTabs(client.doc)[0]!.id)
     docModel.insert(root, 0, assignIds(parseMarkdown(markdown)))
     await harness.settle()
@@ -202,7 +202,7 @@ async function fixture() {
   /** 人が部屋につないで、その添付を指す画像のブロックを全部消す。 */
   async function removeImage(id: string, ref: string, userId = cast.owner) {
     const harness = roomFor(id)
-    const client = await harness.connect(userId, { rules: EDITOR })
+    const client = await harness.connect(userId, { rules: DOC_EDITOR_RULES })
     const root = tabBody(client.doc, listTabs(client.doc)[0]!.id)
     const blocks = docModel.blocks(root)
     for (let i = blocks.length - 1; i >= 0; i--) {
@@ -514,7 +514,8 @@ describe('GET /api/artifacts/:id/attachments/:ref', () => {
     const res = await t.read(t.cast.doc, hash.slice(0, 32))
     expect(res.status).toBe(200)
     expect(res.headers.get('Content-Type')).toBe('application/octet-stream')
-    expect(res.headers.get('Content-Disposition')).toBe('attachment')
+    // TD-1: ファイルとして、落ちてくる名前つき（行に名前が無いので `file`）。
+    expect(res.headers.get('Content-Disposition')).toBe(`attachment; filename*=UTF-8''file`)
     expect(res.headers.get('Content-Security-Policy')).toBe(PUBLIC_ATTACHMENT_CSP)
   })
 })
@@ -529,7 +530,7 @@ describe('versions carry the attachments their content points at', () => {
     const a = await t.uploaded(t.cast.doc, 'A')
     const b = await t.uploaded(t.cast.doc, 'B')
     await t.write(t.cast.doc, `![first](attachment:${a})`)
-    expect(imageRefsIn(t.roomFor(t.cast.doc).room.document)).toEqual([a])
+    expect(attachmentRefsIn(t.roomFor(t.cast.doc).room.document)).toEqual([a])
     const v1 = await t.saveVersion(t.cast.doc)
     expect(await t.versionRefs(t.cast.doc, v1)).toEqual([a])
     await t.write(t.cast.doc, `![second](attachment:${b})`)
@@ -611,6 +612,19 @@ describe('versions carry the attachments their content points at', () => {
 // 複製した写しに画像が写る（T2a-1 のレビューの持ち越し）
 // ---------------------------------------------------------------------------------------------
 
+describe('images in image rows and table cells count as used (TE-2)', () => {
+  test('versions and the room see images inside a row and inside a cell; the public link of the version has them', async () => {
+    const t = await fixture()
+    const a = await t.uploaded(t.cast.doc, 'A')
+    const b = await t.uploaded(t.cast.doc, 'B')
+    const c = await t.uploaded(t.cast.doc, 'C')
+    await t.write(t.cast.doc, `![a](attachment:${a}) ![b](attachment:${b})\n\n| x |\n|---|\n| ![c](attachment:${c}) |`)
+    expect(sorted(attachmentRefsIn(t.roomFor(t.cast.doc).room.document))).toEqual(sorted([a, b, c]))
+    const v1 = await t.saveVersion(t.cast.doc)
+    expect(await t.versionRefs(t.cast.doc, v1)).toEqual(sorted([a, b, c]))
+  })
+})
+
 describe('a duplicate shows the images', () => {
   test('the copy points at its own attachments with the same IDs: its room, its read route and its public link show them', async () => {
     const t = await fixture()
@@ -626,7 +640,7 @@ describe('a duplicate shows the images', () => {
     expect(copyDrafts.map((r) => attachmentIdOf(r.contentHash))).toEqual([a])
     expect(copyDrafts[0]!.createdBy).toBe(t.cast.viewer)
     // 写しの部屋は版1から始まり、画像は同じ ID を指す。写しの持ち主は、その ID で画像を読める。
-    const opened = await t.roomFor(copy).connect(t.cast.viewer, { rules: EDITOR })
+    const opened = await t.roomFor(copy).connect(t.cast.viewer, { rules: DOC_EDITOR_RULES })
     await t.roomFor(copy).settle()
     const content = readDocContent(opened.doc)
     expect(content.tabs[0]!.nodes.find((n) => n.type === 'image')?.attrs?.attachment).toBe(a)
@@ -658,14 +672,14 @@ describe('the room refuses outside images (6章: only the document’s own attac
   test('an image pointing at a URL never reaches the room document', async () => {
     const t = await fixture()
     const harness = t.roomFor(t.cast.doc)
-    const client = await harness.connect(t.cast.owner, { rules: EDITOR })
+    const client = await harness.connect(t.cast.owner, { rules: DOC_EDITOR_RULES })
     const root = tabBody(client.doc, listTabs(client.doc)[0]!.id)
     const image = new Y.XmlElement('image')
     image.setAttribute('attachment', 'https://tracker.example/pixel.png')
     root.insert(0, [image])
     await harness.settle()
     expect(docModel.blocks(t.body(t.cast.doc)).some((b) => b.nodeName === 'image')).toBe(false)
-    expect(imageRefsIn(harness.room.document)).toEqual([])
+    expect(attachmentRefsIn(harness.room.document)).toEqual([])
   })
 })
 

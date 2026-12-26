@@ -149,6 +149,21 @@
   --color-sheet-blue-fill: #DCE8FB; /* 青（地）: シートのセルの背景色 */
   --color-sheet-purple-fill: #ECE3F8; /* 紫（地）: シートのセルの背景色 */
   --color-sheet-gray-fill: #EDEDED; /* 灰（地）: シートのセルの背景色 */
+  --color-kind-doc: #1F5FBF; /* 青: 文書の種類の絵の色（地と画面の地に 4.5:1 以上） */
+  --color-kind-doc-wash: #E8F0FC; /* 青（地）: 文書の「新しく作る」の札の地 */
+  --color-kind-doc-wash-hover: #D9E6FA; /* 青（地・乗せた）: 文書の札に乗せたとき */
+  --color-kind-board: #6B3FA0; /* 紫: ホワイトボードの種類の絵の色（地と画面の地に 4.5:1 以上） */
+  --color-kind-board-wash: #F0EAFA; /* 紫（地）: ホワイトボードの「新しく作る」の札の地 */
+  --color-kind-board-wash-hover: #E5DBF6; /* 紫（地・乗せた）: ホワイトボードの札に乗せたとき */
+  --color-kind-slides: #A14E00; /* 橙: スライドの種類の絵の色（地と画面の地に 4.5:1 以上） */
+  --color-kind-slides-wash: #FDF0DD; /* 橙（地）: スライドの「新しく作る」の札の地 */
+  --color-kind-slides-wash-hover: #FAE4C4; /* 橙（地・乗せた）: スライドの札に乗せたとき */
+  --color-kind-sheet: #17663A; /* 緑: シートの種類の絵の色（地と画面の地に 4.5:1 以上） */
+  --color-kind-sheet-wash: #E3F3E8; /* 緑（地）: シートの「新しく作る」の札の地 */
+  --color-kind-sheet-wash-hover: #D1EBDA; /* 緑（地・乗せた）: シートの札に乗せたとき */
+  --color-kind-page: #B02A66; /* 桃: ページの種類の絵の色（地と画面の地に 4.5:1 以上） */
+  --color-kind-page-wash: #FCE8F1; /* 桃（地）: ページの「新しく作る」の札の地 */
+  --color-kind-page-wash-hover: #F8D8E7; /* 桃（地・乗せた）: ページの札に乗せたとき */
 }
 [data-theme^="u-"]{ /* 案2 共通（A・B で同じ） */
   --color-sticky-kariyasu: #F5E482; /* 黄: 付箋 1 */
@@ -237,7 +252,7 @@
   --color-ai-bright: #0D0D0D; /* 黒: 選んだ物の縁 */
   --color-ai-mist: #CFE0F7; /* 青（霞）: 選んだ文字の地 */
   --color-ai-wash: #F0F0F0; /* 面: 選択中の行、チップ */
-  --color-link: #1558B0; /* 青: リンク（色を使うのはここと、選んだ文字だけ） */
+  --color-link: #1558B0; /* 青: リンク（色を使うのは、ここと選んだ文字と、種類の絵・札の色だけ） */
   --color-focus: #0D0D0D; /* 黒: フォーカスの輪 */
   --color-on: #0D0D0D; /* 黒: 選んでいる物の塗り */
   --color-on-text: #FFFFFF; /* 白: 選んでいる物の上の文字 */
@@ -373,4 +388,38 @@
   --color-sheet-blue-fill: #1C3354; /* 青（地）: シートのセルの背景色 */
   --color-sheet-purple-fill: #35264D; /* 紫（地）: シートのセルの背景色 */
   --color-sheet-gray-fill: #3A3A3A; /* 灰（地）: シートのセルの背景色 */
+  --color-kind-doc: #8AB4F8; /* 青: 文書の種類の絵の色（地と画面の地に 4.5:1 以上） */
+  --color-kind-doc-wash: #17263D; /* 青（地）: 文書の「新しく作る」の札の地 */
+  --color-kind-doc-wash-hover: #1E3150; /* 青（地・乗せた）: 文書の札に乗せたとき */
+  --color-kind-board: #C7A6F2; /* 紫: ホワイトボードの種類の絵の色（地と画面の地に 4.5:1 以上） */
+  --color-kind-board-wash: #271F3A; /* 紫（地）: ホワイトボードの「新しく作る」の札の地 */
+  --color-kind-board-wash-hover: #322849; /* 紫（地・乗せた）: ホワイトボードの札に乗せたとき */
+  --color-kind-slides: #F5B56E; /* 橙: スライドの種類の絵の色（地と画面の地に 4.5:1 以上） */
+  --color-kind-slides-wash: #33250F; /* 橙（地）: スライドの「新しく作る」の札の地 */
+  --color-kind-slides-wash-hover: #423014; /* 橙（地・乗せた）: スライドの札に乗せたとき */
+  --color-kind-sheet: #7BD39A; /* 緑: シートの種類の絵の色（地と画面の地に 4.5:1 以上） */
+  --color-kind-sheet-wash: #14301F; /* 緑（地）: シートの「新しく作る」の札の地 */
+  --color-kind-sheet-wash-hover: #1A3D28; /* 緑（地・乗せた）: シートの札に乗せたとき */
+  --color-kind-page: #F49AC2; /* 桃: ページの種類の絵の色（地と画面の地に 4.5:1 以上） */
+  --color-kind-page-wash: #3A1B2A; /* 桃（地）: ページの「新しく作る」の札の地 */
+  --color-kind-page-wash-hover: #4A2336; /* 桃（地・乗せた）: ページの札に乗せたとき */
+}
+/* 言語ごとの書体の並び（SPEC_i18n_v01 の V1・S4。tokens.json の font-lang）。中国語・韓国語の画面で、漢字を日本語の形で
+   出さない。欧文は見た目 C の Inter のまま。書体のファイルは足さない（端末の書体を使う。3.2）。日本語と英語の画面は変わらない。
+   [lang]:lang(…) は、見た目の並び（[data-theme]、1段）より強い（2段）。<html> のほか、lang を付けた項目（言語のメニューと
+   足元の切り替え）も、その言語の並びで描く。 */
+[lang]:lang(zh-Hans){
+  --font-heading: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-body: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+[lang]:lang(zh-Hant){
+  --font-heading: "Inter", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  --font-body: "Inter", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+}
+[lang]:lang(ko){
+  --font-heading: "Inter", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --font-body: "Inter", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+}
+:not(:root)[lang]:lang(zh-Hans),:not(:root)[lang]:lang(zh-Hant),:not(:root)[lang]:lang(ko){
+  font-family: var(--font-body);
 }

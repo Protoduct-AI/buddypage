@@ -6,9 +6,14 @@ import { isSafeUrl, trimUrl } from './url'
 /**
  * 文書の決まりの版。許す中身を変えたら上げる（保存してある文書を移せるように。部屋は、最後に確かめた版を持つ）。
  */
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 4
 // 版の記録: 1 = 段2a（T2a-1）。2 = チップ（T2b-7。行の中の `mention`・`date` を足した。足しただけなので、版1の文書は
-// そのまま版2の決まりに合う。移し替えは要らない）。
+// そのまま版2の決まりに合う。移し替えは要らない）。3 = 文書の表現（TE-1。SPEC_doc_rich_v01 5.1: 囲み `callout`、画像の
+// 横並び `gallery`、画像のキャプション `image.caption`、表のセルの中の画像。足しただけなので、版1・2の文書はそのまま
+// 版3の決まりに合う）。4 = ファイル（TD-2。ブロックの `file`。足しただけなので、版3の文書はそのまま版4の決まりに合う）。
+// 版3 が TE-1 だけで先に本番に出たので、ファイルは版4 に分けた（SPEC_doc_rich_v01 10.1 の「分けてよい」）。開いたままの
+// 版3 の画面は、決まりの版の門（TE-0）でつながせない（つながせると、知らない `file` を Yjs から消す。test/files.test.ts）。
+// **版を上げたら、`@app/shared` の `DOC_EDITOR_RULES` も同じ数にする**（決まりの版の門。TE-0）。
 
 /** いちばん上の階のブロックの種類（文書の中と Yjs の中の名前）。 */
 export const BLOCK_TYPES = [
@@ -22,6 +27,9 @@ export const BLOCK_TYPES = [
   'table',
   'horizontalRule',
   'image',
+  'file',
+  'callout',
+  'gallery',
 ] as const
 
 /** ブロックの中で、ID を持つ単位: リストの項目、チェックリストの項目、表のセル。 */
@@ -100,11 +108,92 @@ export function isAttachmentId(v: unknown): v is string {
   return typeof v === 'string' && ATTACHMENT_ID_RE.test(v)
 }
 
-/** Markdown の中で添付を指す書き方: `![代替の文字](attachment:ID)`。 */
+/** Markdown の中で添付を指す書き方: 画像は `![代替の文字](attachment:ID)`、ファイルは `[名前](attachment:ID)`。 */
 export const ATTACHMENT_SCHEME = 'attachment:'
 
 /** 画像の代替の文字の長さの上限。 */
 export const MAX_ALT = 1000
+
+/**
+ * 添付を指す節の種類（TD-2）。版の添付の行・部屋の `images`・公開リンクの署名の道は、この全部の参照を拾う
+ * （packages/api/src/lib/attachments.ts の `attachmentRefsIn`）。
+ */
+export const ATTACHMENT_NODE_TYPES = ['image', 'file'] as const
+
+/**
+ * ファイルのブロックの表示名の長さの上限（字。コードポイントで数える）。種類と大きさは節に持たない（サーバーの答えから
+ * 出す。偽の種類を節に書いて、見え方を変えさせないため。SPEC_files 5.4）。
+ */
+export const MAX_FILE_NAME = 200
+
+/** 表示名に置かない字: 制御文字と、向きを変える字（U+202A〜202E、U+2066〜2069。名前で拡張子を偽らせない）。 */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: 制御文字を見るのが目的
+const FILE_NAME_BAD = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/
+
+/**
+ * ファイルの表示名として置ける値か（null は名前なし。画面はサーバーの答えの名前を出す）。文字列は決まりの形
+ * （`normalizeFileName` を通しても変わらないもの）だけ。空・空白だけ・前後の空白・改行の類は、Markdown の
+ * 行き帰りで形が変わるので受けない。
+ */
+export function isFileName(v: unknown): v is string | null {
+  if (v === null) return true
+  return typeof v === 'string' && normalizeFileName(v) === v
+}
+
+/**
+ * 表示名の決まりの形: 1行の素の文字。制御文字と向きを変える字は除き、空白は1つにまとめ、前後は削る。200 字まで。
+ * 空なら null。
+ */
+export function normalizeFileName(v: unknown): string | null {
+  if (typeof v !== 'string') return null
+  const one = v.replace(new RegExp(FILE_NAME_BAD.source, 'g'), ' ').replace(/\s+/g, ' ').trim()
+  const cut = [...one].slice(0, MAX_FILE_NAME).join('').trim()
+  return cut === '' ? null : cut
+}
+
+/** 画像のキャプションの長さの上限（TE-1。1行の素の文字）。 */
+export const MAX_CAPTION = 500
+
+/** 囲みの種類（TE-1。GitHub の5種と同じ。Markdown は `> [!NOTE]`）。 */
+export const CALLOUT_KINDS = ['note', 'tip', 'important', 'warning', 'caution'] as const
+export type CalloutKind = (typeof CALLOUT_KINDS)[number]
+
+export function isCalloutKind(v: unknown): v is CalloutKind {
+  return typeof v === 'string' && (CALLOUT_KINDS as readonly string[]).includes(v)
+}
+
+/** 画像の横並びの列の数（2〜6。null は自動）と、1つの並びの画像の数の上限（TE-1）。 */
+export const GALLERY_MIN_COLUMNS = 2
+export const GALLERY_MAX_COLUMNS = 6
+export const MAX_GALLERY_IMAGES = 24
+
+export function isGalleryColumns(v: unknown): v is number | null {
+  return (
+    v === null || (Number.isInteger(v) && (v as number) >= GALLERY_MIN_COLUMNS && (v as number) <= GALLERY_MAX_COLUMNS)
+  )
+}
+
+/** 列の数が自動（null）のときの列の数: 画像が 2〜6 枚ならその数、7 枚以上は 4（1枚以下は 1）。 */
+export function galleryColumns(columns: unknown, images: number): number {
+  if (isGalleryColumns(columns) && columns !== null) return columns
+  if (images <= 1) return 1
+  return images <= GALLERY_MAX_COLUMNS ? images : 4
+}
+
+/** キャプションの決まり: 1行の素の文字。空白は1つにまとめ、前後を削り、上限で切る。空なら null。 */
+export function normalizeCaption(caption: unknown): string | null {
+  if (typeof caption !== 'string') return null
+  const one = [...caption.replace(/\s+/g, ' ').trim()].slice(0, MAX_CAPTION).join('').trim()
+  return one === '' ? null : one
+}
+
+/** キャプションとして部屋が受ける値か（null、または 1〜500 字の、改行と前後の空白の無い文字）。 */
+export function isCaption(v: unknown): v is string | null {
+  return (
+    v === null ||
+    (typeof v === 'string' && v !== '' && [...v].length <= MAX_CAPTION && !/[\r\n]/.test(v) && v.trim() === v)
+  )
+}
 
 export const ALIGN = new Set([null, 'left', 'right', 'center'])
 export const LIST_STYLE = new Set([null, '1', 'a', 'A', 'i', 'I'])
@@ -165,6 +254,21 @@ export function cleanNodeAttrs(type: string, attrs: Record<string, unknown>): Re
         const one = typeof out.alt === 'string' ? out.alt.replace(/\s+/g, ' ').trim().slice(0, MAX_ALT) : ''
         out.alt = one === '' ? null : one
       }
+      if ('caption' in out) out.caption = normalizeCaption(out.caption)
+      break
+    case 'callout':
+      if (!isCalloutKind(out.kind)) out.kind = 'note'
+      break
+    case 'gallery':
+      if ('columns' in out) {
+        const n = typeof out.columns === 'string' ? Number(out.columns) : out.columns
+        out.columns = isGalleryColumns(n) ? n : null
+      }
+      break
+    case 'file':
+      if (typeof out.attachment === 'string') out.attachment = out.attachment.toLowerCase()
+      if ('attachment' in out && !isAttachmentId(out.attachment)) out.attachment = null
+      if ('name' in out) out.name = normalizeFileName(out.name)
       break
     case 'tableCell':
     case 'tableHeader': {

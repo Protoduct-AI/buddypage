@@ -53,6 +53,9 @@ test('draws with the look C typeface served from here, plain lines, and the colo
   // 四角 → 部屋に入る。手書き風なし（roughness 0）。
   await drawRect(ume.page, { x: 250, y: 250 }, { x: 410, y: 350 })
   await expect.poll(() => live(ume).length).toBe(1)
+  // 画面は自分の更新を W（部屋の既定 500 ms）の間まとめて送る（TY-1）。描き始めの1通はすぐ、描き終わりの大きさは W の後に
+  // 届く。描き終わりの大きさになってから読む。
+  await expect.poll(() => (live(ume)[0]?.width ?? 0) > 100 && (live(ume)[0]?.height ?? 0) > 60).toBe(true)
   const rect = live(ume)[0]!
   expect(rect.roughness).toBe(0)
   await expect.poll(() => inkOnElement(ume.page, rect)).toBe(true)

@@ -43,3 +43,23 @@ test('short, empty and placeholder secrets cannot sign or verify', async () => {
     await expect(verifyRoomTicket(secret, 'x.y', input.artifactId, now)).rejects.toThrow('missing or too short')
   }
 })
+
+test('TY-1 S9: the "batches" claim rides in the ticket only when the screen says so, and a bad value is refused', async () => {
+  const secret = randomHex()
+  const said = await signRoomTicket(secret, { ...input, batches: true }, now, ttl)
+  expect(said.claims.b).toBe(1)
+  expect(await verifyRoomTicket(secret, said.ticket, input.artifactId, now)).toEqual({ ok: true, claims: said.claims })
+  const quiet = await signRoomTicket(secret, input, now, ttl)
+  expect(quiet.claims).not.toHaveProperty('b')
+  const verified = await verifyRoomTicket(secret, quiet.ticket, input.artifactId, now)
+  expect(verified.ok && verified.claims).not.toHaveProperty('b')
+})
+
+test('TY-2: the "knows rate" claim rides in the ticket only when the screen says so', async () => {
+  const secret = randomHex()
+  const said = await signRoomTicket(secret, { ...input, knowsRate: true }, now, ttl)
+  expect(said.claims.r).toBe(1)
+  expect(await verifyRoomTicket(secret, said.ticket, input.artifactId, now)).toEqual({ ok: true, claims: said.claims })
+  const quiet = await signRoomTicket(secret, input, now, ttl)
+  expect(quiet.claims).not.toHaveProperty('r')
+})

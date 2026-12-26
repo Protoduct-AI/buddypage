@@ -13,8 +13,12 @@ for (const name of ['Author One', null]) {
     const opened = await writer.post(list, { body: 'hello', anchor: { external: 42 } })
     expect(opened.status).toBe(201)
     const { thread: created } = await json(opened)
-    const { threads: [listed] } = await json(await writer.get(list))
-    const { events: [entry] } = await json(await as(people.editor).get(`/api/artifacts/${cast.doc}/events`))
+    const {
+      threads: [listed],
+    } = await json(await writer.get(list))
+    const {
+      events: [entry],
+    } = await json(await as(people.editor).get(`/api/artifacts/${cast.doc}/events`))
     expect(entry.type).toBe('thread.created')
     expect(entry.payload.thread).toEqual(listed)
     expect(created).toEqual(listed)

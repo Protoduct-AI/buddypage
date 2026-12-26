@@ -18,7 +18,7 @@
 // 連番は文書・ボードごと（1 から、抜けない）。文書をまたぐ通し番号は、いまの表には無い。「全部」の読み方は、
 // 下の `readAllEvents` の説明のとおり（案。仕様設計に見せる）。
 
-import { API_STATUS, apiError } from '@app/shared'
+import { API_STATUS, apiError, htmlSlidesEnabled, SLIDES_RULES_TARGET } from '@app/shared'
 import { and, eq, gt, sql } from 'drizzle-orm'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { alias } from 'drizzle-orm/sqlite-core'
@@ -27,6 +27,9 @@ import { type Principal, collectFacts, decideArtifact, denyResponse, visibleArti
 import { DB_NOW_MS, displayName } from '../db/comments'
 import { type ArtifactEvent, artifacts, events as eventsTable, users } from '../db/schema'
 import type { AppEnv } from '../types'
+
+/** 説明で deck の CSS に触れるのは、HTML を開けたときだけ（M2）。 */
+const HTML_SLIDES_OPEN = htmlSlidesEnabled(SLIDES_RULES_TARGET)
 
 export { type NewEvent, appendEvent, appendEventStatement, appendEventWhenStatement } from '../db/comments'
 
@@ -125,7 +128,9 @@ export const SLIDES_EVENT_MEANINGS: readonly (readonly [string, string])[] = [
     'slides.changed',
     'the slide deck was changed by an edit request (from an agent, or from a person sending edits directly; ' +
       'typing in the app does not make this event); the event has the counts (added, edited, moved, deleted) and the ids of up to ' +
-      '100 changed slides, but no text (read the text with slides_read)',
+      `100 changed slides, but no text (read the text with slides_read)${
+        HTML_SLIDES_OPEN ? '; "deck": true means the theme or the deck CSS changed (the counts can all be 0 then)' : ''
+      }`,
   ],
 ]
 

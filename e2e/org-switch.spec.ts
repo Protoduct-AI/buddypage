@@ -28,8 +28,8 @@ function world() {
     folderId: null,
     role: mine ? 'owner' : 'viewer',
     owner: mine ? { id: ME.id, name: ME.name, avatarUrl: null } : MIO,
-    pinned: false,
-    pinnedAt: null,
+    starred: false,
+    starredAt: null,
     metaRev: 1,
     currentVersion: 1,
     ...(mine ? { sharing: 'private' } : {}),
@@ -63,6 +63,22 @@ async function install(page: Page) {
     const request = route.request()
     const url = new URL(request.url())
     if (url.pathname === '/api/config') return route.continue()
+    // 開いた印（左のメニューの「最近使ったもの」）。本物は 204（routes/artifacts.ts）。
+    if (route.request().method() === 'PUT' && /^\/api\/artifacts\/[^/]+\/opened$/.test(url.pathname)) {
+      return route.fulfill({ status: 204 })
+    }
+    // 左のメニューの保存容量が読む上限。上限の無いサーバーと同じ答え（左のメニューには出ない）。
+    if (url.pathname === '/api/org/limits' && request.method() === 'GET') {
+      const none = { used: 0, max: null, remaining: null }
+      return json(route, {
+        orgId: url.searchParams.get('orgId'),
+        source: 'none',
+        plan: null,
+        items: { artifacts: none, attachmentBytes: none, publicLinks: none, members: none },
+        kinds: {},
+        problems: [],
+      })
+    }
     const method = request.method()
     const body = request.postData() ? request.postDataJSON() : undefined
     w.calls.push({ method, path: url.pathname + url.search, body })
@@ -71,6 +87,8 @@ async function install(page: Page) {
     const asked = p.get('orgId')
     const inOrg = (orgId: string) =>
       asked === null || orgId === asked || (p.get('guestOrgs') === '1' && orgId === w.guest.id)
+    // 画面の言語をメールの言語として伝える（TI-5。web/src/lib/mail-locale.ts）。受けるだけ。
+    if (path === '/api/notifications/mail' && route.request().method() === 'PUT') return json(route, { ok: true })
     if (path === '/api/me') {
       return json(route, { user: ME, memberships: [], orgs: w.orgs, currentOrgId: w.currentOrgId, teams: true })
     }
@@ -96,7 +114,9 @@ async function install(page: Page) {
         if (!inOrg(item.orgId)) return false
         if (filter === 'mine' && item.owner.id !== ME.id) return false
         if (filter === 'shared' && item.owner.id === ME.id) return false
-        if (filter === 'pinned' && !item.pinned) return false
+        if (filter === 'starred' && !item.starred) return false
+        // 最近使ったもの: この手元の API は開いたことを覚えない（左のメニューには出ない）。
+        if (filter === 'recent') return false
         if (p.get('folderId') && item.folderId !== p.get('folderId')) return false
         return true
       })
@@ -215,7 +235,7 @@ test('keyboard only: switch to the team, see only its list and folders, then bac
   await expect(page.getByRole('link', { name: '自分の読書メモ' })).toHaveCount(0)
   await expect(nav.getByRole('link', { name: '提案書' })).toBeVisible()
   await expect(nav.getByRole('link', { name: '個人のメモ帳' })).toHaveCount(0)
-  expect(w.calls.find((c) => c.method === 'PUT')?.body).toEqual({ orgId: 'T' })
+  expect(w.calls.find((c) => c.method === 'PUT' && c.path === '/api/me/current-org')?.body).toEqual({ orgId: 'T' })
 
   // 共有されたもの: ゲストとして見えるほかの組織のものに、組織の名前の札。
   await page.getByRole('tab', { name: '共有されたもの' }).click()

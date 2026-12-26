@@ -5,6 +5,9 @@ import {
   CLOSE_CODES,
   LIMITS,
   PRODUCT,
+  RATE_CLOSE_CODE,
+  RATE_RETRY_MAX_MS,
+  SEND_WINDOW_MAX_MS,
   SESSION_COOKIE,
   SHARE_ROLES,
   apiError,
@@ -13,6 +16,7 @@ import {
   isApiErrorBody,
   isFullRejection,
   parseRoomMessage,
+  rejectAction,
   storageKey,
 } from './index'
 
@@ -84,6 +88,57 @@ describe('close codes and limits (SPEC 6.1, 6.2)', () => {
   })
 })
 
+describe('the send window in the hello (TY-1)', () => {
+  const hello = {
+    type: 'hello',
+    role: 'editor',
+    canEdit: true,
+    kind: 'doc',
+    rulesVersion: 2,
+    rulesOk: true,
+    frozen: false,
+    rev: 3,
+    generation: 0,
+  } as const
+  test('keeps a well formed window, and a hello without one stays as before', () => {
+    expect(parseRoomMessage(JSON.stringify({ ...hello, sendWindowMs: 500 }))).toEqual({ ...hello, sendWindowMs: 500 })
+    expect(parseRoomMessage(JSON.stringify({ ...hello, sendWindowMs: 0 }))).toEqual({ ...hello, sendWindowMs: 0 })
+    expect(parseRoomMessage(JSON.stringify(hello))).toEqual(hello)
+  })
+  test('drops a window of the wrong shape but still takes the hello', () => {
+    for (const bad of [-1, 1.5, '500', SEND_WINDOW_MAX_MS + 1, null]) {
+      expect(parseRoomMessage(JSON.stringify({ ...hello, sendWindowMs: bad }))).toEqual(hello)
+    }
+  })
+})
+
+describe('the rate refusal (TY-2)', () => {
+  test('write-rejected rate carries a wait; a bad wait is dropped but the refusal is kept', () => {
+    expect(parseRoomMessage('{"type":"write-rejected","reason":"rate","retryAfterMs":900}')).toEqual({
+      type: 'write-rejected',
+      reason: 'rate',
+      retryAfterMs: 900,
+    })
+    for (const bad of [-1, 1.5, '900', RATE_RETRY_MAX_MS + 1, null]) {
+      expect(parseRoomMessage(JSON.stringify({ type: 'write-rejected', reason: 'rate', retryAfterMs: bad }))).toEqual({
+        type: 'write-rejected',
+        reason: 'rate',
+      })
+    }
+  })
+
+  test('rate means wait and resend (keep the text); an old screen is closed with the keep-and-retry code', () => {
+    expect(rejectAction('rate')).toBe('wait-and-resend')
+    expect(RATE_CLOSE_CODE).toBe(CLOSE_CODES.authzUnavailable)
+    expect(closeAction(RATE_CLOSE_CODE)).toBe('keep-and-retry')
+    expect(parseRoomMessage(`{"type":"bye","reason":"rate","code":${RATE_CLOSE_CODE}}`)).toEqual({
+      type: 'bye',
+      reason: 'rate',
+      code: RATE_CLOSE_CODE,
+    })
+  })
+})
+
 describe('the questions signal from the room (T2a-10)', () => {
   test('carries no content: anything else in it is dropped', () => {
     expect(parseRoomMessage('{"type":"questions"}')).toEqual({ type: 'questions' })
@@ -141,7 +196,10 @@ describe('TC-2: the room generation messages', () => {
       received: 40,
     })
     // 片方だけ・形の違う値は、受け取りの時刻として使わない。
-    expect(parseRoomMessage('{"type":"generation","generation":2,"client":7}')).toEqual({ type: 'generation', generation: 2 })
+    expect(parseRoomMessage('{"type":"generation","generation":2,"client":7}')).toEqual({
+      type: 'generation',
+      generation: 2,
+    })
     expect(parseRoomMessage('{"type":"generation","generation":-1}')).toBeNull()
     expect(parseRoomMessage('{"type":"bye","reason":"generation","code":4409}')).toEqual({
       type: 'bye',

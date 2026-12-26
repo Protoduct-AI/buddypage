@@ -120,6 +120,10 @@ export function createRoomRoutes(options: RoomRouteOptions = {}): Hono<AppEnv> {
     // 部屋の世代と、文書のクライアント番号（TC-2）。形が合わなければ、名乗らなかったことにする。
     let generation: number | undefined
     let clientId: number | undefined
+    // まとめて送る画面か（TY-1 の S9）。`true` のときだけ名乗ったことにする。
+    let batches = false
+    // 回数の上限の断り（`rate`）を知る画面か（TY-2）。`true` のときだけ名乗ったことにする。
+    let knowsRate = false
     try {
       const body: unknown = await c.req.json()
       const claimed = (body as { rulesVersion?: unknown } | null)?.rulesVersion
@@ -128,6 +132,8 @@ export function createRoomRoutes(options: RoomRouteOptions = {}): Hono<AppEnv> {
       if (isGenerationClaim(g)) generation = g
       const cid = (body as { clientId?: unknown } | null)?.clientId
       if (isClientClaim(cid)) clientId = cid
+      batches = (body as { batches?: unknown } | null)?.batches === true
+      knowsRate = (body as { knowsRate?: unknown } | null)?.knowsRate === true
     } catch {
       // 本文が無い・JSON でない。
     }
@@ -153,7 +159,7 @@ export function createRoomRoutes(options: RoomRouteOptions = {}): Hono<AppEnv> {
 
     const { ticket, claims } = await signRoomTicket(
       secret,
-      { artifactId: id, userId: person.userId, kind, rulesVersion, generation, clientId },
+      { artifactId: id, userId: person.userId, kind, rulesVersion, generation, clientId, batches, knowsRate },
       at,
       ttlMs,
     )
@@ -243,6 +249,8 @@ export function createRoomRoutes(options: RoomRouteOptions = {}): Hono<AppEnv> {
     headers.set(ROOM_HEADER.rules, verified.claims.rv === null ? '' : String(verified.claims.rv))
     headers.set(ROOM_HEADER.generation, verified.claims.g === undefined ? '' : String(verified.claims.g))
     headers.set(ROOM_HEADER.clientId, verified.claims.c === undefined ? '' : String(verified.claims.c))
+    headers.set(ROOM_HEADER.batches, verified.claims.b === 1 ? '1' : '')
+    headers.set(ROOM_HEADER.knowsRate, verified.claims.r === 1 ? '1' : '')
     const res = await roomStub(c.env, id).fetch(roomRequest(id, ROOM_PATH.connect, { headers }))
     // 部屋の応答は、ヘッダーを書き換えられない。安全のヘッダーを付けられるように、写しを返す。
     if (res.webSocket) return new Response(null, { status: 101, webSocket: res.webSocket })

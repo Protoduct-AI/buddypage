@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { docModel, listTabs, tabBody } from '@app/editor'
-import { DOC_RULES, type RoomMessage, parseRoomMessage } from '@app/shared'
+import { DOC_EDITOR_RULES, type RoomMessage, parseRoomMessage } from '@app/shared'
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
 import * as sync from 'y-protocols/sync'
@@ -17,7 +17,6 @@ import { type DevServer, makeSecret, startDevServer, waitFor } from './dev-serve
 const config = 'test/workerd/fixtures/wrangler.t2a-3.jsonc'
 const apiDir = join(import.meta.dir, '../..')
 const wrangler = join(apiDir, '../../node_modules/.bin/wrangler')
-const EDITOR = DOC_RULES.editor
 let stateDir: string
 let server: DevServer
 let secret: string
@@ -76,7 +75,7 @@ async function ticket(id: string, user: string): Promise<string> {
   const r = await fetch(`${server.base}/api/artifacts/${id}/room-ticket`, {
     method: 'POST',
     headers: { origin: server.base, 'x-fixture-session': user, 'content-type': 'application/json' },
-    body: JSON.stringify({ rulesVersion: EDITOR }),
+    body: JSON.stringify({ rulesVersion: DOC_EDITOR_RULES }),
   })
   if (!r.ok) throw new Error(`room ticket failed with status ${r.status}: ${await r.text()}`)
   return ((await r.json()) as { ticket: string }).ticket

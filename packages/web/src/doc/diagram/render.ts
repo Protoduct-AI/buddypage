@@ -14,19 +14,26 @@ import { type FrameImage, renderInFrame } from './frame'
 
 export type DiagramTheme = 'light' | 'dark'
 
+/** サーバーの答えの値を確かめる。本体と同じオリジンは使わない（v07 4.2）。 */
+function checkedOrigin(raw: unknown): string | null {
+  // 本体のオリジンが読めない画面（about:blank など）は、比べずに形だけ見る。
+  const here = /^https?:\/\//.test(window.location.origin) ? window.location.origin : undefined
+  return parseContentOrigin(raw, here)
+}
+
 /** 中身のオリジン（`/api/config` の contentOrigin）。読めない・無い・形が違えば null。1回だけ読む。 */
 let originPromise: Promise<string | null> | null = null
 export function contentOrigin(fetcher: typeof fetch = fetch): Promise<string | null> {
   originPromise ??= fetcher('/api/config', { credentials: 'same-origin' })
     .then((r) => (r.ok ? r.json() : null))
-    .then((body: unknown) => {
-      const raw = (body as { contentOrigin?: unknown } | null)?.contentOrigin
-      // 本体と同じオリジンは使わない（v07 4.2）。本体のオリジンが読めない画面（about:blank など）は、比べずに形だけ見る。
-      const here = /^https?:\/\//.test(window.location.origin) ? window.location.origin : undefined
-      return parseContentOrigin(raw, here)
-    })
+    .then((body: unknown) => checkedOrigin((body as { contentOrigin?: unknown } | null)?.contentOrigin))
     .catch(() => null)
   return originPromise
+}
+
+/** 公開リンクの答えに入っている値を使う（`/api/config` は読まない）。確かめ方は同じ。 */
+export function seedContentOrigin(raw: unknown): void {
+  originPromise = Promise.resolve(checkedOrigin(raw))
 }
 
 /** テスト用: 読んだ値を忘れる・決めた値にする。 */

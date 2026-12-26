@@ -226,3 +226,64 @@ test('a viewer reads the editor without editing; the old-form document (rules 1)
   await expect(body(p2)).not.toBeEditable()
   await c2.close()
 })
+
+test('right after the editor gets focus, ← on a selection at the very start leaves the caret there; typing does not replace the selected text', async ({
+  browser,
+}) => {
+  // TF-E9: ProseMirror は「焦点が入って 200 ms の間に、選びが文書の頭へ畳まれた」のを、ブラウザーが焦点の時に選びを
+  // 頭へ戻したものとみなし、前の選びを書き戻す。左矢印で頭へ畳んだときもそう扱われ、選んだ文字が残り、次に打った文字で
+  // 置き換わっていた（コメントの欄が閉じて焦点が本文へ戻った直後などに起きる）。
+  const shared = sharedArtifact('doc', [], { markdown: START })
+  const a = await open(browser, shared, OWNER)
+  // 焦点が入った時刻と ← を押した時刻を画面の中で取る（差が 200 ms 以上の回は、パッチが無くても通るので数えない）。
+  await a.page.evaluate(() => {
+    const w = window as unknown as { __focusAt: number; __arrowAt: number }
+    const root = document.querySelector('.ProseMirror') as HTMLElement
+    root.addEventListener('focus', () => {
+      w.__focusAt = Date.now()
+    })
+    root.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'ArrowLeft') w.__arrowAt = Date.now()
+      },
+      true,
+    )
+  })
+  let typed = 0
+  let counted = 0
+  for (let round = 0; round < 10 && counted < 5; round++) {
+    await a.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await body(a.page).focus() // 焦点が入った（クリックではない。コメントの欄が閉じて焦点が戻るときと同じ）
+    await a.page.evaluate(() => {
+      const first = document.querySelector('.ProseMirror p')?.firstChild as Text
+      const range = document.createRange()
+      range.setStart(first, 0)
+      range.setEnd(first, 2)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+    })
+    // エディターが選びを読んでから（読む前に押すと、確かめたいことにならない）。
+    await a.page.waitForFunction(() => {
+      // biome-ignore lint/suspicious/noExplicitAny: テストの中だけ。Tiptap のエディターを直に触る
+      const sel = (document.querySelector('.ProseMirror') as any).editor.state.selection
+      return sel.from === 1 && sel.to === 3
+    })
+    await a.page.keyboard.press('ArrowLeft')
+    await expect.poll(() => a.page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true)
+    await a.page.keyboard.type('「')
+    typed++
+    await expect
+      .poll(() => editorText(a.page))
+      .toBe(`${'「'.repeat(typed)}最初の段落です。\n二つめの段落です。\n三つめの段落です。`)
+    const gap = await a.page.evaluate(() => {
+      const w = window as unknown as { __focusAt: number; __arrowAt: number }
+      return w.__arrowAt - w.__focusAt
+    })
+    if (gap >= 0 && gap < 200) counted++
+  }
+  // 焦点から ← までが 200 ms 未満の回が5回あった（確かめたい条件の中で確かめた）。
+  expect(counted).toBe(5)
+  expect(a.problems).toEqual([])
+  await a.context.close()
+})

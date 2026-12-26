@@ -1,5 +1,5 @@
 // 一覧の API（T1-5a。SPEC 6.3）: 一覧と検索、作る、読む、題とフォルダを直す、ごみ箱へ、戻す、完全に消す、
-// 複製、ピン留め。
+// 複製、スター。
 //
 // 元にしたもの: Glance の packages/api/src/routes/sites.ts と routes/stars.ts（MIT。NOTICE の 1.1）の、
 // 経路の分け方と「権限の判定を先に、1回の問い合わせで」の作り。表・権限・道の名前は、作り直した。
@@ -12,8 +12,11 @@
 //   DELETE /api/artifacts/:id             ごみ箱へ
 //   POST   /api/artifacts/:id/duplicate   複製（元を記録）
 //   POST   /api/artifacts/:id/restore     ごみ箱から戻す
-//   PUT    /api/artifacts/:id/pin         ピン留め
-//   DELETE /api/artifacts/:id/pin         ピン留めを外す
+//   PUT    /api/artifacts/:id/star        スターを付ける（自分だけの印。SPEC_projects v03 T1）
+//   DELETE /api/artifacts/:id/star        スターを外す
+//   PUT    /api/artifacts/:id/pin         前の名前（`/star` と同じ動き。答えは `{ id, pinned }`。次の版まで残す）
+//   DELETE /api/artifacts/:id/pin         前の名前
+//   PUT    /api/artifacts/:id/opened      開いた印（左のメニューの「最近使ったもの」。人だけ）
 //   PUT    /api/artifacts/:id/page-width  文書のページの幅（本文を直せる人。T2b-13）
 //   GET    /api/trash                     ごみ箱の一覧
 //   DELETE /api/trash/:id                 完全に消す（人だけ）
@@ -35,6 +38,7 @@ import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { type Context, Hono } from 'hono'
 import {
   type AccessDecision,
+  type AccessFacts,
   authorize,
   authorizeWith,
   authorizeOrg,
@@ -42,13 +46,25 @@ import {
   decideArtifact,
   decideOrg,
   denyResponse,
+  type FolderDecision,
   flagOn,
+  folderDenyResponse,
   orgFlagOnSql,
   orgSettingsColumns,
   ownedTrashWhere,
   visibleArtifacts,
 } from '../authz'
 import { type ActorColumns, actorOf } from '../db/actor'
+import {
+  type FolderShape,
+  entryDecision,
+  entryGuardSql,
+  folderShape,
+  isHiddenDecision,
+  needsEntryApproval,
+  sameShapeSql,
+} from '../lib/projects'
+import { placementProjectOf } from '../lib/agent-folder'
 import { type SnapshotResult, requestSnapshot } from '../room/snapshot'
 import { liveMemberSql } from '../db/members'
 import { defaultOrgFor } from '../db/my-orgs'
@@ -60,7 +76,6 @@ import {
   legacyKind,
   orgMembers,
   orgs,
-  pins,
   versions,
 } from '../db/schema'
 import {
@@ -84,6 +99,7 @@ import {
 } from '../lib/artifact-input'
 import {
   LIST_FILTERS,
+  isStarredFilter,
   type ListSort,
   artifactRowStatement,
   creatorFields,
@@ -91,8 +107,10 @@ import {
   listTrash,
   toArtifactView,
 } from '../lib/artifact-list'
-import { auditWhenStatement } from '../lib/audit'
+import { type AuditDetail, auditWhenStatement } from '../lib/audit'
+import { recordOpenStatements } from '../lib/recent-opens'
 import { batchAll } from '../lib/d1'
+import { starStatements } from '../lib/stars'
 import { idempotent } from '../lib/idempotency'
 import { lastEditorColumns } from '../lib/last-editor'
 import {
@@ -184,6 +202,11 @@ export function insertArtifactStatement(
     pageWidth?: StoredArtifact['pageWidth']
     /** 組織の上限（TC-4。`lib/limits` の `checkLimits` で読んだもの）。数えて足すのは、この文の中で。 */
     limits: OrgLimits
+    /**
+     * 判定したときの、置くフォルダのプロジェクトの形（`entryDecision` の `shape`。SPEC_projects 5.3）。無ければ、置くフォルダが
+     * 整理だけのときだけ作る（共有のプロジェクトへの入りを判定していない道から、入らない）。
+     */
+    folderShape?: FolderShape | null
   },
   copy?: { fromId: string; version: number | null; allowed: SQL },
 ) {
@@ -236,6 +259,7 @@ export function insertArtifactStatement(
             eq(orgs.id, orgId),
             liveMemberSql(orgId, ownerId),
             folderIsValid,
+            entryGuardSql(folderId, entry.folderShape),
             copy?.allowed,
             // ページの種類を、組織の管理者が切っていたら、作らない・写さない（TC-3。作る道は全部ここを通る）。
             kind === 'page' ? orgFlagOnSql(orgId, 'pages') : undefined,
@@ -323,12 +347,22 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
     guarded(async (c) => {
       const filter = parseChoice(c.req.query('filter'), 'filter', LIST_FILTERS, 'all')
       const chosenSort = parseChoice(c.req.query('sort'), 'sort', ['updated', 'created', 'title'] as const, 'updated')
-      // ピン留めの一覧は、並びを言わなければ、新しくピン留めした順。
-      const sort: ListSort = filter === 'pinned' && c.req.query('sort') === undefined ? 'pinned' : chosenSort
+      // スターの一覧は、並びを言わなければ、新しくスターを付けた順。前の名前 `pinned` は、続きの印のために並びの名前も前のまま。
+      // 最近使ったものは、並びを言わなければ、新しく開いた順。
+      const unsorted = c.req.query('sort') === undefined
+      const sort: ListSort =
+        isStarredFilter(filter) && unsorted
+          ? filter === 'pinned'
+            ? 'pinned'
+            : 'starred'
+          : filter === 'recent' && unsorted
+            ? 'opened'
+            : chosenSort
       const kind = c.req.query('kind') === undefined ? null : parseKind(c.req.query('kind'))
       const folder = c.req.query('folderId')
       const org = c.req.query('orgId')
       const guestOrgs = parseChoice(c.req.query('guestOrgs'), 'guestOrgs', ['0', '1'] as const, '0') === '1'
+      const project = c.req.query('projectId')
       const page = await listArtifacts(
         c.get('db'),
         c.get('person'),
@@ -338,9 +372,13 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
           q: parseSearch(c.req.query('q')),
           kind,
           folderId: folder === undefined ? null : folder === 'none' ? 'none' : parseIdField(folder, 'folderId'),
+          // プロジェクトの全部の段（T3c）。自分に見えるプロジェクトの、開ける項目だけ。
+          projectId: project === undefined ? null : parseIdField(project, 'projectId'),
           orgId: org === undefined ? null : parseIdField(org, 'orgId'),
           guestOrgs,
           withOrg: true,
+          withPreview: true,
+          withProject: true,
           updatedAfter: parseUpdatedAfter(c.req.query('updatedAfter')),
           limit: parseLimit(c.req.query('limit')),
           cursor: decodeCursor(c.req.query('cursor'), sort),
@@ -377,7 +415,7 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
           // 権限の判定と、フォルダの確かめを、同じ1回で読む。
           const { facts, extras } = await collectFacts(
             db,
-            { principals: [person], orgIds: [orgId] },
+            { principals: [person], orgIds: [orgId], folderIds: folderId === null ? [] : [folderId] },
             db
               .select({ id: folders.id, orgId: folders.orgId })
               .from(folders)
@@ -387,6 +425,18 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
           const decision = decideOrg(facts, person, orgId, 'artifact.create', now)
           if (!decision.ok) return refuse(c, decision)
           if (folderId !== null && extras[0][0]?.orgId !== orgId) throw folderNotFound()
+          // 共有のプロジェクトの中に作るなら、そのプロジェクトの決まり（SPEC_projects 5.3、7章）。
+          const { entry, placementProjectId } = await placedEntryDecision(
+            db,
+            c.env,
+            facts,
+            person,
+            orgId,
+            folderId,
+            null,
+            now,
+          )
+          if (entry && !entry.decision.ok) return refuseEntry(c, entry.decision)
           const allowance = await checkLimits(c.env, db, orgId, { artifact: kind })
           if (!allowance.ok) return limitRefusal(c, allowance)
 
@@ -407,7 +457,7 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
               updatedAt: now,
               deletedAt: null,
               visibleFolderId: folderId,
-              pinnedAt: null,
+              starredAt: null,
               sharing: 'private',
               ownerName: null,
               ownerAvatarUrl: null,
@@ -430,6 +480,7 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
               updatedAt: now,
               createdBy: actorOf(person),
               limits: allowance.limits,
+              folderShape: entry?.shape ?? null,
             }),
             auditWhenStatement(
               db,
@@ -454,6 +505,9 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
             // 同時に作った分で、上限に当たった（TC-4。数えて足すのは書く文の中なので、越えない）。
             const hit = await limitProblem(db, orgId, allowance.limits, { artifact: kind })
             if (hit) return c.json(hit, API_STATUS.forbidden)
+            // 判定の後で、置くフォルダのプロジェクトが共有に替わった・止まった。
+            const again = await entryRecheck(db, person, folderId, null, placementProjectId)
+            if (again) return refuseEntry(c, again)
             throw folderNotFound()
           }
           return c.json(answer, 201)
@@ -607,7 +661,7 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
           const now = deps.now()
           const { facts, extras } = await collectFacts(
             db,
-            { principals: [person], artifactIds: [id] },
+            { principals: [person], artifactIds: [id], folderIds: typeof folderId === 'string' ? [folderId] : [] },
             artifactRowStatement(db, person, id, now),
             db
               .select({ folderId: folders.id, folderOrgId: folders.orgId })
@@ -632,6 +686,28 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
           // 持ち主は、その組織のメンバーなので、`visibleFolderId` は、今のフォルダそのもの。
           const renamed = title !== undefined && title !== row.title
           const moved = folderId !== undefined && folderId !== row.visibleFolderId
+          // 共有のプロジェクトへ移すなら、行き先のプロジェクトの決まり（SPEC_projects 5.3 の「項目の出し入れ」）。出る側の
+          // プロジェクトの決まりは通さない（止まっている間も出せる）。同じプロジェクトの中で動かすのは、今と同じ。
+          const fromProjectId =
+            row.visibleFolderId === null ? null : (folderShape(facts, row.visibleFolderId)?.projectId ?? null)
+          const destination = moved && typeof folderId === 'string' ? folderShape(facts, folderId) : null
+          // エージェントの置き場のプロジェクトへは、承認なしで入れられる（T6）。ほかの共有のプロジェクトへは、403
+          // `approval_required`（MCP の `move_artifact` が、それを受けて人の承認を頼む）。
+          let placementProjectId: string | null = null
+          if (moved) {
+            const placed = await placedEntryDecision(
+              db,
+              c.env,
+              facts,
+              person,
+              row.orgId,
+              folderId ?? null,
+              fromProjectId,
+              now,
+            )
+            placementProjectId = placed.placementProjectId
+            if (placed.entry && !placed.entry.decision.ok) return refuseEntry(c, placed.entry.decision)
+          }
           // 送られた値が今と同じなら、何も変えない（番号も進めない）。
           const access = { artifactId: id, action: 'meta.rename' } as const
           if (!renamed && !moved) {
@@ -655,8 +731,20 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
             eq(artifacts.metaRev, expected),
             visibleArtifacts(person, now, 'meta.rename').where,
             folderStillThere,
+            // 判定の後で、行き先のプロジェクトが共有に替わった・止まった・動いたときは、移さない。
+            moved && typeof folderId === 'string' && destination !== null
+              ? sameShapeSql(folderId, destination)
+              : undefined,
           )
-          const actor = actorOf(person)
+          // 承認つきの移動（approvals.ts の `artifact.move` の実行）は、共有と同じく、監査の「だれが」を頼んだ
+          // エージェントにし、detail に承認の ID と承認した人を入れる（shares.ts の `share.onBehalf`。HTTP からは付かない）。
+          const onBehalf = c.get('share.onBehalf')
+          if (onBehalf !== undefined && onBehalf.approvedBy !== person.userId) {
+            throw new Error('share.onBehalf does not match the signed-in person')
+          }
+          const actor = onBehalf?.actor ?? actorOf(person)
+          const approvalMark: AuditDetail =
+            onBehalf === undefined ? {} : { approvalId: onBehalf.approvalId, approvedBy: onBehalf.approvedBy }
           const audit = (action: 'artifact.rename' | 'artifact.move') =>
             auditWhenStatement(
               db,
@@ -669,8 +757,8 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
                 artifactId: id,
                 detail:
                   action === 'artifact.move'
-                    ? { metaRev: expected + 1, toFolderId: folderId ?? null }
-                    : { metaRev: expected + 1 },
+                    ? { metaRev: expected + 1, toFolderId: folderId ?? null, ...approvalMark }
+                    : { metaRev: expected + 1, ...approvalMark },
                 now,
               },
               artifacts,
@@ -709,6 +797,10 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
               .limit(1)
             if (!current || current.deletedAt !== null || current.ownerId !== person.userId) return notFound(c)
             if (current.metaRev !== expected) return metaRevConflict(c, current.metaRev)
+            const again = moved
+              ? await entryRecheck(db, person, folderId ?? null, fromProjectId, placementProjectId)
+              : null
+            if (again) return refuseEntry(c, again)
             throw folderNotFound()
           }
           if (renamed) await tellRoom(c, id, { kind: 'title-changed', title: nextTitle, metaRev })
@@ -881,7 +973,12 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
           // 元を読めること（`artifact.duplicate`）と、写しを置く組織に作れること（`artifact.create`）。
           const first = await collectFacts(
             db,
-            { principals: [person], artifactIds: [sourceId], orgIds: requestedOrgId === null ? [] : [requestedOrgId] },
+            {
+              principals: [person],
+              artifactIds: [sourceId],
+              orgIds: requestedOrgId === null ? [] : [requestedOrgId],
+              folderIds: folderId === null ? [] : [folderId],
+            },
             db
               .select({
                 kind: artifacts.kind,
@@ -942,6 +1039,18 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
             orgId = fallback
           }
           if (folderId !== null && first.extras[1][0]?.folderOrgId !== orgId) throw folderNotFound()
+          // 写しを共有のプロジェクトの中に置くなら、そのプロジェクトの決まり（作るのと同じ。SPEC_projects 5.3、7章）。
+          const { entry, placementProjectId } = await placedEntryDecision(
+            db,
+            c.env,
+            first.facts,
+            person,
+            orgId,
+            folderId,
+            null,
+            now,
+          )
+          if (entry && !entry.decision.ok) return refuseEntry(c, entry.decision)
           if (source.kind === 'page' && !(await pagesAllowedIn(db, orgId))) throw pagesOffError()
           // 上限（TC-4）。写す添付の量は、写す版が決まった後に、書く文の条件で見る。
           const allowance = await checkLimits(c.env, db, orgId, { artifact: source.kind })
@@ -987,7 +1096,7 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
               updatedAt: now,
               deletedAt: null,
               visibleFolderId: folderId,
-              pinnedAt: null,
+              starredAt: null,
               sharing: 'private',
               ownerName: null,
               ownerAvatarUrl: null,
@@ -1084,6 +1193,7 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
                 createdBy: actorOf(person),
                 pageWidth: source.pageWidth,
                 limits: allowance.limits,
+                folderShape: entry?.shape ?? null,
               },
               { fromId: sourceId, version: sourceVersion, allowed: copyAllowed },
             ),
@@ -1141,6 +1251,8 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
               copy: { sourceId, version: sourceVersion },
             })
             if (hit) return c.json(hit, API_STATUS.forbidden)
+            const again = await entryRecheck(db, person, folderId, null, placementProjectId)
+            if (again) return refuseEntry(c, again)
             throw folderNotFound()
           }
           return c.json(answer, 201)
@@ -1151,34 +1263,31 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
   )
 
   // -------------------------------------------------------------------------------------------
-  // ピン留め（自分だけの印。権限の意味は無い）
+  // スター（自分だけの印。権限の意味は無い。SPEC_projects v03 T1）。表は前の名前のまま `pins`。
+  // 前の道 `/pin` も、次の版まで同じ動きで残す（答えの言葉だけ前の `pinned`）。
   // -------------------------------------------------------------------------------------------
-  const pin = (pinned: boolean) =>
+  const star = (starred: boolean, path: 'star' | 'pin') =>
     guarded(async (c) => {
       const id = c.req.param('id')
       if (!isId(id)) return notFound(c)
       return idempotent(
         c,
-        { operation: `${pinned ? 'PUT' : 'DELETE'} /api/artifacts/${id}/pin`, payload: null },
+        { operation: `${starred ? 'PUT' : 'DELETE'} /api/artifacts/${id}/${path}`, payload: null },
         async (idem) => {
           const db = c.get('db')
           const person = c.get('person')
           const now = deps.now()
-          // 開けるものは、ピン留めできる。決まりは、ほかの経路と同じ判定だけ。
-          const decision = await authorize(db, person, id, 'artifact.pin', now)
+          // 開けるものは、スターを付けられる。決まりは、ほかの経路と同じ判定だけ。
+          const decision = await authorize(db, person, id, 'artifact.star', now)
           if (!decision.ok) return refuse(c, decision)
-          const visible = and(eq(artifacts.id, id), visibleArtifacts(person, now, 'artifact.pin').where)
-          const allowed = sql`EXISTS (SELECT 1 FROM "artifacts" WHERE ${visible})`
-          const change = pinned
-            ? db.insert(pins).select(sql`SELECT ${person.userId}, ${id}, ${now} WHERE ${allowed}`).onConflictDoNothing()
-            : db.delete(pins).where(and(eq(pins.userId, person.userId), eq(pins.artifactId, id), allowed))
-          const answer = { id, pinned }
+          const { change, visible, allowed } = starStatements(db, person, id, starred, now)
+          const answer = path === 'star' ? { id, starred } : { id, pinned: starred }
           const guard = idem.guard()
           const results = await batchAll(db, [
             ...guard,
             change,
             db.select({ id: artifacts.id }).from(artifacts).where(visible).limit(1),
-            ...idem.commit(200, answer, { artifactId: id, action: 'artifact.pin' }, allowed),
+            ...idem.commit(200, answer, { artifactId: id, action: 'artifact.star' }, allowed),
           ])
           if ((results[guard.length + 1] as { id: string }[]).length === 0) return notFound(c)
           return c.json(answer)
@@ -1186,8 +1295,32 @@ export function createArtifactRoutes(deps: ArtifactRouteDeps = ARTIFACT_ROUTE_DE
         { now: deps.now },
       )
     })
-  app.put('/artifacts/:id/pin', writeLimit, pin(true))
-  app.delete('/artifacts/:id/pin', writeLimit, pin(false))
+  app.put('/artifacts/:id/star', writeLimit, star(true, 'star'))
+  app.delete('/artifacts/:id/star', writeLimit, star(false, 'star'))
+  app.put('/artifacts/:id/pin', writeLimit, star(true, 'pin'))
+  app.delete('/artifacts/:id/pin', writeLimit, star(false, 'pin'))
+
+  // -------------------------------------------------------------------------------------------
+  // 開いた印（左のメニューの「最近使ったもの」。自分だけの印。`lib/recent-opens.ts`）
+  // - 人（セッション）だけが書く。エージェント（API キー・OAuth）の読みは「開いた」と数えない（判定だけして 204）。
+  // - 何度送っても同じ（開き直しは時刻を進めるだけ）なので、冪等キーは使わない。監査の記録にも残さない（スターと同じ）。
+  // - 読めないもの・ごみ箱の中のものは 404（ほかの経路と同じ答え）。
+  // -------------------------------------------------------------------------------------------
+  app.put('/artifacts/:id/opened', writeLimit, async (c) => {
+    const id = c.req.param('id')
+    if (!isId(id)) return notFound(c)
+    const db = c.get('db')
+    const person = c.get('person')
+    const now = deps.now()
+    const decision = await authorize(db, person, id, 'artifact.read', now)
+    if (!decision.ok) return refuse(c, decision)
+    if (person.via !== 'session') return c.body(null, 204)
+    // 書く文の中でも、今も開けるかを確かめる（判定の後にごみ箱へ入った・共有が外れたものは、書かない）。
+    const visible = and(eq(artifacts.id, id), visibleArtifacts(person, now).where)
+    const allowed = sql`EXISTS (SELECT 1 FROM "artifacts" WHERE ${visible})`
+    await batchAll(db, [...recordOpenStatements(db, person.userId, id, now, allowed)])
+    return c.body(null, 204)
+  })
 
   // -------------------------------------------------------------------------------------------
   // 文書のページの幅（T2b-13。D22）。文書に付く（見る人ごとではない）。本文を直せる人（`content.edit`）が変える。
@@ -1273,6 +1406,53 @@ function metaRevConflict(c: Ctx, current: number) {
     },
     API_STATUS.conflict,
   )
+}
+
+/**
+ * 項目を共有のプロジェクトへ入れる判定（`entryDecision`）で断る（SPEC_projects 5.3、7章）。役割の無いプロジェクトは、
+ * 無いフォルダと同じ答え。止まっていれば 409 `project_paused`。API キーと OAuth からは 403 `approval_required`（仮。T6）。
+ */
+/** 書く文が効かなかった後で、入る判定を読み直す（判定の後で、行き先のプロジェクトが共有に替わった・止まった）。 */
+export async function entryRecheck(
+  db: DrizzleD1Database,
+  person: Person,
+  folderId: string | null,
+  fromProjectId: string | null,
+  placementProjectId: string | null = null,
+): Promise<Exclude<FolderDecision, { ok: true }> | null> {
+  if (folderId === null) return null
+  const { facts } = await collectFacts(db, { principals: [person], folderIds: [folderId] })
+  const entry = entryDecision(facts, person, folderId, fromProjectId, Date.now(), placementProjectId)
+  return entry && !entry.decision.ok ? entry.decision : null
+}
+
+/**
+ * 入れる判定（`entryDecision`）に、エージェントの置き場の例外を当てる（SPEC_projects 7章、9.1。T6）: API キー・OAuth が
+ * 承認を待つことになる行き先が、人が決めた置き場のプロジェクトなら、承認なしで通す。置き場は、要るときだけ読む。
+ */
+export async function placedEntryDecision(
+  db: DrizzleD1Database,
+  env: { readonly PROJECTS_MODE?: unknown },
+  facts: AccessFacts,
+  person: Person,
+  orgId: string,
+  folderId: string | null,
+  fromProjectId: string | null,
+  now: number,
+): Promise<{ entry: ReturnType<typeof entryDecision>; placementProjectId: string | null }> {
+  const entry = entryDecision(facts, person, folderId, fromProjectId, now)
+  if (!entry || !needsEntryApproval(entry.decision)) return { entry, placementProjectId: null }
+  const placementProjectId = await placementProjectOf(db, env, person, orgId, now)
+  if (placementProjectId === null || placementProjectId !== entry.shape.projectId) {
+    return { entry, placementProjectId: null }
+  }
+  return { entry: entryDecision(facts, person, folderId, fromProjectId, now, placementProjectId), placementProjectId }
+}
+
+export function refuseEntry(c: Ctx, decision: Exclude<FolderDecision, { ok: true }>): Response {
+  if (isHiddenDecision(decision)) throw folderNotFound()
+  const { status, body } = folderDenyResponse(decision)
+  return c.json(body, status)
 }
 
 /** 指したフォルダが無い（無いものと、ほかの組織のものは、同じ答え）。 */

@@ -52,7 +52,7 @@ export const SHEET_OP_SCHEMA = z.discriminatedUnion('op', [
     seconds: z.boolean().optional().describe('For time and datetime.'),
     bold: z.boolean().optional(),
     italic: z.boolean().optional(),
-    text_color: color.optional().describe('Text colour (null takes it off).'),
+    text_color: color.optional().describe('Text color (null takes it off).'),
     fill_color: color.optional().describe('Cell background colour (null takes it off).'),
     align: z
       .enum(H_ALIGNS as unknown as [string, ...string[]])

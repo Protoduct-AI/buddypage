@@ -21,10 +21,11 @@ const TABS: { value: ListFilter; key: MessageKey }[] = [
   { value: 'all', key: 'list.tab.all' },
   { value: 'mine', key: 'list.tab.mine' },
   { value: 'shared', key: 'list.tab.shared' },
+  { value: 'starred', key: 'list.tab.starred' },
 ]
 
 /**
- * 絞り込みのタブ（すべて／自分のもの／共有されたもの）。Tab で入るのは選んでいるタブだけ。
+ * 絞り込みのタブ（すべて／自分のもの／共有されたもの／スター。スターは SPEC_projects T1）。Tab で入るのは選んでいるタブだけ。
  * 中は ← → で動き、動いた先がすぐ選ばれる（Home・End も効く）。選んでいる印は、色ではなく太字と下の線。
  */
 export function FilterTabs({ value, onChange }: { value: ListFilter; onChange: (value: ListFilter) => void }) {
@@ -73,19 +74,25 @@ export function FilterTabs({ value, onChange }: { value: ListFilter; onChange: (
   )
 }
 
+/** 決まった並び。スターのタブはスターを付けた順、ほかは更新順。 */
+export const defaultSort = (starredTab: boolean): ListSort => (starredTab ? 'starred' : 'updated')
+
 /** 絞る・並べ替え（種類と並び）。変えてあるときは、名前でそれを伝える（色の点だけにしない）。 */
 export function FilterSortMenu({
   kind,
   sort,
   onKind,
   onSort,
+  starredOrder = false,
 }: {
   kind: KindFilter
   sort: ListSort
   onKind: (value: KindFilter) => void
   onSort: (value: ListSort) => void
+  /** スターのタブ: 「スターを付けた順」を出し、それを決まった並びにする（SPEC_projects 4.4）。 */
+  starredOrder?: boolean
 }) {
-  const changed = kind !== 'all' || sort !== 'updated'
+  const changed = kind !== 'all' || sort !== defaultSort(starredOrder)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -112,6 +119,9 @@ export function FilterSortMenu({
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-caption text-muted-foreground">{t('list.sort')}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={sort} onValueChange={(value) => onSort(value as ListSort)}>
+          {starredOrder ? (
+            <DropdownMenuRadioItem value="starred">{t('list.sort.starred')}</DropdownMenuRadioItem>
+          ) : null}
           <DropdownMenuRadioItem value="updated">{t('list.sort.updated')}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="created">{t('list.sort.created')}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="title">{t('list.sort.title')}</DropdownMenuRadioItem>

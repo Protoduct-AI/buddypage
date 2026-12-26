@@ -31,7 +31,7 @@ T1-1 が用意した「空の場所」の一覧。**自分の行のファイル�
 | -------------------------------------------------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------- |
 | `DB`                                                                                                           | D1                                 | T1-3 から全部                                |
 | `FILES`                                                                                                        | R2                                 | T1-5a（`lib/storage.ts`）、T1-7a（版の写し） |
-| `SESSIONS`                                                                                                     | KV                                 | T1-2a                                        |
+| `SESSIONS`                                                                                                     | KV                                 | T1-2a、T3b（毎時の cron の続きの印 `cron:projects-sharing:cursor`。消すときは `cron:` の鍵を残す）|
 | `OAUTH_KV`                                                                                                     | KV                                 | T1-8a1（ライブラリの保存。正本にしない）     |
 | `ROOM` → `ArtifactRoom`                                                                                        | Durable Object（SQLite つき）      | T1-4a、T1-4b                                 |
 | `ASSETS`                                                                                                       | 画面の静的ファイル                 | —                                            |
@@ -262,18 +262,18 @@ Worker（`LoginSlot`。`packages/api/src/slots.ts`）:
 | 項目 | 何をするか | 本体の呼ぶ所 |
 | --- | --- | --- |
 | ログインの出どころ `provider`・`readConfig`・`identify` | 設定を読んで確かめる（本体が先に `PUBLIC_ORIGIN`・`SESSION_SECRET` を確かめる）。要求の印を確かめて、確かめた人（`Identity`）を返す。**出どころの名前は、本体が `provider` で上書きする**（差し込んだ側に、ほかの出どころの人を名乗らせない） | `auth/config.ts`（`loginConfig`）、`auth/person.ts`（`currentPerson`） |
-| 確かめ済みのメール `readVerifiedEmail`（無くてよい） | 印にメールが無いログインで、その人の確かめ済みのメールを、ログインの提供元に聞く（TM-4）。確かめ済みでなければ `email: null`（行のメールを空にする）、聞けなければ `ok: false`（変えない）。投げない。メールを記録に出さない。**本体が呼ぶ時を決める**: いつもの要求では前に聞いてから 10 分（仮）を過ぎたとき（初めては待ち、2回目からは `waitUntil` で後で）、招待を開く・受ける・自分あての一覧の前は必ず（聞けなければ 503 `invite_email_check_unavailable`）、通知メールを送る前は行が 10 分より古ければ（聞けなければ次の回へ）。いつもの要求は、聞けなかった後 1 分は聞かない。ほかの要求の問い合わせを待たない | `auth/verified-email.ts`（`syncVerifiedEmail`）← `auth/person.ts`、`routes/invitations.ts`、`mail/deliver.ts` |
+| 確かめ済みのメール `readVerifiedEmail`（無くてよい） | 印にメールが無いログインで、その人の確かめ済みのメールを、ログインの提供元に聞く（TM-4）。確かめ済みでなければ `email: null`（行のメールを空にする）、聞けなければ `ok: false`（変えない）。投げない。メールを記録に出さない。**本体が呼ぶ時を決める**: いつもの要求では前に聞いてから 10 分（仮）を過ぎたとき（初めては待ち、2回目からは `waitUntil` で後で）、招待を開く・受ける・自分あての一覧の前は必ず（聞けなければ 503 `invite_email_check_unavailable`）、通知メールを送る前は行が 10 分より古ければ（聞けなければ次の回へ）。いつもの要求は、聞けなかった後 1 分は聞かない。ほかの要求の問い合わせを待たない。**答えに名前と絵（`profile`）を付けてよい**（K12）: 付ければ同じ書き込みで行の名前と絵を替える（null は空にする。絵は差し込む側が受ける先を確かめた https の URL だけ）。付けなければ変えない | `auth/verified-email.ts`（`syncVerifiedEmail`）← `auth/person.ts`、`routes/invitations.ts`、`mail/deliver.ts` |
 | 提供元の利用者を消す `deleteUser`（無くてよい。TK-5） | 退会の完全削除で、ログインの提供元の側の利用者を消す。もう居なければ `ok: true`（何回呼んでも同じ）。消せなければ `ok: false`（本体は次の回にやり直し、消し終えるまで利用者の行の外の ID を消さない）。投げない。外の ID・答えの本文を記録に出さない。無ければ、本体は提供元の側を消さずに進め、定期実行の報告に数を残す | `cron/account-purge.ts`（`runAccountPurge`）→ `lib/account-deletion.ts`（`purgeAccount` の段 5） |
 | CSP に足す項目 `cspExtras` | 殻の CSP に足す先（`buildCsp` が https の出どころと決まった値だけを受ける。ホストの `*` は頭の `*.` で後ろに名前が3つ以上。ポートの `*` は connect-src だけ）。画面の束の `_headers` にも、同じ関数から作った値を、組むときの環境変数 `CSP_EXTRAS` で渡す | `auth/csp.ts`（`loginCspExtras`）→ `middleware/security-headers.ts`、`packages/web/vite.config.ts` |
 | 組織の作り方 | **差し込みの側では選べない。** 差し込んだログインの人は、いつも人ごとの組織（`personal`）。本体の `db/ensure-user.ts` の `orgModeFor` が、出どころの値から決める（Access → `single`）。同意の画面の組織の引き方（`oauth/consent.ts`）も同じ関数 | `auth/person.ts`、`oauth/consent.ts`、`routes/org.ts` |
-| 画面のログイン `publicConfig` | `GET /api/config` に足す、画面がログインの部品を読むための値（秘密を入れない。`product`・`loginProvider` は上書きできない） | `app.ts` |
+| 画面のログイン `publicConfig` | `GET /api/config` に足す、画面がログインの部品を読むための値（秘密を入れない。`product`・`loginProvider`・`contentOrigin` は上書きできない）。クラウド版は、設定の画面の外へのリンク `community`（公式 LINE・Discord。画面の差し込み口 `links` が読む）もここで足す。ほかの口のための値が増えるなら、Worker の側に専用の口を作る | `app.ts` |
 | エージェントの手引き `apiKeysOverHttp` | `get_guide` の画像の文: API キーで HTTP の経路から大きい画像を上げられるか | `mcp/tools/get-guide.ts`（`imagesRule`） |
 
 上限（`LimitsSlot`。`packages/api/src/slots.ts` の `limits`。TC-4。クラウド版のプランが答える＝TK-2）:
 
 | 項目 | 何をするか | 本体の呼ぶ所 |
 | --- | --- | --- |
-| `forOrg({ env, db, orgId })` | その組織の上限を返す（形は `@app/shared` の `OrgLimits`: 数は null で上限なし、`kinds` は種類ごとの `create`・`publicLink`、`source: 'plan'`、`plan` は画面に出すプランの名前）。**本体が形を確かめ直す**（読めない値は閉じる側＝0・不可、`problems` に名前）。投げる・答えないと、作る道は 503 `limits_unavailable`（読む・書き出す・消す道は、上限を読まない）。差し込むと、配置の設定 `LIMIT_*` は読まない | `lib/limits/index.ts`（`orgLimits`。経路と道具は `checkLimits` と、書く文の条件 `*RoomSql`） |
+| `forOrg({ env, db, orgId })` | その組織の上限を返す（形は `@app/shared` の `OrgLimits`: 数は null で上限なし、`kinds` は種類ごとの `create`・`publicLink`、`source: 'plan'`、`plan` は画面に出すプランの名前。TD-1 から `fileMaxBytes`（1つのファイル＝動画・PDF・そのほかの大きさの上限のバイト数。null で上限なし、そのときも技術の上限 95 MiB は当たる。画像は画像の上限のまま）と `publicLinkFiles`（公開リンクで「そのほか」のファイルを配れるか。`true` と答えたときだけ配る。無い・形の違う値は配らない側）。OSS 版の既定は null と true。クラウド版は TD-7 からプランの表 `packages/cloud/src/plans/table.ts` の `fileMb`・`publicLinkFiles` で答える: 無料 25 MiB・配らない、個人とチーム 95 MiB・配る。設定 `PLAN_LIMITS` で変えられる。`newAccountLinks: { max, until }`（無くてもよい。TU-5）は、`until`（ミリ秒）まで新しい公開リンクを全部で `max` 本までにする。今あるリンクは止めない。クラウド版は、設定 `NEW_ACCOUNT_LIMITS` があるとき、登録したての無料の人に付ける。`GET /api/org/limits` は `fileMaxBytes` を返す。技術の上限 95 MiB を越える数は 95 MiB にして返し、null は null のまま。LP の表も 95 MB までを出す）。**本体が形を確かめ直す**（読めない値は閉じる側＝0・不可、`problems` に名前）。投げる・答えないと、作る道は 503 `limits_unavailable`（読む・書き出す・消す道は、上限を読まない）。差し込むと、配置の設定 `LIMIT_*` は読まない | `lib/limits/index.ts`（`orgLimits`。経路と道具は `checkLimits` と、書く文の条件 `*RoomSql`） |
 | （公開リンクの止め。TK-2） | `source: 'plan'` の答えのときだけ、本体が**プランを下げて越えた公開リンクを新しいものから止める**（組織の取り消していない公開リンクを作った順に並べ、上限より後ろ。その種類の `publicLink` が不可なら全部）。消さない（上限が戻れば開く）。公開リンクの中身と添付は「このリンクは使えません」、持ち主の共有の一覧は `state: 'paused'`・`pausedBy: 'plan'`。`forOrg` が答えないときは止めない（読む道）。`source` が `config`・`none`（OSS 版）では止めない。運営の止め（`ModerationSlot`。TK-4）と重なるときは、運営の止めを先に見る（公開の答えは運営のもの。一覧の理由は `ops` の1つだけで、運営がアーティファクトごと止めているときはプランの札を重ねない）。運営の確認の印で開くときは、どちらも見ない | `lib/limits/index.ts`（`planPausedLinks`）← `routes/public.ts`、`routes/shares.ts`（一覧） |
 
 差し込む側（テストでないコード）は、型を `@app/api/slots` の `LimitsSlot` から読む。
@@ -287,19 +287,22 @@ Worker（`LoginSlot`。`packages/api/src/slots.ts`）:
 | `orgHold({ env, db, orgId })` | その組織を運営が止めているか（組織の止めだけ）。組織に人を増やす変更を断る | `routes/invitations.ts`（組織への招待の作成と受け取り）、`routes/org.ts`（メンバー以上へ上げる・戻す。下げるのは通す） |
 | `reportReasons`・`receiveReport(…)` | 通報の理由の言葉と、受ける所。判定の通った公開リンクの分だけが来る。**通報は公開を止めない** | `routes/public.ts`（`POST /s/~/report`。印はヘッダー。答えの `reporting`） |
 | `openReviewGrant(env, grant, now)` | 運営の確認の印（`r.` で始まる、短い期限の署名）を開いて、共有の ID を返す。確認の印で開いた公開リンクは、運営の止めだけを見ない（ほかの判定は効く） | `routes/public.ts`（`/s/~/content` のヘッダー、添付は `/s/~/rf/<印>/<ID>`） |
+| `alert({ env, db, now, mail, send, invites })`（**無くてもよい**。SPEC_open_abuse_v01 の TU-1・TU-3） | 運営に、通報が入ったことをメールで知らせる。知らせる・知らせない、文、二重に送らない決まりは差し込む側が持つ。`mail` は本体のメールの様子（`ready`・`off`・`unavailable`・`paused`。1日の上限で待っている間は `ready`）。`send` は1通を送る関数（`ready` のときだけ。送り元は本体の `MAIL_FROM`、宛先の形が悪いと `bad_recipient`、断られると `E_…` の印）。`invites` は過去 24 時間の招待メールの数と全体の上限（運営の画面に出す。数えられなかった回は無い）。無い配置では呼ばない | `cron/moderation-alert.ts`（毎分。書き込み止めの間は呼ばない。失敗しても、ほかの定期の処理とメールの送信は止まらない） |
+| `accountHold({ env, db, userId })`（**無くてもよい**。SPEC_open_abuse_v01 の TU-2） | その利用者を運営が無効にしているか（段 `disable` の利用者の止め）。止めていれば理由の言葉と申し立ての宛先。投げたら本体は 503（入れない側）。無い配置では呼ばない | `auth/person.ts`（無効の人（`is_active = 0`）のセッションの要求でだけ。止めていれば 403 `account_suspended`。API キーと OAuth の答えは変えない） |
 
 申し込みの門（`SignupGateSlot`。`packages/api/src/slots.ts` の `signup`。TK-7。クラウド版の招待制が答える）。本体で読むのは `auth/person.ts` だけ。**差し込んだログインで、まだ利用者の行が無い人のときだけ**呼ぶ（もう居る人・Access の人には呼ばない）。無ければ（OSS 版）、だれでも入れる:
 
 | 項目 | 何をするか | 本体の呼ぶ所 |
 | --- | --- | --- |
-| `admit({ env, db, email, now })` | その人を利用者として入れてよいか（true／false）。`email()` は確かめ済みのメール（小文字。無ければ null）を返す関数で、要るときだけ呼ぶ（提供元に聞けなければ投げる）。**ほかの利用者の有無を答えに使わない**。false なら、本体は利用者の行も組織も作らずに 403 `signup_closed`（理由で分けない）。投げたら 503（入れない側）。書き込み止めの間は呼ばない（`maintenance`） | `auth/person.ts`（`ensureUser` の `admitNew`）。同意の画面は 403 の `signup_closed`。画面は、ログイン済みの起動のときに `GET /api/me` を1回読み、403 `signup_closed` なら「いまは招待制です」を出して殻を描かない（`lib/login.ts`・`lib/startup.ts`） |
+| `admit({ env, db, email, client, person, now })` | その人を利用者として入れてよいか（true／false／`'limited'`）。`client` は接続元（`CF-Connecting-IP`）、`person` は本人の印で、そのまま保存・記録しない。`'limited'`（クラウド版の登録の、接続元ごとの上限。TU-6）なら、何も作らずに 429 `signup_limited`（`Retry-After` つき。待てば入れる）。`email()` は確かめ済みのメール（小文字。無ければ null）を返す関数で、要るときだけ呼ぶ（提供元に聞けなければ投げる）。**ほかの利用者の有無を答えに使わない**。false なら、本体は利用者の行も組織も作らずに 403 `signup_closed`（理由で分けない）。投げたら 503（入れない側）。書き込み止めの間は呼ばない（`maintenance`） | `auth/person.ts`（`ensureUser` の `admitNew`）。同意の画面は 403 の `signup_closed`。画面は、ログイン済みの起動のときに `GET /api/me` を1回読み、403 `signup_closed` なら「いまは招待制です」を出して殻を描かない（`lib/login.ts`・`lib/startup.ts`）。429 `signup_limited` も同じ道で、待つ目安の画面を出す |
+| `sweep({ env, db, now })`（**無くてもよい**。TU-6） | 門が自分の表の古い行を消す | `cron/signup-sweep.ts`（毎時。書き込み止めの間は呼ばない） |
 
 課金（`BillingSlot`。`packages/api/src/slots.ts` の `billing`。TK-3。クラウド版の課金が答える）。本体で読むのは `routes/billing.ts` と `cron/billing-sync.ts` だけ。**本体はプランを決めない**（プランは上限の差し込み口が答える）。無ければ（OSS 版）、口は全部 404、定期実行は何もしない、画面の「プランと支払い」も出ない:
 
 | 項目 | 何をするか | 本体の呼ぶ所 | 差し込みが無いとき | 投げたとき | 本体が形を確かめ直すか |
 | --- | --- | --- | --- | --- | --- |
-| `summary({ env, db, orgId })` | 組織の契約の要約（`configured`・`plan`・`status`・`cancelAtPeriodEnd`・`periodEnd`・`hasAccount`・`plans`）。外の ID・秘密は入れない | `GET /api/org/billing`（管理者の人だけ。`canManage` は owner のときだけ true） | 404 | 閉じる: 503 `billing_unavailable`（中身は出さない） | する（`cleanSummary`。知らない項目は落とし、形の違う値は null・false。形が読めなければ 503） |
-| `checkout({ env, db, orgId, plan, seats, now })`・`portal({ env, db, orgId, now })` | 申し込みの画面・請求の画面の URL を返す。断るときは決まった印（`not_configured`・`unavailable`・`invalid_plan`・`already_subscribed`・`no_account`）。**本体は、その組織の owner の人（セッション）だけに呼ぶ**。要求から受け取るのは組織とプランの名前だけ（本文に余分な項目があれば 422。外の ID・帰り道の URL を渡さない）。`seats` は組織のメンバー以上の人の数（本体が数える）。帰り道は差し込みの側が配置の `PUBLIC_ORIGIN` から作る | `POST /api/org/billing/checkout`・`/portal` | 404 | 閉じる: 503 `billing_unavailable`（外の画面へ送らない） | する（URL は https で資格情報の無いものだけ。ほかは 503。断りの印は決まった一覧の状態に直し、知らない印は 503） |
+| `summary({ env, db, orgId })` | 組織の契約の要約（`configured`・`plan`・`status`・`cancelAtPeriodEnd`・`periodEnd`・`hasAccount`・`plans`・`assigned`）。外の ID・秘密は入れない。`assigned`（省いてよい。無ければ false）は運営がプランを割り当てた組織（クラウド版では `PLAN_ASSIGNMENTS` にその組織の ID と無料でない読めるプランがある。`PLAN_DEFAULT` だけ・`free`・読めない設定は false）。true なら `plans` は空で、画面は申し込みのボタンを出さず「運営が割り当てたプラン（お支払いは要りません）」と出す。前からの契約は、そのまま要約に出し、請求の画面（解約など）も開ける | `GET /api/org/billing`（管理者の人だけ。`canManage` は owner のときだけ true） | 404 | 閉じる: 503 `billing_unavailable`（中身は出さない） | する（`cleanSummary`。知らない項目は落とし、形の違う値は null・false。形が読めなければ 503） |
+| `checkout({ env, db, orgId, plan, seats, locale?, now })`・`portal({ env, db, orgId, locale?, now })` | 申し込みの画面・請求の画面の URL を返す。断るときは決まった印（`not_configured`・`unavailable`・`invalid_plan`・`already_subscribed`・`plan_assigned`・`no_account`）。`plan_assigned` は運営がプランを割り当てた組織の申し込み（409。差し込みの側は外の支払いの仕組みを呼ばずに断る。二重に払わせない）。**本体は、その組織の owner の人（セッション）だけに呼ぶ**。要求から受け取るのは組織とプランの名前と画面の言語だけ（本文に余分な項目があれば 422。外の ID・帰り道の URL を渡さない）。`locale` は画面の言語（`packages/shared/src/locales.ts` の 10 個のどれか。本体が確かめ、知らない言語は渡さない。文字列でなければ 422）で、差し込みの側が外の支払いの画面と領収書の言語に使う。`seats` は組織のメンバー以上の人の数（本体が数える）。帰り道は差し込みの側が配置の `PUBLIC_ORIGIN` から作る | `POST /api/org/billing/checkout`・`/portal` | 404 | 閉じる: 503 `billing_unavailable`（外の画面へ送らない） | する（URL は https で資格情報の無いものだけ。ほかは 503。断りの印は決まった一覧の状態に直し、知らない印は 503） |
 | `receive({ env, db, body, signature, now })`・`signatureHeader` | 外からの知らせ（webhook）。生の本文と、`signatureHeader` の名前のヘッダーを渡す。署名を確かめ、外の今の状態を読み直して写す | `POST /billing/webhook`（`/api` の外。ログインの門も CSRF の守りも通らない。書き込み止めの間は 503。本文は 256 KiB まで） | 404 | 閉じる: 503（何も写さない。送り元がやり直す） | する（答えの状態は 200・400・500・503 だけ。ほかは 500。本文は返さない。`signatureHeader` は小文字の名前だけを `installSlots` が受ける） |
 | `blocksOrgDeletion({ env, db, orgId, now })` | その組織を消してよいか（`true` なら止める。契約が生きている、または申し込みの画面を開いたばかり）。外の今の状態を読み直して答える | `routes/orgs.ts`（`DELETE /api/orgs/:orgId`。owner の確かめの後、消す文の前） | 聞かない（TK-1a のまま消せる） | 閉じる: 503 `billing_unavailable`（消さない） | する（`false` のときだけ消す。ほかの値は 409 `subscription_active`） |
 | `reconcile({ env, db, now })` | 定期の突き合わせ（外を正として写しを直す） | `cron/billing-sync.ts`（毎時。書き込み止めの間は呼ばない） | 何もしない | 定期実行の失敗として記録する（ほかの処理は続ける。写した分は残る） | しない（答えを返さない） |
@@ -342,16 +345,27 @@ Worker（`LoginSlot`。`packages/api/src/slots.ts`）:
 | `provider` | `/api/config` の `loginProvider` の値（小文字の短い名前。`'access'` は置けない） | `lib/login.ts` |
 | `load(config)` | `/api/config` の答えを受けて、ログインの部品を読む（本体が1回だけ呼び、失敗したら覚えずに次でまた呼ぶ）。読めなければ投げる → 画面は「ログインの準備ができませんでした」 | `lib/login.ts`（`ensureSignedIn`・`signIn`・`signOut`） |
 | 読んだ部品の `isSignedIn`・`signIn(returnTo)`・`signOut(home)` | ログインの状態、ログインの画面へ送る、ログアウト。**戻り先は、本体が同じオリジンの道に直してから渡す**（差し込んだ側は直さない） | `lib/login.ts` |
+| 読んだ部品の `signUp(returnTo)`（無くてよい。TV-1） | 新しく登録する画面へ送る。招待のリンク（`/invite#<印>`）を未ログインで開いた人に、本体が「初めて（登録）」と「ログイン」を選ばせるときだけ使う。無ければ、選ばせずに `signIn` へ送る。戻り先は `signIn` と同じく本体が直して渡す | `lib/login.ts`・`lib/startup.ts` |
 | 同意の画面 | 本体の同意の画面は、`login.signIn()` を使うだけ（差し込みの項目は無い） | `shell/consent/ConsentScreen.tsx` |
 
 画面（`WebUsageSlot`。`packages/web/src/slots.ts` の `usage`。TK-2。無くてよい）:
 
 | 項目 | 何をするか | 本体の呼ぶ所 |
 | --- | --- | --- |
-| `planName(plan, locale)` | 使用量の画面に出すプランの名前（`free` → 「無料」）。知らないプランは null（本体は ID をそのまま出す） | `shell/settings/usage.tsx` |
-| `planNote(plan, locale)`（無くてよい） | プランの短い説明（1〜2文）。文字だけを返す（本体が React の文字として出す。HTML にしない）。数は書かない（数は本体が `GET /api/org/limits` の答えから出す） | `shell/settings/usage.tsx` |
+| `planName(plan, locale)` | 使用量の画面に出すプランの名前（`free` → 「無料」）。`locale` は画面の言語（`Locale`。`packages/shared/src/locales.ts` の 10 個のどれか）。知らないプランは null（本体は ID をそのまま出す） | `shell/settings/usage.tsx` |
+| `planNote(plan, locale)`（無くてよい） | プランの短い説明（1〜2文）。`locale` は `planName` と同じ。文字だけを返す（本体が React の文字として出す。HTML にしない）。数は書かない（数は本体が `GET /api/org/limits` の答えから出す） | `shell/settings/usage.tsx` |
+| `limitNote(limit, locale)`（無くてよい。T7） | 上限が 0 で、プロジェクトを作れない（`topFolders`）・メンバーと使えない（`sharedProjects`）ときの案内に足す1文。無ければ、本体は使えないことと「使用量」への道だけを出す | `lib/limit-text.ts`（作る窓・「メンバーと使う」の窓・止まっているプロジェクトの帯） |
+| `downgradeNote({ sharedProjects }, locale)`（無くてよい。T7） | プランを下げる前に知っておくこと。契約のある組織の owner に、「プランと支払い」の中で出す。言うことが無ければ null | `shell/settings/usage.tsx`・`billing.tsx` |
 
-使用量の画面（設定の「使用量」）は、本体の `shell/settings/usage.tsx`。`GET /api/org/limits` の `source` が `none`（OSS 版の既定）のときは出さない。
+画面（`WebLinksSlot`。`packages/web/src/slots.ts` の `links`。無くてよい）:
+
+| 項目 | 中身 | 本体の使い先 |
+| --- | --- | --- |
+| `settings(config, locale)` | 設定の画面の「配置の外へのリンク」の区切り（見出し、説明、読み上げ用の「新しいタブで開きます」、リンクの並び）。`config` は `GET /api/config` の答え。出すものが無ければ null。文字は本体が React の文字として出す。href は本体が `https:`（利用者名・パスワードなし）だけ通し、新しいタブ（`rel="noopener noreferrer"`）で開く。クラウド版は公式 LINE・Discord の入口（`packages/cloud/src/web/links.ts`。URL は設定 `COMMUNITY_LINE_URL`・`COMMUNITY_DISCORD_URL` を Worker が許すホストで確かめ、`/api/config` の `community` に足す） | `shell/settings/links.tsx` |
+
+本体（OSS 版）は、自分ではどこへのリンクも持たない（差し込みが無ければ区切りを出さない）。
+
+使用量の画面（設定の「使用量」）は、本体の `shell/settings/usage.tsx`。`GET /api/org/limits` の `source` が `none`（OSS 版の既定）のときは出さない。1つのファイルの大きさの上限（答えの `fileMaxBytes`。TD-7）は、項目を増やさず、一覧の下の文の1行で出す（null・無いときは出さない。使った量は「添付の合計」に入る）。
 
 ### 8.3 データの値（X1）
 

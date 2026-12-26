@@ -194,7 +194,11 @@ describe('approval of page changes on a publicly shared page', () => {
       base_version: st.rev,
       ops: [
         { op: 'replace', find: '<p>Hello</p>\n', replace: '' },
-        { op: 'replace', find: '<p>World</p>\n', replace: '<p>World</p>\n<script>var msg = "<p>Hello</p>";</script>\n' },
+        {
+          op: 'replace',
+          find: '<p>World</p>\n',
+          replace: '<p>World</p>\n<script>var msg = "<p>Hello</p>";</script>\n',
+        },
       ],
     })
     const moved = (await s.room()).source
@@ -347,7 +351,12 @@ describe('approval of page changes on a publicly shared page', () => {
     }
     expect(parseContentChange('page.edit', replaceOnly)).not.toBeNull()
     // replace に前後の字が無い・数が合わない・長すぎる。
-    for (const anchors of [[], [{ op: 1, before: '', after: '' }], [{ op: 0, before: 'x'.repeat(80), after: '' }], undefined]) {
+    for (const anchors of [
+      [],
+      [{ op: 1, before: '', after: '' }],
+      [{ op: 0, before: 'x'.repeat(80), after: '' }],
+      undefined,
+    ]) {
       expect(parseContentChange('page.edit', { ...replaceOnly, anchors })).toBeNull()
     }
     for (const bad of [

@@ -16,6 +16,8 @@
 }
 
 .slide-box {
+  /* グラフの高さの上限（cqh）の基準。欄の大きさは型の表で決まっている。 */
+  container-type: size;
   overflow-wrap: anywhere;
   word-break: normal;
   white-space: pre-wrap;
@@ -315,4 +317,475 @@
 .slide-public-open:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 4px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   本文の表とグラフ（TQ-12）。直す欄（Tiptap の表・図の塊）と、読むだけの絵（render.tsx）で同じ形にする。
+   高さは、はみ出しの見積もり（fit.ts）に合わせる: 表は行ごとにいちばん高いセルの和（上下の余白なし）、
+   グラフは幅の半分（2:1）。
+   --------------------------------------------------------------------------------------------- */
+:is(.slide-slot .ProseMirror, .slide-static) table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+}
+:is(.slide-slot .ProseMirror, .slide-static) .tableWrapper {
+  width: 100%;
+}
+:is(.slide-slot .ProseMirror, .slide-static) :is(th, td) {
+  padding: 0 0.4em;
+  vertical-align: top;
+  text-align: start;
+  border-bottom: var(--size-line) solid var(--color-line);
+}
+:is(.slide-slot .ProseMirror, .slide-static) th {
+  font-weight: var(--text-h3-weight);
+  border-bottom-color: var(--color-line-strong);
+}
+:is(.slide-slot .ProseMirror, .slide-static) :is(th, td) > * + * {
+  margin-top: var(--slide-item-gap);
+}
+.slide-slot .ProseMirror .selectedCell {
+  background: var(--color-bg-pressed);
+}
+.slide-slot .ProseMirror .column-resize-handle {
+  display: none;
+}
+
+/* 読むだけのグラフ（見せる画面・公開リンク・印刷・縮めた絵）。 */
+.slide-chart {
+  margin: 0;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  /* 欄の高さの 60%（@app/slides の CHART_MAX_SHARE）まで。はみ出しの見積もりと同じ。 */
+  max-height: 60cqh;
+}
+.slide-chart img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.slide-chart-failed {
+  color: var(--color-text-sub);
+}
+.slide-static .slide-code {
+  margin: 0;
+  font-family: var(--font-mono);
+  /* lint-tokens-ignore: 欄の文字の大きさ（型の表で決まる）に比べた割合 */
+  font-size: 0.7em;
+  white-space: pre-wrap;
+}
+
+/* 直す欄のグラフ: 絵を 2:1 の箱に収め、頭（種類と「文を見る」）は右上の小さな札。文は、開いたときか、カーソルが
+   文の中にあるときに、絵の上に重ねて出す（見えない所に打たせない）。 */
+.slide-slot .doc-diagram {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  max-height: 60cqh;
+  border-radius: var(--radius-lg);
+}
+.slide-slot .doc-diagram-head {
+  position: absolute;
+  top: var(--space-1);
+  inset-inline-end: var(--space-1);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-family: var(--font-body);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  user-select: none;
+}
+.slide-slot .doc-diagram-kind {
+  color: var(--color-text-sub);
+}
+/* 札は、欄に乗せたときと、欄に焦点があるときだけ（狭い画面で、グラフの題に重ならないように）。 */
+.slide-slot:not(:hover):not(:focus-within) .doc-diagram-head {
+  opacity: 0;
+}
+.slide-slot .doc-diagram-head button {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-bg-sunken);
+  border: 0;
+  border-radius: var(--radius-full);
+  padding: var(--space-1) var(--space-3);
+  min-height: var(--space-6);
+  cursor: pointer;
+}
+.slide-slot .doc-diagram-head button:hover {
+  background: var(--color-bg-pressed);
+}
+.slide-slot .doc-diagram-head button:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.slide-slot .doc-diagram-head button[hidden],
+.slide-slot .doc-diagram-img[hidden],
+.slide-slot .doc-diagram-note[hidden] {
+  display: none;
+}
+.slide-slot .doc-diagram-view {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.slide-slot .doc-diagram-img {
+  /* 箱（2:1、欄の高さの 60% まで）に合わせる。格子の行は絵の大きさに広がるので、箱に貼りつける。 */
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+}
+.slide-slot .doc-diagram-status:empty,
+.slide-slot .doc-diagram-note {
+  display: none;
+}
+.slide-slot .doc-diagram-status {
+  margin: 0;
+  color: var(--color-text-sub);
+  /* lint-tokens-ignore: 欄の文字の大きさ（型の表で決まる）に比べた割合 */
+  font-size: 0.6em;
+}
+.slide-slot .doc-diagram-source {
+  display: none;
+  margin: 0;
+  font-family: var(--font-mono);
+  /* lint-tokens-ignore: 欄の文字の大きさ（型の表で決まる）に比べた割合 */
+  font-size: 0.55em;
+  white-space: pre-wrap;
+}
+.slide-slot .doc-diagram[data-source="open"] .doc-diagram-source,
+.slide-slot[data-in-chart]:focus-within .doc-diagram-source {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: auto;
+  padding: var(--space-8) var(--space-3) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-paper);
+  border: var(--size-line) solid var(--color-line-strong);
+}
+
+/* 発表者ノート（TQ-12）。紙の下に、白い面と大きな丸みの箱。 */
+.slides-notes {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-4);
+  text-align: start;
+}
+.slides-notes-title {
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  font-weight: var(--text-h3-weight);
+  color: var(--color-text);
+}
+.slides-notes .slide-slot.slides-notes-editor {
+  min-height: 6rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-paper);
+  border: var(--size-line) solid var(--color-line-input);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  --slide-block-gap: 0.5em;
+  --slide-item-gap: 0.25em;
+  --slide-indent: 1.5em;
+}
+.slides-notes .slide-slot.slides-notes-editor:hover {
+  background: var(--color-bg-paper);
+}
+.slides-notes .slide-slot.slides-notes-editor:focus-within {
+  outline-offset: 2px;
+}
+.slides-notes .slide-placeholder {
+  padding: var(--space-3) var(--space-4);
+  z-index: 1;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   HTML のスライド（TG-5）。枠（iframe）は 1280×720 のまま置き、変形で縮める。縮んだ絵は題と行だけ（html/thumb.tsx）。
+   --------------------------------------------------------------------------------------------- */
+.slide-html-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+.slide-html-thumb-sheet {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  overflow: hidden;
+}
+.slide-html-thumb-title {
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.slide-html-thumb-line {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  opacity: 0.8;
+}
+.slide-html-badge {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-btn);
+  background: var(--color-bg-paper);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  box-shadow: var(--shadow-raise);
+}
+.slide-html-cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  text-align: center;
+  background: color-mix(in oklab, var(--color-bg-paper) 85%, transparent);
+  color: var(--color-text);
+}
+/* 要素を選ぶ・動かす覆い（TJ-4。html/overlay.tsx）。選んだ箱は枠線と取っ手、上に名前の札。 */
+.slide-adjust {
+  cursor: default;
+}
+.slide-adjust:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}
+.slide-adjust-box {
+  position: absolute;
+  pointer-events: none;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 0;
+  cursor: move;
+}
+.slide-adjust-tag {
+  position: absolute;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: min(24rem, 100vw);
+  padding: 0 0 0 var(--space-2);
+  border-radius: var(--radius-chip);
+  background: var(--color-text);
+  color: var(--color-bg-paper);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.slide-adjust-parent {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  border-radius: var(--radius-full);
+  color: inherit;
+}
+.slide-adjust-parent:hover {
+  background: color-mix(in oklab, var(--color-bg-paper) 20%, transparent);
+}
+.slide-adjust-note {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: calc(100% - var(--space-4));
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-paper);
+  color: var(--color-text);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  box-shadow: var(--shadow-raise);
+  pointer-events: none;
+}
+/* 調整の板（html/panel.tsx）。ソースの欄の上。 */
+.slide-adjust-panel {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-bg-paper);
+  color: var(--color-text);
+}
+@media (min-width: 1100px) {
+  .slide-adjust-panel {
+    max-height: 50%;
+    overflow: auto;
+  }
+}
+.slide-adjust-crumb {
+  max-width: 12rem;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-chip);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.slide-adjust-crumb:hover {
+  background: var(--color-bg-sunken);
+}
+.slide-adjust-crumb:focus-visible,
+.slide-adjust-item:focus-visible,
+.slide-adjust-input:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.slide-adjust-hint {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-btn);
+  background: var(--color-bg-sunken);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+.slide-adjust-input {
+  width: 100%;
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-line-input);
+  border-radius: var(--radius-input);
+  background: var(--color-bg-paper);
+  color: var(--color-text);
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  font-variant-numeric: tabular-nums;
+}
+.slide-adjust-input:disabled {
+  opacity: 0.5;
+}
+/* その2（TJ-5。html/panel-more.tsx）: 複数行の欄、色の見本（24×24 px 以上）、色の番号の欄。 */
+.slide-adjust-textarea {
+  min-height: 4.5rem;
+  resize: vertical;
+  font-variant-numeric: normal;
+}
+.slide-adjust-swatch {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0.1875rem;
+  border: 1px solid var(--color-line-input);
+  border-radius: var(--radius-chip);
+  background: var(--color-bg-paper);
+}
+.slide-adjust-swatch:hover {
+  border-color: var(--color-text);
+}
+.slide-adjust-swatch:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.slide-adjust-swatch-on {
+  border: 2px solid var(--color-text);
+}
+.slide-adjust-swatch-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-chip);
+  background: var(--color-bg-sunken);
+  outline: 1px solid var(--color-line);
+  outline-offset: -1px;
+}
+.slide-adjust-swatch-check {
+  position: absolute;
+  width: 0.875rem;
+  height: 0.875rem;
+  padding: 1px;
+  border-radius: var(--radius-full);
+  background: var(--color-text);
+  color: var(--color-bg-paper);
+}
+.slide-adjust-hex {
+  width: 7.5rem;
+  font-family: var(--font-mono);
+}
+.slide-adjust-list summary {
+  min-height: 1.5rem;
+  cursor: pointer;
+}
+.slide-adjust-items {
+  max-height: 16rem;
+  margin-top: var(--space-2);
+  overflow: auto;
+}
+.slide-adjust-item {
+  display: flex;
+  width: 100%;
+  min-height: 1.5rem;
+  padding-block: var(--space-1);
+  padding-inline-end: var(--space-2);
+  border-radius: var(--radius-item);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  text-align: start;
+}
+.slide-adjust-item:hover,
+.slide-adjust-item[aria-current="true"] {
+  background: var(--color-bg-sunken);
+}
+.slide-html-inplace-rejected {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  left: var(--space-2);
+  display: grid;
+  gap: var(--space-2);
+  max-height: calc(100% - var(--space-4));
+  overflow: auto;
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-bg-paper);
+  color: var(--color-text);
+  box-shadow: var(--shadow-raise);
+}
+.slide-html-inplace-typed {
+  width: 100%;
+  resize: none;
+  padding: var(--space-2);
+  border: 1px solid var(--color-line-input);
+  border-radius: var(--radius-btn);
+  background: var(--color-bg-sunken);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+.slide-html-inplace-typed:focus-visible {
+  outline: 3px solid var(--color-focus);
+}
+/* 見せる画面で、次の HTML のスライドを先に描いておく所（見えない。焦点も入らない）。 */
+.slides-present-prerender {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
 }

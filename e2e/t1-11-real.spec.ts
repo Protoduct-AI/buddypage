@@ -227,7 +227,7 @@ test('condition 2: an empty document and an empty board, shared, opened at once 
 })
 
 // -------------------------------------------------------------------------------------------------
-// C1（一覧とタイル）、C2（フォルダ・ピン留め・検索）、C8（複製と元の記録）、直しの一覧 22（ごみ箱と戻す）。
+// C1（一覧とタイル）、C2（フォルダ・スター〈前の名前はピン留め〉・検索）、C8（複製と元の記録）、直しの一覧 22（ごみ箱と戻す）。
 // -------------------------------------------------------------------------------------------------
 test('C1, C2, C8 and fix 22: tiles, folders, pins, search, duplicate (source kept), trash and restore on the real API', async ({
   browser,
@@ -262,15 +262,22 @@ test('C1, C2, C8 and fix 22: tiles, folders, pins, search, duplicate (source kep
   await move.getByRole('button', { name: '移す' }).click()
   await expect(move).toBeHidden()
   await page.getByRole('navigation', { name: 'メニュー' }).getByRole('link', { name: 'T1-11 のフォルダ' }).click()
-  await expect(page.getByRole('link', { name: title })).toBeVisible()
+  // 横の「最近使ったもの」にも同じ題の道がある。カードは本体（main）で見る。
+  await expect(page.getByRole('main').getByRole('link', { name: title })).toBeVisible()
   await shot(page, 'T1-11_11_フォルダの中')
   await page.getByRole('navigation', { name: 'メニュー' }).getByRole('link', { name: '一覧', exact: true }).click()
 
-  // C2 ピン留め
+  // C2 スター（SPEC_projects T1。前の名前はピン留め）
   await card.getByRole('button', { name: `${title} のメニュー` }).click()
-  await page.getByRole('menuitem', { name: 'ピン留めする' }).click()
-  await expect(page.getByText('ピン留めしました')).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'メニュー' }).getByRole('link', { name: title })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'スターを付ける' }).click()
+  await expect(page.getByText('スターを付けました')).toBeVisible()
+  // 横には「最近使ったもの」にも同じ題が出る。スターの節（見出しのすぐ後の一覧）で見る。
+  await expect(
+    page
+      .getByTestId('nav-starred-heading')
+      .locator('xpath=following-sibling::ul[1]')
+      .getByRole('link', { name: title }),
+  ).toBeVisible()
 
   // C2 検索: 題から探す。
   await page
@@ -357,7 +364,7 @@ test('C4–C7, C10, C11, D17, D18a: only me at first, roles, named people, the w
   // 共有されたもの（タブ）に出る。
   await haruka.page.goto(`${REAL}/`)
   await haruka.page.getByRole('tab', { name: '共有されたもの' }).click()
-  await expect(haruka.page.getByRole('link', { name: title })).toBeVisible()
+  await expect(haruka.page.getByRole('main').getByRole('link', { name: title })).toBeVisible()
 
   // C6: 「コメント」に変える → コメントはできるが、本文は打てない。
   const roleIn = async (role: '閲覧できる' | 'コメントできる' | '編集できる') => {
@@ -448,7 +455,7 @@ test('C4–C7, C10, C11, D17, D18a: only me at first, roles, named people, the w
 
   // C10・C11: 管理者が外部共有を切ると、公開リンクは止まる。入れ直すと、同じリンクが戻る。
   const toggle = async (on: boolean) => {
-    await owner.page.goto(`${REAL}/settings`)
+    await owner.page.goto(`${REAL}/settings?tab=rules`)
     const sw = owner.page.getByRole('switch', { name: '外部共有' })
     await expect(sw).toBeVisible()
     if ((await sw.getAttribute('aria-checked')) !== String(on)) await sw.click()

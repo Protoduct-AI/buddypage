@@ -1,9 +1,12 @@
 // ページの道具の帯（上。TP-4）。文書の道具の帯の部品（ToolButton・区切り・矢印で動く形）を借りる。
-//   形（HTML・React・SVG・Mermaid。直せる人だけ）｜ 見る・ソース・両方 ｜ 描き直す・自動で描き直す
+//   形（HTML・React・SVG・Mermaid。直せる人だけ）｜ 見る・ソース ｜ 描き直す・自動で描き直す
+// 「両方を並べる」は 2026-12-06 の本人の指示で外した（はじめはだれでも「見る」）。
 // 読むだけの人にも出す（見方の切り替えと描き直しは、読むだけでも使う）。形は札として出す。
+// 形と「ソースが変わりました」は大事でないので目立たせない（2026-12-14 本人）: 形は絵だけ（名前は乗せたときと読み上げ）、
+// 古いことは描き直すの絵の小さな点で示す（名前は読み上げと乗せたときに「描き直す（ソースが変わりました）」）。
 import type { PageFormat } from '@app/content/protocol'
 import { PAGE_FORMATS } from '@app/shared'
-import { Code2, Columns2, Eye, FileCode2, RefreshCw, Repeat } from 'lucide-react'
+import { Code2, Eye, FileCode2, RefreshCw, Repeat } from 'lucide-react'
 import { useId, useRef } from 'react'
 import {
   DropdownMenu,
@@ -14,11 +17,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { t } from '@/i18n'
-import { ToolButton, ToolSeparator } from '@/doc/toolbar/parts'
+import { barLook, ToolButton, ToolSeparator } from '@/doc/toolbar/parts'
 import { useRoving } from '@/doc/toolbar/roving'
 
-export type PageMode = 'view' | 'source' | 'both'
-export const PAGE_MODES: readonly PageMode[] = ['view', 'source', 'both']
+export type PageMode = 'view' | 'source'
+export const PAGE_MODES: readonly PageMode[] = ['view', 'source']
 
 export const formatName = (format: PageFormat) => t(`page.format.${format}`)
 
@@ -37,7 +40,7 @@ export interface PageToolbarProps {
   onEscape(): void
 }
 
-const MODE_ICON = { view: Eye, source: Code2, both: Columns2 } as const
+const MODE_ICON = { view: Eye, source: Code2 } as const
 
 export function PageToolbar(props: PageToolbarProps) {
   const { format, canType, mode, auto, stale, showLabels } = props
@@ -55,7 +58,7 @@ export function PageToolbar(props: PageToolbarProps) {
       data-testid="page-toolbar"
       onKeyDown={roving.onKeyDown}
       onFocus={roving.onFocus}
-      className="flex min-w-0 flex-wrap items-center justify-center gap-0.5 rounded-(--radius-bar) border border-(--color-line-btn) bg-(--color-bg-sunken) p-1"
+      className={barLook}
     >
       <p id={hintId} className="sr-only">
         {t('toolbar.hint')}
@@ -66,7 +69,7 @@ export function PageToolbar(props: PageToolbarProps) {
             <ToolButton
               tool="format"
               label={t('page.format.menu', { name: formatName(format) })}
-              showLabel
+              showLabel={showLabels}
               aria-haspopup="menu"
             >
               <FileCode2 aria-hidden="true" />
@@ -85,7 +88,7 @@ export function PageToolbar(props: PageToolbarProps) {
         </DropdownMenu>
       ) : (
         <span
-          className="flex h-(--size-ctl) items-center gap-1.5 px-3 text-small font-medium"
+          className="flex h-(--size-ctl) items-center gap-1.5 px-3 text-small text-(--color-text-muted)"
           data-testid="page-format"
         >
           <FileCode2 aria-hidden="true" className="size-4" />
@@ -104,7 +107,6 @@ export function PageToolbar(props: PageToolbarProps) {
             showLabel={showLabels}
             pressed={mode === m}
             onRun={() => props.onMode(m)}
-            className={m === 'both' ? 'max-md:hidden' : undefined}
           >
             <Icon aria-hidden="true" />
           </ToolButton>
@@ -114,10 +116,18 @@ export function PageToolbar(props: PageToolbarProps) {
       <ToolButton
         tool="redraw"
         label={stale ? t('page.redraw.stale') : t('page.redraw')}
-        showLabel={showLabels || stale}
+        showLabel={showLabels}
         onRun={props.onRedraw}
+        className="relative"
       >
         <RefreshCw aria-hidden="true" />
+        {stale ? (
+          <span
+            aria-hidden="true"
+            data-testid="page-stale-dot"
+            className="pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full bg-(--color-text)"
+          />
+        ) : null}
       </ToolButton>
       <ToolButton
         tool="auto"

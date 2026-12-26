@@ -81,3 +81,25 @@ describe('building the editor form in Yjs', () => {
     expect(nodesToPlainText(content.tabs[0]!.nodes)).toBe('戻した中身')
   })
 })
+
+describe('captions are visible text (TE-2)', () => {
+  test('an image gives its caption; a row gives the captions it has; no caption is an empty line as before', () => {
+    const A = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    expect(
+      nodesToPlainText([
+        { type: 'image', attrs: { attachment: A, caption: '説明' } },
+        { type: 'image', attrs: { attachment: A } },
+        {
+          type: 'gallery',
+          attrs: { columns: null },
+          content: [
+            { type: 'image', attrs: { attachment: A, caption: '一' } },
+            { type: 'image', attrs: { attachment: A } },
+            { type: 'image', attrs: { attachment: A, caption: '三' } },
+          ],
+        },
+        { type: 'callout', attrs: { kind: 'note' }, content: [{ type: 'paragraph', content: [{ type: 'text', text: '囲み' }] }] },
+      ]),
+    ).toBe('説明\n\n一\n三\n囲み')
+  })
+})

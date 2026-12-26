@@ -13,10 +13,16 @@
 //   出す。そうでなければ（直す画面から開いた見せる画面）、すぐ新しいタブで開く。どちらも `noopener`・`noreferrer`。
 // - 中身は読むだけ（エディターを置かない）。部屋の中身から作った並びが、見せている間に変わったら（ほかの人が消した）、
 //   今の番号を並びの中に収める。
+// - HTML のスライド（TG-5）: 中身のオリジンの枠で描く（html/view.tsx）。枠に焦点があるときのキーは、枠が知らせ（`key`）で
+//   返す（次・前・最初・最後・閉じる）。次の1枚が HTML なら、隠して先に描いておく（生きた枠は今と次の2つまで）。
+//   枠の中のリンクは、上と同じ確かめを通す。
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '@app/slides'
+import type { ShowKey } from '../html/frame'
+import { type DeckLook, publicLook } from '../html/look'
+import { HtmlSlideView } from '../html/view'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { LeaveConfirm, openOutside } from './leave'
@@ -37,8 +43,12 @@ export interface PresenterProps {
   imageSrc: ImageSource
   /** リンクを押したとき、外へ出る前に確かめるか（公開リンクの画面）。既定は、すぐ開く。 */
   confirmLinks?: boolean
+  /** デッキの見た目（HTML のスライドの枠に渡す。省けば既定のテーマ）。 */
+  look?: DeckLook
   onClose(): void
 }
+
+const DEFAULT_LOOK = publicLook(undefined, undefined)
 
 /** 開いた時のキーの案内を出しておく間（ミリ秒。TL-6a の Q11）。 */
 export const KEYS_HINT_MS = 2000
@@ -49,7 +59,15 @@ function fitWidth(w: number, h: number): number {
   return Math.max(160, Math.min(w, (h * SLIDE_WIDTH) / SLIDE_HEIGHT))
 }
 
-export function Presenter({ slides, start, title, imageSrc, confirmLinks = false, onClose }: PresenterProps) {
+export function Presenter({
+  slides,
+  start,
+  title,
+  imageSrc,
+  confirmLinks = false,
+  look = DEFAULT_LOOK,
+  onClose,
+}: PresenterProps) {
   const total = slides.length
   const [index, setIndex] = useState(() => Math.max(0, Math.min(start, total)))
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -185,6 +203,8 @@ export function Presenter({ slides, start, title, imageSrc, confirmLinks = false
       setControls(true)
       const items = [
         board.current,
+        // 今の HTML のスライドの枠（枠の中では、リンクにだけ止まる）。
+        ...(board.current?.querySelectorAll<HTMLElement>('[data-present-current] iframe') ?? []),
         ...(board.current?.querySelectorAll<HTMLElement>('[data-present-controls] button:not(:disabled)') ?? []),
       ].filter((x): x is HTMLDivElement | HTMLElement => x !== null)
       const at = items.indexOf(document.activeElement as HTMLElement)
@@ -199,6 +219,20 @@ export function Presenter({ slides, start, title, imageSrc, confirmLinks = false
 
   const slide = atEnd ? null : slides[shown]
   const width = fitWidth(size.w, size.h)
+  // 生きた HTML の枠: 今の1枚と、次の1枚（先に描いておく）。鍵で並べるので、次へ移っても枠は立て直さない。
+  const next = atEnd ? null : slides[shown + 1]
+  const htmlWindow = [slide, next].filter(
+    (s): s is PictureSlide => s !== null && s !== undefined && s.html !== undefined,
+  )
+  const onFrameKey = (key: ShowKey) => {
+    // 焦点は板へ戻す（移った先が型のスライドだと、焦点のあった枠が消え、焦点が body へ落ちてキーが効かなくなる）。
+    if (key !== 'close') board.current?.focus()
+    if (key === 'next') go(shown + 1)
+    else if (key === 'prev') go(shown - 1)
+    else if (key === 'first') go(0)
+    else if (key === 'last') go(Math.max(0, total - 1))
+    else if (key === 'close') closeRef.current()
+  }
   const announce = slide
     ? `${t('slides.count', { n: shown + 1, total })}。${pictureLabel(slide, shown + 1)}`
     : t('slides.present.end')
@@ -232,7 +266,32 @@ export function Presenter({ slides, start, title, imageSrc, confirmLinks = false
         {slide ? (
           // biome-ignore lint/a11y/useKeyWithClickEvents: キーは板が受ける（→ ・Space など）。押すのはマウスの近道
           <div className="slides-present-hit" onClick={() => go(shown + 1)}>
-            <SlidePicture key={slide.key} slide={slide} width={width} imageSrc={imageSrc} links={links} />
+            {slide.html === undefined ? (
+              <SlidePicture key={slide.key} slide={slide} width={width} imageSrc={imageSrc} links={links} />
+            ) : null}
+            {htmlWindow.map((s) => {
+              const on = s === slide
+              const n = slides.indexOf(s) + 1
+              return (
+                <div
+                  key={s.key}
+                  className={on ? undefined : 'slides-present-prerender'}
+                  aria-hidden={on ? undefined : true}
+                  inert={on ? undefined : true}
+                  data-present-current={on ? '' : undefined}
+                >
+                  <HtmlSlideView
+                    html={s.html ?? ''}
+                    look={look}
+                    imageSrc={imageSrc}
+                    width={width}
+                    label={pictureLabel(s, n)}
+                    onKey={on ? onFrameKey : undefined}
+                    onLink={on ? links.onLink : undefined}
+                  />
+                </div>
+              )
+            })}
           </div>
         ) : (
           <div className="slides-present-end" data-testid="slides-present-end">

@@ -678,9 +678,31 @@ describe('changeMembership — the last-owner rule in the cases where it must no
     ).toMatchObject({ ok: false, block: 'last_owner' })
   })
 
-  test('an owner who is already deactivated is not the "last live owner" and can be removed', async () => {
+  // SPEC_open_abuse_v01 の TU-2b: 無効にされた owner も、ほかに生きている owner が居なければ外せない（owner の居ない組織を
+  // 作らない）。ほかに生きている owner が居れば、今までどおり管理者が片づけられる。
+  test('a deactivated owner cannot be removed while no other live owner exists (TU-2b)', async () => {
     const db = makeDb()
     const cast = await seedCast(db, { now: NOW })
+    await db.update(users).set({ isActive: false }).where(eq(users.id, cast.orgOwner))
+    expect(
+      await changeMembership(db, {
+        orgId: cast.orgId,
+        userId: cast.orgOwner,
+        change: 'remove',
+        transferTo: null,
+        actor: by(cast.admin),
+        now: NOW,
+      }),
+    ).toMatchObject({ ok: false, block: 'last_owner' })
+  })
+
+  test('a deactivated owner can be removed by an admin when another live owner exists', async () => {
+    const db = makeDb()
+    const cast = await seedCast(db, { now: NOW })
+    await db
+      .update(orgMembers)
+      .set({ role: 'owner' })
+      .where(and(eq(orgMembers.orgId, cast.orgId), eq(orgMembers.userId, cast.member)))
     await db.update(users).set({ isActive: false }).where(eq(users.id, cast.orgOwner))
     expect(
       await changeMembership(db, {

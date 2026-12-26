@@ -52,7 +52,7 @@
 //   `X-Content-Type-Options: nosniff` は app.ts の安全のヘッダー）。
 // - 答えに、文書・ボードの ID、持ち主、メール、版の番号の並び、R2 の鍵を出さない。
 
-import { API_STATUS, type PageWidth, apiError, pageWidthOf } from '@app/shared'
+import { API_STATUS, type PageWidth, apiError, htmlAttachmentIds, pageWidthOf } from '@app/shared'
 import { and, eq, gte, lt, sql } from 'drizzle-orm'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { type Context, Hono } from 'hono'
@@ -69,7 +69,7 @@ import { readDocContent } from '../doc/read/tabs'
 import { readSlidesState } from '../slides/content'
 import { readPage } from '../page/content'
 import type { PageFormat } from '@app/shared'
-import type { LayoutName, SlotName } from '@app/slides'
+import type { LayoutName, SlotName, Theme } from '@app/slides'
 import {
   excludeCells,
   knownCrashPositions,
@@ -91,7 +91,10 @@ import { FILE_URL_TTL_MS, type LinkKeys, openFileGrant, readLinkKeys, signFileGr
 import { contentKey, sha256HexOfBytes } from '../lib/storage'
 import { REVIEW_TOKEN_PREFIX, linkHoldOf } from '../lib/moderation'
 import { type ModerationSlot, moderationSlot } from '../slots'
+import { contentOriginOf } from '../middleware/security-headers'
 import type { AppEnv, Bindings } from '../types'
+import { convertLayoutSlides, hasLayoutSlides, SlidesReadConvertError } from '../slides/convert'
+import { workerHtmlOnly } from '../slides/gate'
 
 // ---------------------------------------------------------------------------------------------
 // 印
@@ -162,7 +165,7 @@ export interface PublicView {
         tabs?: { title: string; blocks: PublicNode[] }[]
       }
     | { type: 'board'; elements: PublicBoardElement[] }
-    | { type: 'slides'; slides: PublicSlide[] }
+    | { type: 'slides'; slides: PublicSlide[]; theme?: Partial<Theme>; css?: string }
     | { type: 'sheet'; book: PublicSheetBook }
     | { type: 'page'; format: PageFormat; source: string }
     | { type: 'unsupported' }
@@ -173,6 +176,11 @@ export interface PublicView {
   files: Record<string, string>
   /** 署名の道の期限（無ければ null）。画面は、これより前に答えを取り直す。 */
   filesExpireAt: string | null
+  /**
+   * 中身のオリジン（ページ・HTML のスライド・図の枠を描く所。無い配置は null）。`/api/config` と同じ値。公開リンクの画面は
+   * これを使う（Cloudflare Access で守った配置では、サインインしていない人は `/api/config` を読めないため）。
+   */
+  contentOrigin: string | null
   /** 見せている版を保存した時刻。 */
   savedAt: string
   /** リンクの期限（無ければ null）。 */
@@ -215,11 +223,18 @@ export interface PublicSheetBook {
 }
 
 /** 公開リンクのスライド1枚（TL-5）。並びの順に並べる。ID・順の印・改訂番号・隠れた欄は持たない（L4）。 */
-export interface PublicSlide {
-  layout: LayoutName
-  /** 型が見せている欄（型の並びの順）。中身は無害な木。 */
-  slots: { name: SlotName; nodes: PublicNode[] }[]
-}
+export type PublicSlide =
+  | {
+      layout: LayoutName
+      /** 型が見せている欄（型の並びの順）。中身は無害な木。 */
+      slots: { name: SlotName; nodes: PublicNode[] }[]
+    }
+  | {
+      /** HTML のスライド（TG-2。SPEC_slides_ext 6.1）。**ソースは文字として渡すだけ**（画面が、中身のオリジンの枠へ渡す）。 */
+      layout: 'html'
+      html: string
+      title: string
+    }
 
 /** 答えの `kind` に出す種類（ほかは出さない）。 */
 const PUBLIC_KINDS: ReadonlySet<string> = new Set(['doc', 'board', 'slides', 'sheet', 'page'])
@@ -413,7 +428,7 @@ export function publicSheet(doc: Y.Doc): PublicSheetBook {
 export function readableContent(kind: string, format: string, bytes: Uint8Array): PublicView['content'] {
   if (!READABLE_FORMAT.test(format)) throw new Error('public: unknown version format')
   if (kind === 'board') return { type: 'board', elements: publicBoard(bytes) }
-  if (kind === 'slides') return { type: 'slides', slides: withVersionDoc(bytes, (doc) => publicSlides(doc)) }
+  if (kind === 'slides') return { type: 'slides', ...withVersionDoc(bytes, publicSlidesContent) }
   if (kind === 'sheet') return { type: 'sheet', book: withVersionDoc(bytes, (doc) => publicSheet(doc)) }
   // ページ（TP-4）: 形とソース（文字のまま。無害にしない。画面は、中身のオリジンの枠にだけ渡す。v07 4.3・4.5）。
   if (kind === 'page') return { type: 'page', ...withVersionDoc(bytes, (doc) => readPage(doc)) }
@@ -427,14 +442,41 @@ export function readableContent(kind: string, format: string, bytes: Uint8Array)
 }
 
 /**
+ * 版の写しの文書から、スライドの公開の中身（スライドとデッキの決まり）。型のスライドを閉じた後（版 5。TJ-10）は、型のスライドの
+ * 版も、写しのまま HTML へ移し替えてから読む（保存はしない。移し替えられなければ `SlidesReadConvertError` を投げる。呼ぶ側は
+ * 今の「読めない」の答えを返す）。`doc` は使い捨ての写し。
+ */
+export function publicSlidesContent(doc: Y.Doc): { slides: PublicSlide[]; theme: Partial<Theme>; css: string } {
+  if (workerHtmlOnly() && hasLayoutSlides(doc)) {
+    const plan = convertLayoutSlides(doc)
+    // 移せない版は、型のまま出さない（版 5 の画面は型を描かない）。呼ぶ側の「読めない」に流す（5.5-7）。
+    if (!plan.ok) throw new SlidesReadConvertError(plan.cause)
+  }
+  return { slides: publicSlides(doc), ...publicDeck(doc) }
+}
+
+/**
  * スライドの文書から、公開リンクに出す中身（TL-5。L4）。生きたスライドの、型が見せている欄だけ（`readSlidesState` が選ぶ）。
  * 欄の中身は `publicTree` を通す（決まった節・書式・属性だけ。ブロックの ID は落とす）。
  */
 export function publicSlides(doc: Y.Doc): PublicSlide[] {
-  return readSlidesState(doc, () => 0).slides.map((slide) => ({
-    layout: slide.layout,
-    slots: slide.slots.map((slot) => ({ name: slot.name, nodes: publicTree(slot.nodes) })),
-  }))
+  return readSlidesState(doc, () => 0).slides.map(
+    (slide): PublicSlide =>
+      slide.layout === 'html'
+        ? { layout: 'html', html: slide.html ?? '', title: slide.title ?? '' }
+        : {
+            layout: slide.layout,
+            slots: slide.slots.map((slot) => ({ name: slot.name, nodes: publicTree(slot.nodes) })),
+          },
+  )
+}
+
+/** スライドの公開の中身の、デッキの決まり（テーマの既定と違うキーと、共通の CSS。TG-2）。 */
+export function publicDeck(doc: Y.Doc): { theme: Partial<Theme>; css: string } {
+  const s = readSlidesState(doc, () => 0)
+  // 共通の CSS は HTML のスライドにだけ効く。HTML のスライドが無ければ、CSS も、CSS が指す添付も出さない（R2）。
+  const css = s.slides.some((x) => x.layout === 'html') ? s.css : ''
+  return { theme: s.theme, css }
 }
 
 /**
@@ -442,8 +484,8 @@ export function publicSlides(doc: Y.Doc): PublicSlide[] {
  * 中身の答えと添付の経路が、同じ選び方で同じ組を見る。L11 (b)）。ハッシュから作った形（32桁、小文字）だけ。
  */
 export function visibleSlideImageRefs(bytes: Uint8Array): Set<string> {
-  const slides = withVersionDoc(bytes, (doc) => publicSlides(doc))
-  return new Set(contentImageRefs({ type: 'slides', slides }))
+  const content = withVersionDoc(bytes, publicSlidesContent)
+  return new Set(contentImageRefs({ type: 'slides', ...content }))
 }
 
 /**
@@ -452,6 +494,9 @@ export function visibleSlideImageRefs(bytes: Uint8Array): Set<string> {
  */
 export function contentImageRefs(content: PublicView['content']): string[] {
   const seen = new Set<string>()
+  const addRef = (ref: string) => {
+    if (isAttachmentId(ref) && ATTACHMENT_REF_RE.test(ref.toLowerCase())) seen.add(ref.toLowerCase())
+  }
   const walk = (nodes: readonly PublicNode[]) => {
     for (const n of nodes) {
       if (n.type === 'image') {
@@ -465,7 +510,16 @@ export function contentImageRefs(content: PublicView['content']): string[] {
   }
   if (content.type === 'text')
     for (const nodes of content.tabs?.map((tab) => tab.blocks) ?? [content.blocks]) walk(nodes)
-  if (content.type === 'slides') for (const slide of content.slides) for (const slot of slide.slots) walk(slot.nodes)
+  if (content.type === 'slides') {
+    for (const slide of content.slides) {
+      if (slide.layout === 'html') {
+        for (const id of htmlAttachmentIds(slide.html)) addRef(id)
+        continue
+      }
+      for (const slot of slide.slots) walk(slot.nodes)
+    }
+    for (const id of htmlAttachmentIds(content.css ?? '')) addRef(id)
+  }
   return [...seen]
 }
 
@@ -813,13 +867,17 @@ export function createPublicRoutes(deps: PublicRouteDeps = PUBLIC_ROUTE_DEPS): H
       content,
       files,
       filesExpireAt,
+      contentOrigin: contentOriginOf(c.env),
       savedAt: iso(row.savedAt),
       expiresAt: decision.expiresAt === null ? null : iso(decision.expiresAt),
       notice: 'unverified_user_content',
     }
     // 文書のページの幅（T2b-13）。幅は版に入らない文書の設定なので、固定の版のリンクでも今の幅（仮の決め）。
     if (view.kind === 'doc') view.pageWidth = pageWidthOf(row.pageWidth)
-    if (view.kind === 'page') view.orgName = typeof row.orgName === 'string' && row.orgName.trim() ? row.orgName : null
+    // 利用者が作ったものの帯の組織の名前（TP-4。TG-5: HTML のスライドを含むデッキも、ページと同じ帯を出す）。
+    const userMade =
+      view.kind === 'page' || (content.type === 'slides' && content.slides.some((s) => s.layout === 'html'))
+    if (userMade) view.orgName = typeof row.orgName === 'string' && row.orgName.trim() ? row.orgName : null
     const report = reportHrefOf(row.reportContact)
     if (reviewGrant !== null) {
       view.review = true

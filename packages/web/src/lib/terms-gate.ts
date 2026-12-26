@@ -6,21 +6,35 @@
 // - 文は「{文の名前}を読み、同意します」。チェックは初めから入れない。入れるまで「同意して進む」は押せない（K5）。
 // - 同意しない人は、ログアウトだけできる（K5）。
 // - 版が上がったとき（`updated`）は、変わった所のまとめを出す（K7）。
-// - 英語の画面では「日本語だけです」の1行（文は日本語だけ。K10）。
+// - 日本語の画面は今のまま（正本の題と「変わった所」）。ほかの言語の画面では、題と「変わった所」を英語の参考訳から出し、
+//   「英語は参考訳で、日本語が正本です」と、両方へのリンクを出す（i18n の仕様 4.2 A10）。参考訳の無い文は、正本の題と
+//   「文は日本語だけです」の1行。記録する版は、どの画面でも正本（日本語）の版。
 // - サーバーの答えは形を確かめ直す。文字は textContent だけで出す（HTML として読ませない）。リンクは同じオリジンの道だけ。
 // - React が動かない場合も出せるように、起動の失敗の画面（startup.ts）と同じく素の DOM で描く。
 
 import { buttonVariants } from '@/components/ui/button'
+import { TERMS_SOURCE_LOCALE as TERMS_LOCALE } from '@app/shared'
 import { getLocale, t } from '@/i18n'
+import { languageFooter } from './language-footer'
 
 export const TERMS_GATE_ID = 'terms-gate'
+
+/** 英語の参考訳（A10）。 */
+export interface TermsReference {
+  title: string
+  url: string
+  changes: string | null
+}
 
 export interface TermsDocument {
   kind: string
   title: string
+  /** 正本の版（記録するのはいつもこれ）。 */
   version: string
   url: string
   changes: string | null
+  /** 英語の参考訳。無ければ null。 */
+  reference: TermsReference | null
   state: 'first' | 'updated'
 }
 
@@ -35,6 +49,19 @@ export class TermsRequiredError extends Error {
 const KIND_RE = /^[a-z][a-z0-9_-]{0,31}$/
 const VERSION_RE = /^\d{4}-\d{2}-\d{2}$/
 const URL_RE = /^\/legal\/[a-z0-9][a-z0-9-]{0,63}$/
+const REFERENCE_URL_RE = /^\/legal\/en\/[a-z0-9][a-z0-9-]{0,63}$/
+
+/** 参考訳を読む。無ければ null、形が違えば false。 */
+function parseReference(raw: unknown): TermsReference | null | false {
+  if (raw === undefined || raw === null) return null
+  if (typeof raw !== 'object') return false
+  const r = raw as Record<string, unknown>
+  if (typeof r.title !== 'string' || !r.title.trim() || r.title.length > 100) return false
+  if (typeof r.url !== 'string' || !REFERENCE_URL_RE.test(r.url) || r.url.includes('..')) return false
+  if (!(r.changes === null || r.changes === undefined || (typeof r.changes === 'string' && r.changes.length <= 500)))
+    return false
+  return { title: r.title, url: r.url, changes: typeof r.changes === 'string' ? r.changes : null }
+}
 
 /** `{ pending: [...] }` を読む。形が違えば null。 */
 export function parsePending(body: unknown): TermsDocument[] | null {
@@ -51,12 +78,15 @@ export function parsePending(body: unknown): TermsDocument[] | null {
     if (typeof d.url !== 'string' || !URL_RE.test(d.url) || d.url.includes('..')) return null
     if (!(d.changes === null || (typeof d.changes === 'string' && d.changes.length <= 500))) return null
     if (d.state !== 'first' && d.state !== 'updated') return null
+    const reference = parseReference(d.reference)
+    if (reference === false) return null
     out.push({
       kind: d.kind,
       title: d.title,
       version: d.version,
       url: d.url,
       changes: d.changes,
+      reference,
       state: d.state,
     })
   }
@@ -101,9 +131,31 @@ export interface TermsGateDeps {
   done(): void
 }
 
+/** 画面に出す題と「変わった所」（日本語でない画面で、参考訳があればそちら。A10）。 */
+export function shownTerms(d: TermsDocument): { title: string; changes: string | null; reference: boolean } {
+  if (getLocale() !== TERMS_LOCALE && d.reference)
+    return { title: d.reference.title, changes: d.reference.changes, reference: true }
+  return { title: d.title, changes: d.changes, reference: false }
+}
+
 /** 文の名前をつないだ同意の文（「利用規約とプライバシーポリシーを読み、同意します」）。 */
 export function agreeText(docs: TermsDocument[]): string {
-  return t('app.terms.agree', { titles: docs.map((d) => d.title).join(t('app.terms.agree.join')) })
+  return t('app.terms.agree', { titles: docs.map((d) => shownTerms(d).title).join(t('app.terms.agree.join')) })
+}
+
+function newTabLink(doc: Document, href: string, text: string, className: string, lang?: string): HTMLAnchorElement {
+  const link = doc.createElement('a')
+  link.href = href
+  link.target = '_blank'
+  link.rel = 'noopener'
+  link.className = className
+  if (lang) link.hreflang = lang
+  link.textContent = text
+  const hint = doc.createElement('span')
+  hint.className = 'sr-only'
+  hint.textContent = t('app.terms.opensNewTab')
+  link.append(hint)
+  return link
 }
 
 /** 同意の画面を出す。`#root` は隠し、隣に置く（同意した後に外して戻す）。 */
@@ -130,39 +182,54 @@ export function showTermsGate(pending: TermsDocument[], deps: TermsGateDeps, doc
 
   const list = doc.createElement('ul')
   list.className = 'mt-6 flex flex-col gap-3'
+  let anyReference = false
+  let anyJapaneseOnly = false
   for (const d of pending) {
+    const shown = shownTerms(d)
     const item = doc.createElement('li')
     item.className = 'rounded-(--radius-card) bg-secondary px-5 py-4'
-    const link = doc.createElement('a')
-    link.href = d.url
-    link.target = '_blank'
-    link.rel = 'noopener'
-    link.className = 'font-semibold underline underline-offset-4'
-    link.textContent = d.title
-    const hint = doc.createElement('span')
-    hint.className = 'sr-only'
-    hint.textContent = t('app.terms.opensNewTab')
-    link.append(hint)
+    const link = newTabLink(
+      doc,
+      shown.reference && d.reference ? d.reference.url : d.url,
+      shown.title,
+      'font-semibold underline underline-offset-4',
+      shown.reference ? 'en' : undefined,
+    )
+    if (shown.reference) link.lang = 'en'
     const version = doc.createElement('p')
     version.className = 'mt-1 text-muted-foreground'
+    // 版は正本の版（同意を記録する版。参考訳もこの版から訳したもの）。
     version.textContent = t('app.terms.version', { version: d.version })
     item.append(link, version)
-    if (d.state === 'updated' && d.changes) {
+    if (shown.reference) {
+      anyReference = true
+      // 正本（日本語）へのリンク（A10。両方へのリンク）。
+      const original = doc.createElement('p')
+      original.className = 'mt-1'
+      original.append(newTabLink(doc, d.url, t('app.terms.original'), 'underline underline-offset-4', TERMS_LOCALE))
+      item.append(original)
+    } else if (getLocale() !== TERMS_LOCALE) anyJapaneseOnly = true
+    if (d.state === 'updated' && shown.changes) {
       const changes = doc.createElement('p')
       changes.className = 'mt-2'
-      changes.textContent = t('app.terms.changes', { changes: d.changes })
+      changes.textContent = t('app.terms.changes', { changes: shown.changes })
       item.append(changes)
     }
     list.append(item)
   }
   box.append(list)
 
-  if (getLocale() === 'en') {
-    const only = doc.createElement('p')
-    only.className = 'mt-3 text-muted-foreground'
-    only.lang = 'en'
-    only.textContent = t('app.terms.japaneseOnly')
-    box.append(only)
+  // 正本は日本語。参考訳を出したら「英語は参考訳で、日本語が正本です」。参考訳の無い文があれば「日本語だけです」（A10）。
+  for (const [shown, key] of [
+    [anyReference, 'app.terms.referenceNote'],
+    [anyJapaneseOnly, 'app.terms.japaneseOnly'],
+  ] as const) {
+    if (!shown) continue
+    const note = doc.createElement('p')
+    note.className = 'mt-3 text-muted-foreground'
+    note.lang = getLocale()
+    note.textContent = t(key)
+    box.append(note)
   }
 
   const label = doc.createElement('label')
@@ -227,7 +294,7 @@ export function showTermsGate(pending: TermsDocument[], deps: TermsGateDeps, doc
     accept.disabled = !check.checked
   })
 
-  main.append(box)
+  main.append(box, languageFooter(doc))
   doc.body.append(main)
   title.focus()
 }

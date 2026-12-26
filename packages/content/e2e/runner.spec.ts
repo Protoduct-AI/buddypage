@@ -11,6 +11,8 @@ const APP = `http://localhost:${8795 + SHIFT}`
 /** frame-ancestors に入れた、もう1つの本体（本物の本体の Worker。文書の図の枠。T2b-12）。 */
 const REAL_APP = `http://127.0.0.1:${8797 + SHIFT}`
 const REAL_APP_2 = `http://127.0.0.1:${8798 + SHIFT}`
+/** frame-ancestors に入れた、3つ目の本物の本体（HTML のスライドの枠。TG-5）。 */
+const REAL_APP_3 = `http://127.0.0.1:${8799 + SHIFT}`
 /** frame-ancestors に入れていない、ほかのサイト（同じ作り物のサーバーの、別の番号）。 */
 const OTHER = `http://localhost:${8794 + SHIFT}`
 
@@ -289,13 +291,15 @@ test.describe('中身の Worker の応答（本物の静的ファイルの層を
         "worker-src 'none'",
         "form-action 'none'",
         "base-uri 'none'",
-        `frame-ancestors ${APP} ${REAL_APP} ${REAL_APP_2}`,
+        `frame-ancestors ${APP} ${REAL_APP} ${REAL_APP_2} ${REAL_APP_3}`,
       ].join('; '),
     )
     expect(h['x-content-type-options']).toBe('nosniff')
     expect(h['referrer-policy']).toBe('no-referrer')
     expect(h['x-dns-prefetch-control']).toBe('off')
     expect(h['cross-origin-opener-policy']).toBe('same-origin')
+    // 検索よけ（SPEC_LP_v01 の TW-4）。
+    expect(h['x-robots-tag']).toBe('noindex, nofollow')
     expect(h['permissions-policy']).toContain('camera=()')
     expect(h['content-type']).toBe('text/html; charset=utf-8')
     expect(h['set-cookie']).toBeUndefined()

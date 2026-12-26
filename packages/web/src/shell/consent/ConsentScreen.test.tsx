@@ -24,7 +24,7 @@ test('shows the client, the person, where access goes, and each permission; post
   expect(container.querySelector('[data-slot="client-origin"]')?.textContent).toContain('確かめていません')
   // 届く広さ（SPEC v03 7.3）: 「すべて」と「共有されたものを含む」を落とさない。
   const reach = container.querySelector('[data-slot="reach"]')?.textContent ?? ''
-  expect(reach).toContain('すべての文書とボード')
+  expect(reach).toContain('すべてのもの')
   expect(reach).toContain('共有されたものを含む')
   expect(container.querySelector('[data-slot="person"]')?.textContent).toContain('はるか')
   expect(container.querySelector('[data-slot="person"]')?.textContent).toContain('haruka@example.com')
@@ -47,6 +47,30 @@ test('shows the client, the person, where access goes, and each permission; post
   expect(buttons.map((b) => [b.name, b.value, b.textContent])).toEqual([
     ['decision', 'deny', '断る'],
     ['decision', 'approve', '許可する'],
+  ])
+})
+
+test('sharing:write (sharing with people outside) starts unticked and is sent only when the person ticks it', () => {
+  const { container } = render(
+    <ConsentScreen
+      view={consent({ scopes: ['artifacts:read', 'artifacts:write', 'comments:reply', 'sharing:write'] })}
+    />,
+  )
+  const form = container.querySelector('form') as HTMLFormElement
+  const boxes = [...form.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[]
+  expect(boxes.map((b) => [b.value, b.checked, b.disabled])).toEqual([
+    ['artifacts:read', true, true],
+    ['artifacts:write', true, false],
+    ['comments:reply', true, false],
+    ['sharing:write', false, false],
+  ])
+  expect([...new FormData(form).getAll('scope')]).toEqual(['artifacts:read', 'artifacts:write', 'comments:reply'])
+  fireEvent.click(boxes[3] as HTMLInputElement)
+  expect([...new FormData(form).getAll('scope')]).toEqual([
+    'artifacts:read',
+    'artifacts:write',
+    'comments:reply',
+    'sharing:write',
   ])
 })
 
@@ -86,6 +110,11 @@ test('sign-in, each error, and a page opened without data have their own message
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('つなげませんでした')
     expect(screen.queryByRole('button', { name: '許可する' })).toBeNull()
   }
+  // 登録の上限（TU-6）は、起動の画面と同じ文。
+  rerender(<ConsentScreen view={{ kind: 'error', code: 'signup_limited' }} />)
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('新しい登録を、いまは受け付けられません')
+  expect(screen.queryByRole('button', { name: '許可する' })).toBeNull()
+  expect(parseConsentView({ kind: 'error', code: 'signup_limited' })).toEqual({ kind: 'error', code: 'signup_limited' })
   rerender(<ConsentScreen view={null} />)
   expect(screen.getByText('このページは、エージェントの画面から開いてください。')).toBeTruthy()
 })
@@ -151,4 +180,20 @@ test('T2b-2: writing comes with the warning about comment text; reply only is of
 test('T2b-2: the shape check accepts comments:reply and orders it after write', () => {
   const view = parseConsentView({ ...consent(), scopes: ['comments:reply', 'artifacts:read'] })
   expect(view?.kind === 'consent' && view.scopes).toEqual(['artifacts:read', 'comments:reply'])
+})
+
+test('TA-4: “use while away” says it ends after 30 days without use (Japanese and English); the form is unchanged', () => {
+  const offlineRow = (c: HTMLElement) =>
+    (c.querySelector('input[value="offline_access"]') as HTMLInputElement).closest('label')?.textContent ?? ''
+  const { container, rerender } = render(<ConsentScreen view={consent()} />)
+  expect(offlineRow(container)).toContain('30 日使わないと切れます')
+  setLocale('en')
+  try {
+    rerender(<ConsentScreen view={consent({ handle: 'handle-2' })} />)
+    expect(offlineRow(container)).toContain('Ends after 30 days without use')
+  } finally {
+    setLocale('ja')
+  }
+  const form = container.querySelector('form') as HTMLFormElement
+  expect([...new FormData(form).getAll('scope')]).toEqual(['artifacts:read', 'artifacts:write', 'offline_access'])
 })

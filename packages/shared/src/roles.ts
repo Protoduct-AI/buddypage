@@ -1,13 +1,14 @@
 // 役割と「できる・できない」の表（SPEC 9.1、5.2 の `shares`）。
 //
 // **この表が、ただ1つの正。** サーバーの権限の判定（packages/api/src/authz/access.ts）も、画面
-// （ボタンを出す・出さない）も、ここを読む。役割 × 操作 のマスは `ARTIFACT_ACTION_RULES` と
-// `ORG_ACTION_RULES` の2つだけに書いてあり、ほかの場所に書き写さない。
+// （ボタンを出す・出さない）も、ここを読む。役割 × 操作 のマスは `ARTIFACT_ACTION_RULES`、
+// `ORG_ACTION_RULES`、`PROJECT_ACTION_RULES`（SPEC_projects）の3つだけに書いてあり、ほかの場所に書き写さない。
 // テスト（packages/api/src/authz/matrix.test.ts）が、SPEC 9.1 の表と1マスずつ突き合わせる。
 //
 // 画面での使い方:
 //   canRole(role, 'meta.rename')        役割で、その操作ができるか
 //   canOrgRole(orgRole, 'org.settings.manage')
+//   canProjectRole(projectRole, 'project.pins.manage')   共有のプロジェクトの役割で（`PROJECT_ACTION_RULES`）
 // 画面の答えは目安。本当の判定は、いつもサーバー（期限・ごみ箱・範囲・承認を見る）。
 
 import type { Scope } from './scopes'
@@ -154,8 +155,8 @@ export const ARTIFACT_ACTION_RULES = {
   'room.connect': { minRole: 'viewer', ...SESSION_ONLY, ...NOT_FOR_LINK_OR_ADMIN },
   /** 複製する（写しは、複製した人のものになる）。 */
   'artifact.duplicate': { minRole: 'viewer', ...WRITE, ...NOT_FOR_LINK_OR_ADMIN },
-  /** ピン留め（自分だけの印）。 */
-  'artifact.pin': { minRole: 'viewer', ...WRITE, ...NOT_FOR_LINK_OR_ADMIN },
+  /** スター（自分だけの印。前の名前は `artifact.pin`。決まりは同じ。SPEC_projects v03 T1）。 */
+  'artifact.star': { minRole: 'viewer', ...WRITE, ...NOT_FOR_LINK_OR_ADMIN },
 
   // --- コメント（上に加えて、コメントと返信、エージェントに送る） ---
   /** コメントを見る（SPEC 5.2「コメント以上」）。 */
@@ -295,6 +296,161 @@ export function isOrgAdmin(role: OrgRole | null): boolean {
 }
 
 // ---------------------------------------------------------------------------------------------
+// プロジェクト（いちばん上のフォルダ）と、その中のフォルダに対する操作（SPEC_projects v07 の 5.3・5.5・9.1）
+//
+// プロジェクトは2つの形がある:
+//   - 整理だけ（`projects` の行が無いか、`shared_at` が空）: 今のフォルダと同じ。組織のメンバーならだれでも。ゲストは見えない。
+//     API キーと OAuth からの道も今と同じ（`organize` の道の決まり。フォルダを変える操作は `folder.manage` と同じ）。
+//   - 共有（`shared_at` が入っている）: プロジェクトの役割（メンバーの役割か、「組織の全員」の役割）で決まる。
+//     メンバーでない組織の管理者は、中を見られない（管理の人が居ないときに、管理の人を決めることだけができる）。
+//     形を変える操作（名前と説明、中のフォルダ、消す）は、人だけ（上に持つ道の決まり）。
+// 共有が止まっている（`paused_at` が入っている）間は、狭める操作と見る操作と、管理の人を決める操作だけ（`paused: true` のもの）。
+// 判定は packages/api/src/authz/access.ts の `decideFolder`。中の項目に対する役割は `effectiveRole`（項目の判定）が数える。
+// ---------------------------------------------------------------------------------------------
+
+/** プロジェクトの役割。弱い順。`manager`（管理）は、中の項目に対しては `editor` として数える（持ち主にはならない）。 */
+export const PROJECT_ROLES = ['viewer', 'commenter', 'editor', 'manager'] as const
+export type ProjectRole = (typeof PROJECT_ROLES)[number]
+export const isProjectRole = (value: unknown): value is ProjectRole => includes(PROJECT_ROLES, value)
+
+export function projectRoleAtLeast(role: ProjectRole, min: ProjectRole): boolean {
+  return PROJECT_ROLES.indexOf(role) >= PROJECT_ROLES.indexOf(min)
+}
+
+/** 2つのプロジェクトの役割の強いほう。 */
+export function strongerProjectRole(a: ProjectRole | null, b: ProjectRole | null): ProjectRole | null {
+  if (a === null) return b
+  if (b === null) return a
+  return projectRoleAtLeast(a, b) ? a : b
+}
+
+/** 中の項目に対する役割（`manager` は `editor`）。 */
+export function projectRoleToShareRole(role: ProjectRole): ShareRole {
+  return role === 'manager' ? 'editor' : role
+}
+
+/**
+ * プロジェクトに対する操作の決まり。上に持つ道の決まり（`scope`・`apiKey`・`oauth`）は、**共有のプロジェクト**（止まっている
+ * 間も）での道（SPEC_projects v07 の 5.3 の道の表）。整理だけのプロジェクトでの道は `organize` に別に持つ。`decideFolder` が、
+ * プロジェクトの形で、どちらかを選ぶ。
+ */
+export interface ProjectActionRule extends ViaRules {
+  /** 共有のプロジェクトで要る、いちばん弱い役割。`null` は、役割では決まらない（組織の管理者だけ）。 */
+  readonly minProjectRole: ProjectRole | null
+  /**
+   * 整理だけのプロジェクトでの道の決まり。`null` は、整理だけのプロジェクトではできない（403 `project_not_shared`）。
+   * できる操作は、組織のメンバーならだれでも（今のフォルダと同じ）。フォルダを変える操作は、今の `folder.manage` と同じ道
+   * （API キーと OAuth からも `artifacts:write` で通る。SPEC_projects の成功の条件 1・24）。
+   */
+  readonly organize: ViaRules | null
+  /** 共有のプロジェクトのメンバーであるゲストが、役割が足りていればできるか（SPEC 9.1: ゲストは作れない、メンバーの一覧は見えない）。 */
+  readonly guest: boolean
+  /** 共有が止まっている間もできるか（SPEC 5.5: 見る操作と、狭める操作だけ）。 */
+  readonly paused: boolean
+}
+
+/** 整理だけのプロジェクトで、フォルダを変える操作の道。今の `folder.manage` と同じ（成功の条件 24）。 */
+const FOLDER_MANAGE: ViaRules = {
+  scope: ORG_ACTION_RULES['folder.manage'].scope,
+  apiKey: ORG_ACTION_RULES['folder.manage'].apiKey,
+  oauth: ORG_ACTION_RULES['folder.manage'].oauth,
+}
+
+export const PROJECT_ACTION_RULES = {
+  /** プロジェクトとフォルダの名前、中のフォルダを見る（中の項目の一覧は、項目ごとの判定）。止まっている間も、名前は見える。 */
+  'project.read': { minProjectRole: 'viewer', organize: READ, guest: true, paused: true, ...READ },
+  /** メンバーの一覧を見る。ゲストは見えない。整理だけのプロジェクトには、メンバーが無い。 */
+  'project.members.read': { minProjectRole: 'viewer', organize: null, guest: false, paused: true, ...READ },
+  /**
+   * 中で項目を作る、自分の項目を中へ入れる。どちらの形でも、道では断らない（共有のプロジェクトへのエージェントの承認は、
+   * 置き場を知る口が決める。SPEC_projects 7章）。
+   */
+  'project.items.add': { minProjectRole: 'editor', organize: WRITE, guest: false, paused: false, ...WRITE },
+  // 中のフォルダを変える4つと、プロジェクトそのものを直す・消す操作: 整理だけなら今の `folder.manage` と同じ道。
+  // 共有のプロジェクトでは人だけ（名前や説明は、メンバーとゲストに見えるので、エージェントに書かせない。SPEC_projects 5.3・9.2）。
+  /** 中にフォルダを作る。 */
+  'project.folder.create': {
+    minProjectRole: 'editor',
+    organize: FOLDER_MANAGE,
+    guest: false,
+    paused: false,
+    ...SESSION_ONLY,
+  },
+  /** 中のフォルダの名前を替える（プロジェクトそのものの名前は `project.update`）。 */
+  'project.folder.rename': {
+    minProjectRole: 'editor',
+    organize: FOLDER_MANAGE,
+    guest: false,
+    paused: false,
+    ...SESSION_ONLY,
+  },
+  /** 中のフォルダを、同じプロジェクトの中で動かす。 */
+  'project.folder.move': {
+    minProjectRole: 'editor',
+    organize: FOLDER_MANAGE,
+    guest: false,
+    paused: false,
+    ...SESSION_ONLY,
+  },
+  /** 中のフォルダを消す。 */
+  'project.folder.delete': {
+    minProjectRole: 'editor',
+    organize: FOLDER_MANAGE,
+    guest: false,
+    paused: false,
+    ...SESSION_ONLY,
+  },
+  /** みんな用のピン留めを足す・外す・並べ替える。人だけ。 */
+  'project.pins.manage': { minProjectRole: 'editor', organize: null, guest: true, paused: false, ...SESSION_ONLY },
+  /** プロジェクトそのものの名前と説明を直す。 */
+  'project.update': { minProjectRole: 'manager', organize: FOLDER_MANAGE, guest: false, paused: true, ...SESSION_ONLY },
+  /** 「メンバーと使う」に切り替える（押した人が管理の役割になる）。整理だけのプロジェクトでも、人だけ（見える人を増やす）。 */
+  'project.share': {
+    minProjectRole: 'manager',
+    organize: SESSION_ONLY,
+    guest: false,
+    paused: false,
+    ...SESSION_ONLY,
+  },
+  /** 広げる: メンバーを足す・招く、役割を上げる、「組織の全員」の役割を入れる・上げる。人だけ。 */
+  'project.widen': { minProjectRole: 'manager', organize: null, guest: false, paused: false, ...SESSION_ONLY },
+  /** 狭める: メンバーを外す、役割を下げる、「組織の全員」を下げる・外す、共有をやめる、確かめ直す。人だけ。 */
+  'project.narrow': { minProjectRole: 'manager', organize: null, guest: false, paused: true, ...SESSION_ONLY },
+  /** 人の項目をプロジェクトから外す（行き先は組織の直下）。人だけ。 */
+  'project.items.remove': {
+    minProjectRole: 'manager',
+    organize: null,
+    guest: false,
+    paused: true,
+    ...SESSION_ONLY,
+  },
+  /** プロジェクトそのものを消す。 */
+  'project.delete': { minProjectRole: 'manager', organize: FOLDER_MANAGE, guest: false, paused: true, ...SESSION_ONLY },
+  /**
+   * 管理の人が居なくなった共有のプロジェクトに、管理の人を決める。組織の管理者だけ（そのプロジェクトのメンバーでも、
+   * メンバーでなくてもよい。SPEC_projects v07 の 9.1）。人だけ。
+   * 止まっている間もできる（できないと、管理の人の居ない止まったプロジェクトは、だれも再開できない。止まっている間は
+   * プロジェクトの役割が項目を開かないので、決めても広がらない）。
+   */
+  'project.manager.appoint': {
+    minProjectRole: null,
+    organize: null,
+    guest: false,
+    paused: true,
+    ...SESSION_ONLY,
+  },
+} as const satisfies Record<string, ProjectActionRule>
+
+export type ProjectAction = keyof typeof PROJECT_ACTION_RULES
+export const PROJECT_ACTIONS = Object.keys(PROJECT_ACTION_RULES) as ProjectAction[]
+
+/** 共有のプロジェクトの役割で、その操作ができるか（止まっている・ゲスト・道は見ない。それはサーバーの判定）。 */
+export function canProjectRole(role: ProjectRole | null, action: ProjectAction): boolean {
+  const min: ProjectRole | null = PROJECT_ACTION_RULES[action].minProjectRole
+  return role !== null && min !== null && projectRoleAtLeast(role, min)
+}
+
+// ---------------------------------------------------------------------------------------------
 // 自分のアカウントに対する操作（SPEC 9.1「API キー: キーを作る、キーを消す、はできない」）
 // ---------------------------------------------------------------------------------------------
 
@@ -310,7 +466,7 @@ export const ACCOUNT_ACTION_RULES = {
 export type AccountAction = keyof typeof ACCOUNT_ACTION_RULES
 export const ACCOUNT_ACTIONS = Object.keys(ACCOUNT_ACTION_RULES) as AccountAction[]
 
-export type AnyAction = ArtifactAction | OrgAction | AccountAction
+export type AnyAction = ArtifactAction | OrgAction | ProjectAction | AccountAction
 
 /** その範囲の組で、決まりの範囲の言葉を満たすか（`scope` か `orScope` のどちらか）。言葉の無い決まりは、いつも満たす。 */
 export function scopeSatisfied(rule: Pick<ViaRules, 'scope' | 'orScope'>, has: (scope: Scope) => boolean): boolean {
@@ -318,9 +474,13 @@ export function scopeSatisfied(rule: Pick<ViaRules, 'scope' | 'orScope'>, has: (
   return has(rule.scope) || (rule.orScope !== undefined && has(rule.orScope))
 }
 
-/** どの操作にも共通の、道（via）の決まりを引く。 */
+/**
+ * どの操作にも共通の、道（via）の決まりを引く。プロジェクトの操作は、共有のプロジェクトでの道（厳しいほう）を返す。
+ * 整理だけのプロジェクトでの道は `PROJECT_ACTION_RULES[action].organize`。
+ */
 export function viaRulesOf(action: AnyAction): ViaRules {
   if (action in ARTIFACT_ACTION_RULES) return ARTIFACT_ACTION_RULES[action as ArtifactAction]
   if (action in ORG_ACTION_RULES) return ORG_ACTION_RULES[action as OrgAction]
+  if (action in PROJECT_ACTION_RULES) return PROJECT_ACTION_RULES[action as ProjectAction]
   return ACCOUNT_ACTION_RULES[action as AccountAction]
 }

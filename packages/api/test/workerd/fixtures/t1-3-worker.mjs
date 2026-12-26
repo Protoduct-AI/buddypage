@@ -3,6 +3,9 @@
 // 本体のコード（src/）を読み込むだけで、ここに判定の中身は書かない。
 
 import { eq, sql } from 'drizzle-orm'
+import { Hono } from 'hono'
+import { previewUpsert } from '../../../src/lib/preview/store.ts'
+import { createArtifactPreviewRoutes } from '../../../src/routes/artifact-previews.ts'
 import {
   authorize,
   authorizeLink,
@@ -631,6 +634,76 @@ const scenarios = {
     )
     const rows = await env.DB.prepare('SELECT seq FROM events WHERE artifact_id = ?1 ORDER BY seq').bind(doc).all()
     return { errors: errors.filter(Boolean), seqs: rows.results.map((r) => r.seq) }
+  },
+
+  /**
+   * 一覧の下見（TH-2・TH-4）: 「新しい方が勝つ」書き込みと、24 個をまとめて読む口が、D1 の上で同じ答えになること。
+   * 読めない ID（組織の外）は答えに入らない。完全削除で行が消える（外部キーの CASCADE）。
+   */
+  async previews(env) {
+    const db = primaryDb(env.DB)
+    const cast = await seedCast(db, { now: NOW })
+    const mine = []
+    for (let i = 0; i < 23; i++) mine.push(await seedArtifact(db, { orgId: cast.orgId, ownerId: cast.owner }))
+    const others = await seedArtifact(db, { orgId: cast.otherOrgId, ownerId: cast.outsider })
+    const json = (s) => JSON.stringify({ v: 1, kind: 'doc', blocks: [{ t: 'p', s }] })
+    for (const id of [...mine, others])
+      await previewUpsert(db, { artifactId: id, rev: 5, v: 1, json: json('rev5'), at: NOW, from: 'sweep' })
+    const [a] = mine
+    // 古い rev は負ける。同じ rev は勝つ（後から書いた方）。形の版 v が新しければ rev が小さくても勝つ。
+    await previewUpsert(db, { artifactId: a, rev: 4, v: 1, json: json('rev4'), at: NOW, from: 'sweep' })
+    const afterOld = await env.DB.prepare('SELECT rev, json FROM artifact_previews WHERE artifact_id = ?1')
+      .bind(a)
+      .first()
+    await previewUpsert(db, { artifactId: a, rev: 5, v: 1, json: json('same'), at: NOW, from: 'sweep' })
+    const afterSame = await env.DB.prepare('SELECT rev, json FROM artifact_previews WHERE artifact_id = ?1')
+      .bind(a)
+      .first()
+    // 無い文書への書き込みは、何もしない（外部キーで落ちない）。
+    const missing = await failure(() =>
+      previewUpsert(db, { artifactId: 'no-such-artifact', rev: 1, v: 1, json: json('x'), at: NOW, from: 'room' }),
+    )
+    // 部屋の書き込み（rev が 0 から数え直し）: 必ず勝ち、行の rev は下がらずに進む。その後の低い rev の cron は負ける。
+    const r = mine[2]
+    const revOf = async () =>
+      env.DB.prepare('SELECT rev, json FROM artifact_previews WHERE artifact_id = ?1').bind(r).first()
+    await previewUpsert(db, { artifactId: r, rev: 1, v: 1, json: json('room1'), at: NOW, from: 'room' })
+    const roomReset = await revOf()
+    await previewUpsert(db, { artifactId: r, rev: 4, v: 1, json: json('cron4'), at: NOW, from: 'sweep' })
+    const cronAfter = await revOf()
+    await previewUpsert(db, { artifactId: r, rev: 30, v: 1, json: json('room30'), at: NOW, from: 'room' })
+    const roomAhead = await revOf()
+    const app = new Hono()
+    app.use('/api/*', async (c, next) => {
+      c.set('db', db)
+      c.set('person', session(cast.owner))
+      return next()
+    })
+    app.route('/api', createArtifactPreviewRoutes({ now: () => NOW }))
+    const res = await app.request(`http://x/api/artifact-previews?ids=${[...mine, others].join(',')}`)
+    const body = await res.json()
+    await db.delete(artifacts).where(eq(artifacts.id, mine[1]))
+    const afterPurge = await env.DB.prepare('SELECT COUNT(*) AS n FROM artifact_previews WHERE artifact_id = ?1')
+      .bind(mine[1])
+      .first('n')
+    return {
+      afterOld,
+      afterSame,
+      missing,
+      missingRows: await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM artifact_previews WHERE artifact_id = 'no-such-artifact'",
+      ).first('n'),
+      status: res.status,
+      cacheControl: res.headers.get('cache-control'),
+      asked: mine.length + 1,
+      returned: Object.keys(body.previews).sort(),
+      mine: [...mine].sort(),
+      first: body.previews[a],
+      afterPurge,
+      roomReset,
+      cronAfter,
+      roomAhead,
+    }
   },
 
   /** 複製を読む道（Sessions API）は、包んだ束ねからは開けない。束ねそのものには、ある。 */

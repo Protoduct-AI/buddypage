@@ -8,7 +8,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { setLocale } from '@/i18n'
 import { resetPreferences, usePreferences } from '@/lib/preferences'
 import { press, unnamedButtons } from '@/shell/list/testing'
-import { fakeServer, grant, key, LIMITS, member, ORG, renderSettings, T0 } from './testing'
+import { fakeServer, grant, key, LIMITS, member, ORG, openSettingsTab, renderSettings, T0 } from './testing'
 
 beforeEach(() => {
   resetPreferences()
@@ -17,10 +17,19 @@ beforeEach(() => {
 })
 
 const DAY = 86_400_000
-const keysTable = () => screen.findByRole('region', { name: 'API キー' })
+const keysTable = () => screen.findByRole('region', { name: 'API キー（上級者向け）' })
 const dialog = () => screen.getByRole('dialog')
 
+/** API キーの区切りを開く（生きているキーが無いと、たたんで出る。TA-1）。 */
+async function expandKeys() {
+  const toggle = await screen.findByRole('button', { name: /^API キー（上級者向け）/ })
+  await waitFor(() => expect(toggle.textContent).toContain('有効なキー'))
+  if (toggle.getAttribute('aria-expanded') !== 'true') await press(() => fireEvent.click(toggle))
+  return toggle
+}
+
 async function openCreate() {
+  await expandKeys()
   const button = await screen.findByRole('button', { name: 'キーを作る' })
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false))
   await press(() => fireEvent.click(button))
@@ -32,6 +41,7 @@ async function openCreate() {
 // ---------------------------------------------------------------------------------------------
 
 describe('API keys — the list', () => {
+  beforeEach(() => openSettingsTab('agents'))
   test('[upstream] no keys → the empty state', async () => {
     const server = fakeServer()
     await renderSettings(server)
@@ -62,6 +72,7 @@ describe('API keys — the list', () => {
 
   test('[upstream] a revoked key STAYS in the list, inert (no revoke), with a text badge', async () => {
     await renderSettings(fakeServer({ keys: [key({ id: 'k3', name: '古い鍵', status: 'revoked', revokedAt: T0 })] }))
+    await expandKeys() // 生きているキーが無いので、たたんで出る（TA-1）
     const row = within(await keysTable()).getByRole('row', { name: /古い鍵/ })
     expect(within(row).getByText('取り消し済み')).toBeTruthy()
     expect(within(row).queryByRole('button') === null).toBe(true)
@@ -69,6 +80,7 @@ describe('API keys — the list', () => {
 
   test('[upstream] an EXPIRED key is inert too: badge shown, revoke withheld', async () => {
     await renderSettings(fakeServer({ keys: [key({ id: 'k4', name: '切れた鍵', status: 'expired' })] }))
+    await expandKeys() // 生きているキーが無いので、たたんで出る（TA-1）
     const row = within(await keysTable()).getByRole('row', { name: /切れた鍵/ })
     expect(within(row).getByText('期限切れ')).toBeTruthy()
     expect(within(row).queryByRole('button') === null).toBe(true)
@@ -117,6 +129,7 @@ describe('API keys — the list', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('API keys — creating one (shown once)', () => {
+  beforeEach(() => openSettingsTab('agents'))
   test('[upstream] offers exactly the server durations and no free-text date entry', async () => {
     await renderSettings(fakeServer())
     const box = await openCreate()
@@ -219,6 +232,7 @@ describe('API keys — creating one (shown once)', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('API keys — reply only and the warning (T2b-2)', () => {
+  beforeEach(() => openSettingsTab('agents'))
   const box = () => dialog()
   const checkbox = (name: RegExp) => within(box()).getByRole('checkbox', { name }) as HTMLInputElement
   const checkedValues = () =>
@@ -272,18 +286,238 @@ describe('API keys — reply only and the warning (T2b-2)', () => {
     )
     const table = await keysTable()
     expect(table.textContent).toContain('読む・返信だけ')
-    const agents = await screen.findByRole('region', { name: 'つないだエージェント' })
+    const agents = await screen.findByRole('group', { name: 'つないだエージェント' })
     await waitFor(() => expect(agents.textContent).toContain('返信だけ'))
     expect(agents.textContent).not.toContain('comments:reply')
   })
 })
 
+describe('connect an agent and where API keys live (TA-1, SPEC v08 2g.3)', () => {
+  beforeEach(() => openSettingsTab('agents'))
+  const sectionOrder = () =>
+    Array.from(document.querySelectorAll('main h2')).map((h) => h.textContent?.replace(/有効なキー.*/, '').trim())
+
+  test('“Connect an agent” comes before API keys; it shows the /mcp URL with a copy button and the reach', async () => {
+    await renderSettings(fakeServer())
+    const agents = await screen.findByRole('region', { name: 'エージェントをつなぐ' })
+    await screen.findByRole('region', { name: 'API キー（上級者向け）' })
+    const order = sectionOrder()
+    expect(order.indexOf('エージェントをつなぐ')).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf('エージェントをつなぐ')).toBeLessThan(order.indexOf('API キー（上級者向け）'))
+    expect(within(agents).getByText(`${location.origin}/mcp`)).toBeTruthy()
+    expect(within(agents).getByRole('button', { name: '写す' })).toBeTruthy()
+    expect(agents.textContent).toContain('MCP の接続先に、この URL を足します')
+    // 画面には仕組みの名前を書かない（G1）。
+    expect(document.querySelector('main')?.textContent?.includes('OAuth')).toBe(false)
+  })
+
+  test('the copy button copies only the URL and says so to screen readers; on failure the URL is selected', async () => {
+    const written: string[] = []
+    const clipboard = {
+      writeText: (text: string) => {
+        written.push(text)
+        return Promise.resolve()
+      },
+    }
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true })
+    await renderSettings(fakeServer())
+    const agents = await screen.findByRole('region', { name: 'エージェントをつなぐ' })
+    await press(() => fireEvent.click(within(agents).getByRole('button', { name: '写す' })))
+    expect(written).toEqual([`${location.origin}/mcp`])
+    await waitFor(() => expect(within(agents).getByRole('status').textContent).toBe('写しました'))
+    clipboard.writeText = () => Promise.reject(new Error('denied'))
+    await press(() => fireEvent.click(within(agents).getByRole('button', { name: '写す' })))
+    await waitFor(() =>
+      expect(within(agents).getByRole('status').textContent).toBe('写せませんでした。選んで写してください。'),
+    )
+    // 写せなかったら、URL の文字が選ばれている（そのまま写せる）。
+    expect(window.getSelection()?.toString()).toBe(`${location.origin}/mcp`)
+    // 写し板の差し替えを、ほかのテストへ持ち越さない。
+    Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  test('no live key → API keys are folded, with the count in the heading; the create button is not shown', async () => {
+    await renderSettings(fakeServer({ keys: [key({ id: 'k9', name: '切れた鍵', status: 'expired' })] }))
+    const toggle = await screen.findByRole('button', { name: /^API キー（上級者向け）/ })
+    await waitFor(() => expect(toggle.textContent).toContain('有効なキー 0'))
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: 'キーを作る' }) === null).toBe(true)
+    expect((document.getElementById('settings-keys-body') as HTMLElement).hidden).toBe(true)
+    await press(() => fireEvent.click(toggle))
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'キーを作る' })).toBeTruthy()
+  })
+
+  test('one live key → API keys are open', async () => {
+    await renderSettings(fakeServer({ keys: [key({ id: 'k1', name: '毎朝のまとめ' })] }))
+    const toggle = await screen.findByRole('button', { name: /^API キー（上級者向け）/ })
+    await waitFor(() => expect(toggle.textContent).toContain('有効なキー 1'))
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: '毎朝のまとめ を取り消す' })).toBeTruthy()
+  })
+
+  test('the key list fails to load → they are open, so “Try again” is not hidden', async () => {
+    const server = fakeServer()
+    server.store.failReads = 500
+    await renderSettings(server)
+    const toggle = await screen.findByRole('button', { name: /^API キー（上級者向け）/ })
+    const region = await keysTable()
+    await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'))
+    expect(within(region).getByText('キーの一覧を読めませんでした')).toBeTruthy()
+    expect(within(region).getByRole('button', { name: 'つなぎ直す' })).toBeTruthy()
+  })
+
+  test('#settings-keys opens them even with no live key', async () => {
+    await renderSettings(fakeServer(), '/settings#settings-keys')
+    const toggle = await screen.findByRole('button', { name: /^API キー（上級者向け）/ })
+    await waitFor(() => expect(toggle.textContent).toContain('有効なキー 0'))
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'キーを作る' })).toBeTruthy()
+  })
+
+  test('folded, a key can still be revoked with the keyboard only (Enter on the heading, then the revoke button)', async () => {
+    const server = fakeServer({ keys: [key({ id: 'k1', name: '毎朝のまとめ' })] })
+    await renderSettings(server)
+    const toggle = await screen.findByRole('button', { name: /^API キー（上級者向け）/ })
+    await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'))
+    await press(() => fireEvent.click(toggle)) // 人がたたむ
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.textContent).toContain('有効なキー 1') // たたんでも、数は見える（G4）
+    toggle.focus()
+    // ボタンなので、Enter・Space で押せる（ブラウザーが click にする。ここでは keyboard の操作を click で表す）。
+    expect(toggle.tagName).toBe('BUTTON')
+    await press(() => fireEvent.click(toggle))
+    const revoke = screen.getByRole('button', { name: '毎朝のまとめ を取り消す' })
+    revoke.focus()
+    expect(document.activeElement).toBe(revoke)
+    await press(() => fireEvent.click(revoke))
+    await press(() =>
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取り消す' })),
+    )
+    expect(server.calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/api/api-keys/k1'])
+    // 0 になっても、開いたまま（人の前で閉じない）。
+    await waitFor(() => expect(toggle.textContent).toContain('有効なキー 0'))
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  test('the create-key dialog says that agents people use need no key (G5)', async () => {
+    await renderSettings(fakeServer())
+    const box = await openCreate()
+    expect(box.querySelector('[data-slot="human-note"]')?.textContent).toContain(
+      '人が使うエージェントなら、キーは要りません',
+    )
+  })
+
+  test('a connected agent shows its expiry; one without “stay connected” says “this session only”', async () => {
+    await renderSettings(
+      fakeServer({
+        grants: [
+          grant({ id: 'g1', clientName: '下書き係' }),
+          grant({ id: 'g2', clientName: '一回係', scopes: ['artifacts:read'] }),
+        ],
+      }),
+    )
+    const table = await screen.findByRole('group', { name: 'つないだエージェント' })
+    const cells = Array.from(table.querySelectorAll('[data-slot="grant-expiry"]')).map((c) => c.textContent)
+    expect(cells[0]).toMatch(/\d{4}.*（使うと延びます）$/)
+    expect(cells[1]).toBe('この回だけ')
+    expect(within(table).getByRole('columnheader', { name: '期限' })).toBeTruthy()
+  })
+
+  test('TA-4 the list says agents stay connected while used; 180+ days gets a mark; the last-used day is also under the name', async () => {
+    const now = Date.now()
+    await renderSettings(
+      fakeServer({
+        grants: [
+          grant({ id: 'old', clientName: '古い係', createdAt: now - 181 * 86_400_000, lastUsedAt: now - 86_400_000 }),
+          grant({ id: 'new', clientName: '新しい係', createdAt: now - 179 * 86_400_000 }),
+        ],
+      }),
+    )
+    const agents = await screen.findByRole('region', { name: 'エージェントをつなぐ' })
+    expect(agents.querySelector('[data-slot="agents-list-lead"]')?.textContent).toBe(
+      '使っている間は、つないだままです。使わなくなったら、取り消してください。',
+    )
+    const table = await screen.findByRole('group', { name: 'つないだエージェント' })
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(2)
+    const [oldRow, newRow] = rows as [HTMLElement, HTMLElement]
+    expect(oldRow.querySelector('[data-slot="grant-long-connected"]')?.textContent).toBe('180 日以上つないでいます')
+    expect(newRow.querySelector('[data-slot="grant-long-connected"]')).toBeNull()
+    // 名前の下の「最後に使った日」（狭い画面で見える。広い画面では列のほう）。中身は列と同じ。
+    const inline = oldRow.querySelector('[data-slot="grant-last-used-inline"]')
+    expect(inline?.textContent).toMatch(/^最後に使った日: \d{4}/)
+    expect(inline?.className).toContain('min-[521px]:hidden')
+    expect(inline?.textContent).toContain(oldRow.querySelector('[data-slot="grant-last-used"]')?.textContent ?? 'x')
+    expect(newRow.querySelector('[data-slot="grant-last-used-inline"]')?.textContent).toBe(
+      '最後に使った日: まだ使っていません',
+    )
+  })
+
+  test('TA-4 in English: the expiry says it extends with use, and the 180-day mark and the lead are translated', async () => {
+    setLocale('en')
+    try {
+      const now = Date.now()
+      await renderSettings(
+        fakeServer({ grants: [grant({ id: 'g1', clientName: 'Drafts', createdAt: now - 200 * 86_400_000 })] }),
+      )
+      const table = await screen.findByRole('group', { name: 'Connected agents' })
+      expect(table.querySelector('[data-slot="grant-expiry"]')?.textContent).toMatch(/\(extends with use\)$/)
+      expect(within(table).getByRole('columnheader', { name: 'Valid until' })).toBeTruthy()
+      expect(table.querySelector('[data-slot="grant-long-connected"]')?.textContent).toBe('Connected for 180+ days')
+      expect(document.querySelector('[data-slot="agents-list-lead"]')?.textContent).toBe(
+        'An agent stays connected while it is in use. Revoke it when you stop using it.',
+      )
+    } finally {
+      setLocale('ja')
+    }
+  })
+
+  test('an org with agents turned off: the notice is shown, and the URL and the list stay', async () => {
+    await renderSettings(
+      fakeServer({
+        // メンバー（管理者でない人）にも、組織の決まりは読める（GET /api/org）。
+        org: { ...ORG, role: 'member', canManage: false, settings: { ...ORG.settings, agents: false } },
+        grants: [grant({ id: 'g1', clientName: '下書き係' })],
+      }),
+    )
+    const agents = await screen.findByRole('region', { name: 'エージェントをつなぐ' })
+    await waitFor(() =>
+      expect(agents.querySelector('[data-slot="agents-off"]')?.textContent).toContain(
+        'この組織では、エージェントが切られています',
+      ),
+    )
+    expect(within(agents).getByText(`${location.origin}/mcp`)).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '下書き係 の許可を取り消す' })).toBeTruthy()
+  })
+
+  test('agents on (or no org to read): no notice', async () => {
+    await renderSettings(fakeServer({ org: null }))
+    const agents = await screen.findByRole('region', { name: 'エージェントをつなぐ' })
+    await screen.findByText('まだつないでいません。上の URL をエージェントに足すと、ここに出ます。')
+    expect(agents.querySelector('[data-slot="agents-off"]') === null).toBe(true)
+  })
+
+  test('English', async () => {
+    setLocale('en')
+    await renderSettings(fakeServer({ org: { ...ORG, settings: { ...ORG.settings, agents: false } } }))
+    const agents = await screen.findByRole('region', { name: 'Connect an agent' })
+    expect(agents.textContent).toContain("Add this URL to the agent's MCP connections.")
+    expect(within(agents).getByRole('button', { name: 'Copy' })).toBeTruthy()
+    await waitFor(() => expect(agents.textContent).toContain('Agents are turned off in this organization'))
+    const toggle = await screen.findByRole('button', { name: /^API keys \(advanced\)/ })
+    await waitFor(() => expect(toggle.textContent).toContain('Active keys: 0'))
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  })
+})
+
 describe('connected agents', () => {
+  beforeEach(() => openSettingsTab('agents'))
   test('lists each agent with where it sends and what it may do; the reach is stated', async () => {
     await renderSettings(
       fakeServer({ grants: [grant({ id: 'g1', clientName: '下書き係' }), grant({ id: 'g2', clientName: null })] }),
     )
-    const table = await screen.findByRole('region', { name: 'つないだエージェント' })
+    const table = await screen.findByRole('group', { name: 'つないだエージェント' })
     const row = within(table).getByRole('row', { name: /下書き係/ })
     expect(row.textContent).toContain('127.0.0.1:8123')
     expect(row.textContent).toContain('読む・つなぎ続ける')
@@ -301,12 +535,14 @@ describe('connected agents', () => {
       fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取り消す' })),
     )
     expect(server.calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/api/oauth-grants/g1'])
-    expect(await screen.findByText('つないでいるエージェントはありません。')).toBeTruthy()
+    expect(
+      await screen.findByText('まだつないでいません。上の URL をエージェントに足すと、ここに出ます。'),
+    ).toBeTruthy()
   })
 
   test('a client-supplied name is shown as text only (no markup)', async () => {
     await renderSettings(fakeServer({ grants: [grant({ id: 'g1', clientName: '<img src=x onerror=alert(1)>' })] }))
-    const table = await screen.findByRole('region', { name: 'つないだエージェント' })
+    const table = await screen.findByRole('group', { name: 'つないだエージェント' })
     expect(table.textContent).toContain('<img src=x onerror=alert(1)>')
     expect(table.querySelector('img') === null).toBe(true)
   })
@@ -317,6 +553,7 @@ describe('connected agents', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('external sharing on/off (C10)', () => {
+  beforeEach(() => openSettingsTab('rules'))
   test('an admin flips the switch: PATCH with the org id, the switch and the words change', async () => {
     const server = fakeServer({ members: [member({ userId: 'me', isMe: true, role: 'admin' })] })
     await renderSettings(server)
@@ -347,10 +584,10 @@ describe('external sharing on/off (C10)', () => {
 
   test('a plain member sees the state as text, with no switch', async () => {
     await renderSettings(fakeServer({ org: { ...ORG, role: 'member', canManage: false } }))
-    expect(await screen.findByRole('heading', { name: '組織' })).toBeTruthy()
-    // 組織の区切りにスイッチが無い（上の「表示」の区切りのスイッチは、その人の設定なので、だれにでもある）。
-    const org = screen.getByRole('region', { name: '組織' })
+    // R1: 外部共有は「組織の決まり」の「共有」の小見出しの下にある。
+    const org = await screen.findByRole('region', { name: '共有' })
     expect(within(org).queryByRole('switch') === null).toBe(true)
+    expect(org.textContent).toContain('外部共有')
     expect(screen.getByText('変えられるのは、組織の管理者だけです。')).toBeTruthy()
   })
 })
@@ -369,6 +606,7 @@ const ADMIN_MEMBERS = () => [
 ]
 
 describe('inviting people (TM-2)', () => {
+  beforeEach(() => openSettingsTab('members'))
   test('an admin invites by email with a role; the link box says no mail is sent and to add the address to Access', async () => {
     const server = fakeServer({ members: ADMIN_MEMBERS() })
     await renderSettings(server)
@@ -402,6 +640,7 @@ describe('inviting people (TM-2)', () => {
 })
 
 describe('members', () => {
+  beforeEach(() => openSettingsTab('members'))
   test('an admin sees names with emails, roles as choices and a named remove button for each person', async () => {
     await renderSettings(fakeServer({ members: ADMIN_MEMBERS() }))
     const table = await screen.findByRole('region', { name: 'メンバー' })
@@ -429,9 +668,13 @@ describe('members', () => {
 
   test('a guest sees neither the org settings nor the member list (it is never even asked for)', async () => {
     const server = fakeServer({ org: null, members: ADMIN_MEMBERS() })
+    // R1: ゲストには「メンバー」のタブが無い。そのタブの URL でも「自分」が開く。
     await renderSettings(server)
-    expect(await screen.findByText('まだキーはありません。')).toBeTruthy()
     await waitFor(() => expect(server.calls.some((c) => c.path === '/api/org')).toBe(true))
+    expect(await screen.findByRole('region', { name: '表示' })).toBeTruthy()
+    const nav = screen.getByRole('navigation', { name: '設定の区分' })
+    expect(within(nav).queryByRole('link', { name: 'メンバー' }) === null).toBe(true)
+    expect(within(nav).queryByRole('link', { name: '組織の決まり' }) === null).toBe(true)
     expect(screen.queryByRole('heading', { name: 'メンバー' }) === null).toBe(true)
     expect(screen.queryByRole('heading', { name: '組織' }) === null).toBe(true)
     expect(server.calls.some((c) => c.path.startsWith('/api/org/members'))).toBe(false)
@@ -639,12 +882,28 @@ describe('screen rules', () => {
     await renderSettings(
       fakeServer({ keys: [key({ id: 'k', name: '鍵' })], grants: [grant({ id: 'g' })], members: ADMIN_MEMBERS() }),
     )
-    await screen.findByRole('region', { name: 'メンバー' })
-    await screen.findByRole('region', { name: 'つないだエージェント' })
-    expect(unnamedButtons()).toEqual([])
-    for (const el of Array.from(document.querySelectorAll('button, select, input'))) {
-      expect((el as HTMLElement).tabIndex).toBeGreaterThanOrEqual(0)
+    // R1: タブを1つずつ開いて、どのタブでも確かめる。
+    const checkTab = () => {
+      expect(unnamedButtons()).toEqual([])
+      for (const el of Array.from(document.querySelectorAll('button, select, input, a'))) {
+        expect((el as HTMLElement).tabIndex).toBeGreaterThanOrEqual(0)
+      }
     }
+    const nav = screen.getByRole('navigation', { name: '設定の区分' })
+    await screen.findByRole('region', { name: '表示' })
+    checkTab()
+    await press(() => fireEvent.click(within(nav).getByRole('link', { name: 'エージェント' })))
+    await screen.findByRole('group', { name: 'つないだエージェント' })
+    checkTab()
+    await press(() => fireEvent.click(within(nav).getByRole('link', { name: '組織の決まり' })))
+    await screen.findByRole('switch', { name: '外部共有' })
+    checkTab()
+    await press(() => fireEvent.click(within(nav).getByRole('link', { name: '記録' })))
+    await screen.findByRole('region', { name: '監査の記録' })
+    checkTab()
+    await press(() => fireEvent.click(within(nav).getByRole('link', { name: 'メンバー' })))
+    await screen.findByRole('region', { name: 'メンバー' })
+    checkTab()
     // 絵だけのボタン（外す）は、読み上げの名前と、乗せたときの名前が同じ。
     const remove = screen.getByRole('button', { name: 'みお を組織から外す' })
     expect(remove.getAttribute('title')).toBe('みお を組織から外す')
@@ -652,9 +911,14 @@ describe('screen rules', () => {
 
   test('English has the same screen', async () => {
     setLocale('en')
-    await renderSettings(fakeServer({ members: ADMIN_MEMBERS() }))
+    await renderSettings(fakeServer({ members: ADMIN_MEMBERS() }), '/settings?tab=rules')
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
     expect(await screen.findByRole('switch', { name: 'External sharing' })).toBeTruthy()
+    expect(screen.getByText('These apply to everyone in the organization.')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Sharing' })).toBeTruthy()
+    const nav = screen.getByRole('navigation', { name: 'Settings sections' })
+    expect(within(nav).getByRole('link', { name: 'Organization rules' }).getAttribute('aria-current')).toBe('page')
+    await press(() => fireEvent.click(within(nav).getByRole('link', { name: 'Members' })))
     expect(await screen.findByRole('button', { name: 'Remove みお from the organization' })).toBeTruthy()
   })
 })
@@ -768,7 +1032,7 @@ describe('display — single-key shortcuts (T2b-4)', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('email notifications (TM-3)', () => {
-  test('a kind switch sends only that kind, with the screen language, and shows the new state', async () => {
+  test('a kind switch sends only that kind (the language is sent at start-up, not here), and shows the new state', async () => {
     const server = fakeServer()
     await renderSettings(server)
     const reply = await screen.findByRole('switch', { name: '自分のコメントに返信が付いた' })
@@ -777,7 +1041,7 @@ describe('email notifications (TM-3)', () => {
     expect(server.calls.find((c) => c.method === 'PUT')).toEqual({
       method: 'PUT',
       path: '/api/notifications/mail',
-      body: { categories: { reply: false }, locale: 'ja' },
+      body: { categories: { reply: false } },
     })
     await waitFor(() =>
       expect(screen.getByRole('switch', { name: '自分のコメントに返信が付いた' }).getAttribute('aria-checked')).toBe(

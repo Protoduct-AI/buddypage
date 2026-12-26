@@ -1,14 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 import { ARTIFACT_ACTIONS, type ArtifactAction, ARTIFACT_ACTION_RULES } from '@app/shared'
-import { and, eq, like, sql } from 'drizzle-orm'
-import { artifacts, orgMembers, orgs } from '../db/schema'
+import { type SQL, and, eq, like, sql } from 'drizzle-orm'
+import { artifacts, folders, orgMembers, orgs } from '../db/schema'
 import {
   seedApiKey,
   seedArtifact,
   seedCast,
+  seedFolder,
   seedMember,
   seedOAuthGrant,
   seedOrg,
+  seedProject,
+  seedProjectMember,
   seedShare,
   seedUser,
   seedVersion,
@@ -40,6 +43,106 @@ async function listed(db: HarnessDb, principal: Principal, action: ArtifactActio
     .from(artifacts)
     .where(visible.where)
   return new Map(rows.map((r) => [r.id, r.role]))
+}
+
+/**
+ * でたらめなフォルダの木（深さ 8 まで）とプロジェクトを作り、文書の一部をフォルダへ入れる。
+ * プロジェクトは、行なし・共有前・停止中・共有中を混ぜる。組織の全員の役割・メンバー（外された人・ゲスト・知らない役割の言葉）も混ぜる。
+ * 返すもの: 生きている（共有中で止まっていない、同じ組織の）プロジェクトに入った文書の数（`inLive`）、
+ * `project_id` を別の組織のいちばん上のフォルダに向けたフォルダ（`crossFolders`）、そのうち生きているプロジェクトを
+ * 指すフォルダに入った、同じ組織の文書の数（`crossLive`）。
+ */
+async function placeInProjects(
+  db: HarnessDb,
+  raw: (statement: SQL) => Promise<void>,
+  random: () => number,
+  orgIds: readonly string[],
+  userIds: readonly string[],
+  artifactIds: readonly string[],
+): Promise<{ inLive: number; crossFolders: string[]; crossLive: number }> {
+  const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]
+  const chance = (p: number) => random() < p
+  const folderInfo = new Map<string, { orgId: string; projectId: string | null }>()
+  const liveProjects = new Set<string>()
+  const tops: { id: string; orgId: string }[] = []
+  for (const orgId of orgIds) {
+    for (let t = 0; t < 3; t++) {
+      const createdBy = pick(userIds)
+      const top = await seedFolder(db, { orgId, createdBy })
+      folderInfo.set(top, { orgId, projectId: top })
+      tops.push({ id: top, orgId })
+      const depth = new Map([[top, 0]])
+      let last = top
+      for (let i = 0; i < 8; i++) {
+        const parentId = chance(0.6) ? last : pick([...depth.keys()])
+        if ((depth.get(parentId) ?? 0) >= 8) continue
+        last = await seedFolder(db, { orgId, createdBy, parentId })
+        depth.set(last, (depth.get(parentId) ?? 0) + 1)
+        folderInfo.set(last, { orgId, projectId: top })
+      }
+      // プロジェクトの行: 無い（整理だけ）・共有前・停止中・共有中。
+      const state = pick(['none', 'unshared', 'paused', 'live', 'live', 'live'] as const)
+      if (state !== 'none') {
+        await seedProject(db, {
+          folderId: top,
+          sharedAt: state === 'unshared' ? null : NOW - 100,
+          sharedBy: state === 'unshared' ? null : createdBy,
+          pausedAt: state === 'paused' ? NOW - 10 : null,
+          orgRole: pick([null, null, 'viewer', 'commenter', 'editor'] as const),
+        })
+        // 表の CHECK が入れさせない、組織の全員の役割の言葉。
+        if (chance(0.1))
+          await raw(sql`UPDATE projects SET org_role = ${pick(['manager', 'owner', ''])} WHERE folder_id = ${top}`)
+        for (const userId of userIds) {
+          if (!chance(0.45)) continue
+          await seedProjectMember(db, {
+            projectId: top,
+            userId,
+            role: pick(['viewer', 'commenter', 'editor', 'manager'] as const),
+            addedBy: createdBy,
+            removedAt: chance(0.2) ? NOW - 1 : null,
+          })
+          if (chance(0.06))
+            await raw(
+              sql`UPDATE project_members SET role = ${pick(['owner', 'admin', ''])} WHERE project_id = ${top} AND user_id = ${userId}`,
+            )
+        }
+      }
+      if (state === 'live') liveProjects.add(top)
+    }
+  }
+  // 壊れた・古い行: 先祖の写しが無い（整理だけのフォルダとして扱う）、別の組織のプロジェクト（いちばん上の
+  // フォルダ）を指す。後者は、指す先が生きていても役割にならない（判定も一覧の SQL も、いちばん上のフォルダの組織を見る）。
+  const folderIds = [...folderInfo.keys()]
+  const crossFolders: string[] = []
+  for (const id of folderIds) {
+    const info = folderInfo.get(id) as { orgId: string; projectId: string | null }
+    if (chance(0.08)) {
+      await db.update(folders).set({ projectId: null }).where(eq(folders.id, id))
+      info.projectId = null
+    } else if (chance(0.1)) {
+      const other = (pick(tops.filter((t) => t.orgId !== info.orgId)) as { id: string }).id
+      await db.update(folders).set({ projectId: other }).where(eq(folders.id, id))
+      info.projectId = other
+      crossFolders.push(id)
+    }
+  }
+  let inLive = 0
+  let crossLive = 0
+  for (const artifactId of artifactIds) {
+    if (!chance(0.75)) continue
+    const row = await db.select({ orgId: artifacts.orgId }).from(artifacts).where(eq(artifacts.id, artifactId)).get()
+    // ほとんどは同じ組織のフォルダ。たまに、別の組織のフォルダ（口は作らないが、判定は役割にしない）。
+    const sameOrg = folderIds.filter((f) => folderInfo.get(f)?.orgId === row?.orgId)
+    const folderId = chance(0.92) ? pick(sameOrg) : pick(folderIds)
+    await db.update(artifacts).set({ folderId }).where(eq(artifacts.id, artifactId))
+    const info = folderInfo.get(folderId)
+    if (info?.orgId === row?.orgId && info?.projectId && liveProjects.has(info.projectId)) {
+      if (crossFolders.includes(folderId)) crossLive++
+      else inLive++
+    }
+  }
+  return { inLive, crossFolders, crossLive }
 }
 
 describe('visibleArtifacts — the list filter agrees with the decision, cell by cell', () => {
@@ -209,6 +312,8 @@ describe('visibleArtifacts — the list filter agrees with the decision, cell by
     let compared = 0
     let visibleCells = 0
     let brokenRows = 0
+    let projectCells = 0
+    let crossLiveCells = 0
 
     for (let round = 0; round < 12; round++) {
       const db = makeDb()
@@ -279,6 +384,10 @@ describe('visibleArtifacts — the list filter agrees with the decision, cell by
             await raw(sql`UPDATE shares SET expires_at = ${pick(['never', '', '2999-01-01'])} WHERE id = ${shareId}`)
         }
       }
+      // プロジェクト（一番上のフォルダ）。上の場面の作り方を変えないよう、別の種で作り、文書をあとからフォルダへ入れる。
+      const placed = await placeInProjects(db, raw, rng(7_000 + round), orgIds, userIds, artifactIds)
+      projectCells += placed.inLive
+      crossLiveCells += placed.crossLive
       // 人ごとに、3つの道（セッション、API キー、OAuth）で比べる。鍵・許可も、生きているもの・止まったものを混ぜる。
       for (const userId of userIds) {
         const keyScopes = chance(0.7)
@@ -348,12 +457,24 @@ describe('visibleArtifacts — the list filter agrees with the decision, cell by
           }
         }
       }
+      // 別の組織のプロジェクトを指す `project_id` は、空と同じ（役割を渡さない）。空にしても、だれの一覧も変わらない。
+      if (placed.crossFolders.length > 0) {
+        const before = await Promise.all(userIds.map((u) => listed(db, session(u))))
+        for (const id of placed.crossFolders)
+          await db.update(folders).set({ projectId: null }).where(eq(folders.id, id))
+        const after = await Promise.all(userIds.map((u) => listed(db, session(u))))
+        expect(before.map((m) => [...m].sort())).toEqual(after.map((m) => [...m].sort()))
+      }
     }
     // 比べたマスが十分あり、「見える」も「見えない」も、どちらも実際に出ていること。
     expect(compared).toBeGreaterThan(10_000)
     expect(visibleCells).toBeGreaterThan(300)
     expect(visibleCells).toBeLessThan(compared / 2)
     expect(brokenRows).toBeGreaterThan(30)
+    // 生きている（共有中・止まっていない）プロジェクトの中の文書が、十分あること。
+    expect(projectCells).toBeGreaterThan(20)
+    // 別の組織の、生きているプロジェクトを指すフォルダに入った文書も、実際に出ていること。
+    expect(crossLiveCells).toBeGreaterThan(3)
   }, 60_000) // 正しさだけを見る（12 の場面で1万マス以上を比べる。速さは見ない）。重い機械では Bun の既定の 5 秒を越えるため、上限を明示する
 
   // コードレビュー1回目の R1（レビューが手元で再現した食い違い）: 一覧の SQL が「要る言葉がある」ことしか

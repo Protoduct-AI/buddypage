@@ -1,9 +1,8 @@
 {
   "baseline": {
-    "version": null,
-    "commit": "8413d40210c0b61f937dc542ee8c1ca4f89fa84f",
-    "lastMigration": "0013_org_settings.sql",
-    "note": "1.0.0 を出す前の基準（main 8413d40。TO-5 の仮の決め）。1.0.0 を出したら、そのコミットと版で --record し直す。"
+    "version": "1.0.0",
+    "commit": "ebace4954de1f8aacfe89bf2f83ee9e6dd843266",
+    "lastMigration": "0016_account_deletion.sql"
   },
   "migrations": {
     "0000_tables.sql": "60e52fb5ca770b380cacaad8edd1564ed14454841adecf99375ea7c799243032",
@@ -19,6 +18,9 @@
     "0010_comment_created.sql": "72d98f0dc32bca101528d582d3b1f302e41cf24cf31d8de599625bc735a3acf0",
     "0011_invitations.sql": "e4d3787970448bf4e359e36eae1c6537e686b3c6aa46fac330d703aacc80ba79",
     "0012_page_width.sql": "b2994f717c8dd948f1e6f767ca6b3932bdc69d03bd7d6b67cdd3d4d03710f124",
-    "0013_org_settings.sql": "3c8340fee6da1cc2197588cb0e80e9afce3709258a65c66981bb87da69818179"
+    "0013_org_settings.sql": "3c8340fee6da1cc2197588cb0e80e9afce3709258a65c66981bb87da69818179",
+    "0014_email_checked.sql": "065753b3ebf677d09cf1408ac7b204b9c2e6a363e1c20fc8291d21eba2f1d4d6",
+    "0015_team_orgs.sql": "e2a2306aa7b69c9b0dca8ec7bdbe3ada49217ae68d39fd75338f8a532f97c960",
+    "0016_account_deletion.sql": "b22033a0925964ecb413db8c4d9ab1d37d29164b742e08740e64af78b6680282"
   }
 }

@@ -1,5 +1,6 @@
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test'
 import { createRoomRelay } from '../packages/web/src/doc/room-relay'
+import { DOC_EDITOR_RULES } from '../packages/shared/src/index'
 import { editorText } from './fixtures/doc-api'
 
 // T2a-5: 本物の Worker（本物の部屋・D1・R2。手元の workerd）での確かめ。偽の API は使わない。
@@ -216,7 +217,7 @@ test('switching the target form: a stage 1 document opens as paragraphs, the ver
       setTimeout(() => resolve(null), 5000)
     })
   }, id)
-  expect(old).toMatchObject({ rulesVersion: 2, rulesOk: false, canEdit: false })
+  expect(old).toMatchObject({ rulesVersion: DOC_EDITOR_RULES, rulesOk: false, canEdit: false })
   expect(owner.problems).toEqual([])
   await owner.context.close()
 })

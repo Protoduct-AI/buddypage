@@ -8,6 +8,8 @@
 // --access-team-domain（<チーム>.cloudflareaccess.com）、--owner-email（最初の owner）、--content-origin（中身の Worker の URL。
 // --no-content で置かない）。任意: --access-aud（Access の「守る」アプリを作った後）、--no-calc、--ratelimit-base、--account-id。
 //
+// 出力の言語: --lang=ja|en → 環境変数（LC_ALL・LANG が ja で始まれば日本語）→ 英語。文は scripts/lib/messages/{ja,en}.ts。
+//
 // 順（どこで止まっても、もう一度流せば続きから。どの段も、今あるものを先に見て、無いものだけを作る）:
 //   1. ログインを確かめる（wrangler whoami）
 //   2. 置き場を作る: D1・R2・KV 2つ（同じ名前があれば、それを使う）
@@ -26,7 +28,10 @@ import { join } from 'node:path'
 import { checkBootstrapOwnerEmail } from '../packages/api/src/db/bootstrap-owner'
 import { checkCalcConfig, checkMainBinding, parseJsonc } from '../packages/calc/scripts/deploy'
 import { checkOrigin, readConfig as readContentConfig } from '../packages/content/src/config'
+import { registrableDomain } from '../packages/shared/src/registrable-domain'
 import { ROOT } from './lib/files'
+import { getLang, list, resolveLang, setLang, t } from './lib/messages'
+import { readDeployedVersion, type VersionSchemeMark, versionSchemeMark } from './lib/release'
 
 // ---------------------------------------------------------------------------------------------
 // 決まり（テストが見る）
@@ -133,68 +138,34 @@ function workersDevLabel(origin: string): string | null {
 export function checkInputs(inp: Inputs): string[] {
   const p: string[] = []
   const n = names(inp.name)
-  if (!NAME_RE.test(inp.name))
-    p.push('--name: 英小文字・数字・- の 3〜40 字（頭は英字、尻は - 以外）。Worker と置き場の名前の頭になる')
+  if (!NAME_RE.test(inp.name)) p.push(t('setup.input.name'))
   // 本体の起きるときの確かめ（PUBLIC_ORIGIN）と同じ形: https://ホスト だけ。道・末尾の /・問い・# は断る。
   const pub = checkOrigin(inp.publicOrigin)
   if (pub === null || !inp.publicOrigin.startsWith('https://') || inp.publicOrigin.includes('REPLACE_WITH_'))
-    p.push('--public-origin: https://ホスト だけ（道・末尾の / は書かない）')
+    p.push(t('setup.input.publicOrigin'))
   else {
     const label = workersDevLabel(inp.publicOrigin)
-    if (label !== null && label !== n.api)
-      p.push(`--public-origin: workers.dev のときは https://${n.api}.<サブドメイン>.workers.dev（頭が Worker の名前）`)
+    if (label !== null && label !== n.api) p.push(t('setup.input.publicOriginWorkersDev', { worker: n.api }))
   }
-  if (!TEAM_RE.test(inp.accessTeamDomain)) p.push('--access-team-domain: <チーム>.cloudflareaccess.com の形')
+  if (!TEAM_RE.test(inp.accessTeamDomain)) p.push(t('setup.input.team'))
   const email = checkBootstrapOwnerEmail(inp.ownerEmail)
-  if (!email.ok) p.push('--owner-email: メールの形でない')
-  if (inp.accessAud !== undefined && !AUD_RE.test(inp.accessAud))
-    p.push('--access-aud: Access のアプリの AUD（64 字の 16 進）')
+  if (!email.ok) p.push(t('setup.input.email'))
+  if (inp.accessAud !== undefined && !AUD_RE.test(inp.accessAud)) p.push(t('setup.input.aud'))
   if (inp.contentOrigin !== null) {
     const c = readContentConfig({ CONTENT_ORIGIN: inp.contentOrigin, APP_ORIGINS: inp.publicOrigin })
-    if (!c.ok || !inp.contentOrigin.startsWith('https://'))
-      p.push('--content-origin: https://ホスト だけで、本体と違うオリジン（置かないなら --no-content）')
+    if (!c.ok || !inp.contentOrigin.startsWith('https://')) p.push(t('setup.input.contentOrigin'))
     else {
       const label = workersDevLabel(inp.contentOrigin)
-      if (label !== null && label !== n.content)
-        p.push(
-          `--content-origin: workers.dev のときは https://${n.content}.<サブドメイン>.workers.dev（頭が Worker の名前）`,
-        )
+      if (label !== null && label !== n.content) p.push(t('setup.input.contentOriginWorkersDev', { worker: n.content }))
     }
   }
   if (!Number.isInteger(inp.ratelimitBase) || inp.ratelimitBase < 1 || inp.ratelimitBase > 2 ** 31 - 20)
-    p.push('--ratelimit-base: 正の整数')
+    p.push(t('setup.input.ratelimit'))
   return p
 }
 
-/** 2段の接尾辞（Public Suffix List にあるもののうち、よく使うもの）。この下は、後ろの3つのラベルが登録ドメイン。
- *  workers.dev もここに入る: 同じアカウントの `<名前>.<アカウント>.workers.dev` どうしは、同じサイト（SPEC v07 の V5）。 */
-const TWO_LEVEL_SUFFIXES = new Set([
-  'workers.dev',
-  'pages.dev',
-  'r2.dev',
-  'co.jp',
-  'ne.jp',
-  'or.jp',
-  'ac.jp',
-  'go.jp',
-  'co.uk',
-  'org.uk',
-  'ac.uk',
-  'com.au',
-  'net.au',
-  'co.nz',
-  'com.br',
-  'com.cn',
-  'com.tw',
-  'co.kr',
-])
-
-/** ホストの登録ドメイン（荒い見方。上の一覧の下は後ろの3つ、ほかは後ろの2つのラベル）。 */
-export function registrableDomain(host: string): string {
-  const labels = host.toLowerCase().split('.')
-  const n = TWO_LEVEL_SUFFIXES.has(labels.slice(-2).join('.')) ? 3 : 2
-  return labels.slice(-n).join('.')
-}
+// 登録ドメインの荒い見方は packages/shared/src/registrable-domain.ts（クラウド版の出し方の確かめと共通）。
+export { registrableDomain }
 
 /** 中身と本体が、同じ登録ドメインらしいか。 */
 export function sameSiteGuess(a: string, b: string): boolean {
@@ -207,7 +178,7 @@ export function sameSiteGuess(a: string, b: string): boolean {
 
 type Cfg = Record<string, unknown>
 /** まだ作っていない置き場の ID の代わり（--dry-run だけ。ファイルには書かない）。 */
-export const PENDING_ID = '(作った後に入る)'
+export const pendingId = () => t('setup.pendingId')
 
 function routing(cfg: Cfg, origin: string) {
   if (workersDevLabel(origin) !== null) {
@@ -249,16 +220,16 @@ export function renderApi(example: Cfg, inp: Inputs, ids: CloudIds): Cfg {
   else vars.CONTENT_ORIGIN = inp.contentOrigin
   cfg.vars = vars
   const d1 = cfg.d1_databases as Cfg[]
-  if (d1.length !== 1) throw new Error('ひな形の D1 が1つでない')
+  if (d1.length !== 1) throw new Error(t('setup.template.d1'))
   d1[0].database_name = n.d1
-  d1[0].database_id = ids.d1Id ?? PENDING_ID
+  d1[0].database_id = ids.d1Id ?? pendingId()
   const r2 = cfg.r2_buckets as Cfg[]
-  if (r2.length !== 1) throw new Error('ひな形の R2 が1つでない')
+  if (r2.length !== 1) throw new Error(t('setup.template.r2'))
   r2[0].bucket_name = n.r2
   for (const kv of cfg.kv_namespaces as Cfg[]) {
-    if (kv.binding === 'SESSIONS') kv.id = ids.kvSessionsId ?? PENDING_ID
-    else if (kv.binding === 'OAUTH_KV') kv.id = ids.kvOauthId ?? PENDING_ID
-    else throw new Error(`ひな形に知らない KV（${String(kv.binding)}）がある。scripts/setup.ts に足す`)
+    if (kv.binding === 'SESSIONS') kv.id = ids.kvSessionsId ?? pendingId()
+    else if (kv.binding === 'OAUTH_KV') kv.id = ids.kvOauthId ?? pendingId()
+    else throw new Error(t('setup.template.kv', { binding: String(kv.binding) }))
   }
   if (inp.calc) {
     for (const s of cfg.services as Cfg[]) if (s.binding === 'CALC') s.service = n.calc
@@ -273,7 +244,7 @@ export function renderApi(example: Cfg, inp: Inputs, ids: CloudIds): Cfg {
 }
 
 export function renderContent(example: Cfg, inp: Inputs): Cfg {
-  if (inp.contentOrigin === null) throw new Error('中身の Worker を置かない')
+  if (inp.contentOrigin === null) throw new Error(t('setup.template.noContent'))
   const cfg: Cfg = structuredClone(example)
   cfg.name = names(inp.name).content
   delete cfg.$schema
@@ -306,11 +277,11 @@ export function leftoverPlaceholders(cfg: Cfg): string[] {
 export function checkRendered(api: Cfg, content: Cfg | null, calc: Cfg | null): string[] {
   const p: string[] = []
   for (const [what, cfg] of [
-    ['本体', api],
-    ['中身', content],
-    ['計算', calc],
+    [t('setup.worker.api'), api],
+    [t('setup.worker.content'), content],
+    [t('setup.worker.calc'), calc],
   ] as const)
-    if (cfg) for (const path of leftoverPlaceholders(cfg)) p.push(`${what}の設定に置き換え前の値: ${path}`)
+    if (cfg) for (const path of leftoverPlaceholders(cfg)) p.push(t('setup.rendered.leftover', { what, path }))
   if (calc) {
     p.push(...checkCalcConfig(calc))
     p.push(...checkMainBinding(api, String(calc.name)))
@@ -318,17 +289,17 @@ export function checkRendered(api: Cfg, content: Cfg | null, calc: Cfg | null): 
   if (content) {
     const v = content.vars as Record<string, string>
     const c = readContentConfig(v)
-    if (!c.ok) p.push(`中身の設定: ${c.problem}`)
+    if (!c.ok) p.push(t('setup.rendered.content', { problem: c.problem }))
     if ((content.observability as { enabled?: boolean })?.enabled !== false || content.logpush !== false)
-      p.push('中身の設定: observability と logpush は切ったまま')
+      p.push(t('setup.rendered.contentLogs'))
     const apiVars = api.vars as Record<string, string>
-    if (apiVars.CONTENT_ORIGIN !== v.CONTENT_ORIGIN) p.push('本体の CONTENT_ORIGIN と、中身の CONTENT_ORIGIN が違う')
+    if (apiVars.CONTENT_ORIGIN !== v.CONTENT_ORIGIN) p.push(t('setup.rendered.contentOrigin'))
   }
   return p
 }
 
 export function toFileText(cfg: Cfg, example: string): string {
-  return `// bun run setup が ${example} から作った配置の設定。git に入れない（アカウントの置き場の ID を含む）。\n// 項目の説明はひな形と wrangler.jsonc。手で足した値・変えた値は、次の bun run setup・upgrade でも引き継ぐ\n// （名前・オリジン・置き場・頻度の制限など setup が入れる値は、入れた値で書き直す。scripts/setup.ts の MANAGED）。\n${JSON.stringify(cfg, null, 2)}\n`
+  return `${t('setup.file.header', { example })}\n${JSON.stringify(cfg, null, 2)}\n`
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -475,6 +446,27 @@ export function carryOver(
   return { cfg, ...carry }
 }
 
+/** 切り替え `PROJECTS_MODE`（R2）の所。 */
+export const PROJECTS_PATH = 'vars.PROJECTS_MODE'
+
+/**
+ * 前の版（0.3.0 より前）で置いた配置か（切り替え `PROJECTS_MODE` を足さない配置か。R2）。新しく置く配置は、ひな形の `"on"` で
+ * 置く。前の版で置いた配置（今の設定ファイルか、前に作った控えがあり、どちらにも `PROJECTS_MODE` が無い）は、上げても足さない
+ * （コードの既定の `off` のまま。使うかどうかは利用者が決めて、自分で足す。docs/upgrade.md の「プロジェクトの切り替え」）。
+ * 控えに `PROJECTS_MODE` があれば、この版で置いた配置（手で消していれば、消したことを引き継ぐ。carryOver の決まり）。
+ */
+export function keepsProjectsOff(current: Cfg | null, base: Fingerprints | undefined): boolean {
+  if (current === null && base === undefined) return false
+  if (base !== undefined && PROJECTS_PATH in base) return false
+  return current === null || getPath(current, PROJECTS_PATH) === undefined
+}
+
+/** 設定の `PROJECTS_MODE` を、本体と同じ決まりで読む（`on` の前後の空白と大文字小文字は問わない。ほかは off）。 */
+export function projectsModeOf(cfg: Cfg | null): 'on' | 'off' {
+  const raw = cfg ? getPath(cfg, PROJECTS_PATH) : undefined
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'on' ? 'on' : 'off'
+}
+
 /** 今の設定ファイルを読む。無ければ null。読めない形なら、理由（引き継げないので止める）。 */
 export function readCurrentConfig(text: string | null): { cfg: Cfg | null; problem?: string } {
   if (text === null) return { cfg: null }
@@ -482,10 +474,10 @@ export function readCurrentConfig(text: string | null): { cfg: Cfg | null; probl
   try {
     v = parseJsonc(text)
   } catch {
-    return { cfg: null, problem: 'JSONC として読めない' }
+    return { cfg: null, problem: t('setup.current.jsonc') }
   }
-  if (!isPlainObject(v)) return { cfg: null, problem: '上の段がオブジェクトでない' }
-  if (v.vars !== undefined && !isPlainObject(v.vars)) return { cfg: null, problem: 'vars がオブジェクトでない' }
+  if (!isPlainObject(v)) return { cfg: null, problem: t('setup.current.notObject') }
+  if (v.vars !== undefined && !isPlainObject(v.vars)) return { cfg: null, problem: t('setup.current.varsNotObject') }
   return { cfg: v }
 }
 
@@ -493,6 +485,12 @@ export function readCurrentConfig(text: string | null): { cfg: Cfg | null; probl
 export interface CurrentConfigs {
   texts: Record<DeployKind, string | null>
   base?: State['rendered']
+  /**
+   * この回で作らず、前からあった D1 を使うか（作ったことを状態のファイルが覚えていれば false）。控えも本体の設定のファイルも
+   * 無いのに D1 が前からあれば、`.setup/` を失くしたか別の機械で流している、前に置いた配置かもしれない。そのときは
+   * `PROJECTS_MODE` を足さない（レビュー R2 の2。動いている配置を黙って on にしない）。
+   */
+  reusedD1?: boolean
 }
 
 /**
@@ -522,8 +520,15 @@ export interface State {
   ids: CloudIds
   /** 済んだ段と、そのときの指紋（設定や版が変われば、やり直す）。 */
   done: Record<string, string>
+  /** この setup が D1 を作ったか（作った配置は新しい配置。前からあった D1 と見分ける。R2）。 */
+  createdD1?: boolean
   /** 置き終えた版（根の package.json の version。TO-5。`bun run upgrade` が読む）。TO-5 より前の setup では無い。 */
   version?: string
+  /**
+   * `version` を新番号（2026-12-20 に付け直した 0.x）で書いた印。無い状態の `version` は旧番号として読み替える
+   * （scripts/lib/release.ts の LEGACY_VERSIONS）。0.3.0 から後のコードが、版と一緒に書く。
+   */
+  versionScheme?: VersionSchemeMark
   /** 置き終えたときの移行の一覧（`bun run upgrade --dry-run` が、当てる移行を見積もる）。 */
   migrations?: string[]
   /** 上げた・戻した記録（TO-5）。D1 の戻せる時点（Time Travel）を含む。秘密は入らない。 */
@@ -549,23 +554,27 @@ export interface UpgradeRecord {
 
 /** 根の package.json の version（読めなければ null）。 */
 export function readPackageVersion(deps: Pick<Deps, 'readFile'>): string | null {
-  const t = deps.readFile('package.json')
-  if (t === null) return null
-  const v = (JSON.parse(t) as { version?: unknown }).version
+  const text = deps.readFile('package.json')
+  if (text === null) return null
+  const v = (JSON.parse(text) as { version?: unknown }).version
   return typeof v === 'string' ? v : null
 }
 
 /** 置いた版とコードの版が違うときの、setup を止める理由（上げる・戻すは `bun run upgrade`）。同じか、まだ置いていなければ null。 */
 export function setupVersionProblem(state: State | null, codeVersion: string | null): string | null {
-  if (!state?.version || codeVersion === null || state.version === codeVersion) return null
-  return `置いた版（${state.version}）と、このコードの版（${codeVersion}）が違う。版を替えるときは \`bun run upgrade\`（戻すときは \`bun run upgrade --rollback\`）`
+  if (!state?.version || codeVersion === null) return null
+  // 旧番号は新番号に読み替えて比べる（旧 3.0.0 と 0.3.0 は同じ版）。
+  const d = readDeployedVersion(state.version, state.versionScheme)
+  if (d.version === codeVersion) return null
+  const deployed = d.legacy ? t('upgrade.legacyVersion', { legacy: d.legacy, version: d.version ?? '' }) : state.version
+  return t('setup.versionMismatch', { deployed, code: codeVersion })
 }
 
 /** 移行の一覧（drizzle の記録 meta/_journal.json から。読めなければ null）。 */
 export function readMigrationNames(deps: Pick<Deps, 'readFile'>): string[] | null {
-  const t = deps.readFile('packages/api/drizzle/meta/_journal.json')
-  if (t === null) return null
-  return (JSON.parse(t) as { entries: { tag: string }[] }).entries.map((e) => `${e.tag}.sql`)
+  const text = deps.readFile('packages/api/drizzle/meta/_journal.json')
+  if (text === null) return null
+  return (JSON.parse(text) as { entries: { tag: string }[] }).entries.map((e) => `${e.tag}.sql`)
 }
 
 /** runSetup の差し込み（`bun run upgrade` が使う）。 */
@@ -604,7 +613,7 @@ export class SetupError extends Error {}
 /** 出力から秘密の値を消す（念のため。wrangler は秘密を出さないが、出したときに画面とログに残さない）。 */
 export function redact(text: string, secrets: readonly string[]): string {
   let out = text
-  for (const s of secrets) if (s.length > 0) out = out.split(s).join('[伏せた]')
+  for (const s of secrets) if (s.length > 0) out = out.split(s).join(t('setup.redacted'))
   return out
 }
 
@@ -616,7 +625,7 @@ function parseJsonArray(text: string, what: string): Cfg[] {
     const v = JSON.parse(text.slice(start))
     if (Array.isArray(v)) return v
   } catch {}
-  throw new SetupError(`${what} の一覧を読めなかった`)
+  throw new SetupError(t('setup.listUnreadable', { what }))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -631,6 +640,10 @@ export interface Plan {
   configs: { api: Cfg; content: Cfg | null; calc: Cfg | null }
   /** 引き継いだ所・書き直した所（TO-3b。値は入らない）。 */
   carry: Partial<Record<DeployKind, Carry>>
+  /** 前の版で置いた配置なので、切り替え `PROJECTS_MODE` を足さなかったか（R2）。 */
+  projectsKeptOff: boolean
+  /** off のままにした訳が、控えも設定のファイルも無いのに D1 が前からあったことか（R2。知らせの文を替える）。 */
+  projectsReusedD1?: boolean
   /** 引き継ぐ前の、ひな形と入れた値だけから作ったものの指紋（置き終えたら状態のファイルに控える）。 */
   base: Partial<Record<DeployKind, Fingerprints>>
   problems: string[]
@@ -639,9 +652,9 @@ export interface Plan {
 
 export function readExamples(deps: Pick<Deps, 'readFile'>) {
   const read = (rel: string) => {
-    const t = deps.readFile(rel)
-    if (t === null) throw new SetupError(`${rel} が無い`)
-    return parseJsonc(t)
+    const text = deps.readFile(rel)
+    if (text === null) throw new SetupError(t('setup.missingFile', { path: rel }))
+    return parseJsonc(text)
   }
   return { api: read(EXAMPLE.api), content: read(EXAMPLE.content), calc: read(EXAMPLE.calc) }
 }
@@ -654,12 +667,16 @@ function carryAll(
   configs: Record<DeployKind, Cfg | null>
   carry: Plan['carry']
   base: Plan['base']
+  projectsKeptOff: boolean
+  projectsReusedD1: boolean
   problems: string[]
 } {
   const configs: Record<DeployKind, Cfg | null> = { api: null, content: null, calc: null }
   const carry: Plan['carry'] = {}
   const base: Plan['base'] = {}
   const problems: string[] = []
+  let projectsKeptOff = false
+  let projectsReusedD1 = false
   for (const k of DEPLOY_KINDS) {
     const r = rendered[k]
     if (r === null) continue
@@ -668,54 +685,68 @@ function carryAll(
     if (current === null) continue
     const cur = readCurrentConfig(current.texts[k])
     if (cur.problem) {
-      problems.push(
-        `${DEPLOY[k]} を${cur.problem}ので、手で足した設定を引き継げない。直すか、控えてから消して流す（消すと、手で足した設定は無くなる）`,
-      )
+      problems.push(t('setup.carry.unreadable', { file: DEPLOY[k], problem: cur.problem }))
       continue
     }
-    if (cur.cfg === null) continue
+    if (k === 'api' && keepsProjectsOff(cur.cfg, current.base?.api)) projectsKeptOff = true
+    if (!projectsKeptOff && k === 'api' && current.reusedD1 && cur.cfg === null && current.base?.api === undefined) {
+      projectsKeptOff = true
+      projectsReusedD1 = true
+    }
+    if (cur.cfg === null) {
+      if (projectsKeptOff && k === 'api') setPath(r, PROJECTS_PATH, undefined)
+      continue
+    }
     const curName = cur.cfg.name
     if (typeof curName === 'string' && !curName.startsWith('REPLACE_WITH_') && curName !== r.name) {
-      problems.push(
-        `${DEPLOY[k]} は別の配置（Worker ${curName}）の設定。その設定を引き継がないよう止めた。別の所へ控えてから消して流す`,
-      )
+      problems.push(t('setup.carry.foreign', { file: DEPLOY[k], worker: curName }))
       continue
     }
-    const c = carryOver(r, cur.cfg, current.base?.[k], MANAGED[k])
+    // 前の版で置いた配置（控えに PROJECTS_MODE が無い）は、ひな形の on を比べずに引き継ぐ（レビュー R2 の1）。控えは「無い」なので、
+    // 手で書いた off も on も、ひな形の on とぶつけない。行が無ければ無いまま（off）、書いてあればその値。
+    const legacyProjects =
+      k === 'api' &&
+      !(current.base?.api !== undefined && PROJECTS_PATH in current.base.api) &&
+      canonical(getPath(cur.cfg, PROJECTS_PATH)) !== canonical(getPath(r, PROJECTS_PATH))
+    const target = legacyProjects ? structuredClone(r) : r
+    if (legacyProjects) setPath(target, PROJECTS_PATH, undefined)
+    const c = carryOver(target, cur.cfg, current.base?.[k], MANAGED[k])
+    if (k === 'api' && projectsKeptOff) setPath(c.cfg, PROJECTS_PATH, undefined)
     configs[k] = c.cfg
     carry[k] = { carried: c.carried, overwritten: c.overwritten, unsure: c.unsure, conflicts: c.conflicts }
     if (c.conflicts.length)
       problems.push(
-        `${DEPLOY[k]} の ${c.conflicts.join('、')} は、手で変えた値と、ひな形の値の${current.base?.[k] ? '両方が変わっている' : 'どちらか見分けられない（前に作った控えが無い）'}ので、引き継げない。` +
-          'ひな形（wrangler.example.jsonc）の値にそろえて流し、その後にもう一度手で変えて流す（次からは引き継ぐ）',
+        t('setup.carry.conflict', {
+          file: DEPLOY[k],
+          paths: list(c.conflicts),
+          why: t(current.base?.[k] ? 'setup.carry.whyBoth' : 'setup.carry.whyUnknown'),
+        }),
       )
   }
-  return { configs, carry, base, problems }
+  return { configs, carry, base, projectsKeptOff, projectsReusedD1, problems }
 }
 
 /** 引き継ぎの知らせ（所の名前だけ。値は出さない。秘密を vars に書いていても出ない）。 */
-export function formatCarry(plan: Pick<Plan, 'carry' | 'configs'>): string[] {
+export function formatCarry(
+  plan: Pick<Plan, 'carry' | 'configs'> & Partial<Pick<Plan, 'projectsKeptOff' | 'projectsReusedD1'>>,
+): string[] {
   const out: string[] = []
   for (const k of DEPLOY_KINDS) {
     const c = plan.carry[k]
     if (!c) continue
-    if (c.carried.length) out.push(`  - 引き継ぐ（手で足した・変えた）: ${DEPLOY[k]} の ${c.carried.join('、')}`)
-    if (c.unsure.length)
-      out.push(
-        `  - 前に作った控えが無く、ひな形の変更か手の変更か見分けられないので、今のファイルの値を残す（新しい版の値にするなら手で直す）: ${DEPLOY[k]} の ${c.unsure.join('、')}`,
-      )
+    if (c.carried.length) out.push(`  - ${t('setup.carry.carried', { file: DEPLOY[k], paths: list(c.carried) })}`)
+    if (c.unsure.length) out.push(`  - ${t('setup.carry.unsure', { file: DEPLOY[k], paths: list(c.unsure) })}`)
     if (c.overwritten.length)
-      out.push(
-        `  - 入れた値で書き直す（setup が決める所。変えるときは setup の引数で）: ${DEPLOY[k]} の ${c.overwritten.join('、')}`,
-      )
+      out.push(`  - ${t('setup.carry.overwritten', { file: DEPLOY[k], paths: list(c.overwritten) })}`)
   }
   for (const k of limitProblemsOf(plan.configs.api))
-    out.push(
-      `  - ${DEPLOY.api} の ${k} は文字か 0 以上の整数でない。そのまま置くが、本体は読めない値として閉じる側（0・不可）に倒す（設定を直す）`,
-    )
+    out.push(`  - ${t('setup.carry.limit', { file: DEPLOY.api, key: k })}`)
   const freeze = (plan.configs.api.vars as Record<string, unknown> | undefined)?.WRITE_FREEZE
-  if (freeze !== undefined && freeze !== '0' && freeze !== 0)
-    out.push('  - 書き込み止め（WRITE_FREEZE）は入ったまま置く。外すときは、設定ファイルで "0" にして流す')
+  if (freeze !== undefined && freeze !== '0' && freeze !== 0) out.push(`  - ${t('setup.carry.freeze')}`)
+  if (plan.projectsKeptOff)
+    out.push(
+      `  - ${t(plan.projectsReusedD1 ? 'setup.carry.projectsReusedD1' : 'setup.carry.projectsKeptOff', { file: DEPLOY.api })}`,
+    )
   return out
 }
 
@@ -743,23 +774,16 @@ export function makePlan(
   if (inp.contentOrigin !== null && sameSiteGuess(inp.contentOrigin, inp.publicOrigin)) {
     const site = registrableDomain(new URL(inp.publicOrigin).hostname)
     warnings.push(
-      site.endsWith('.workers.dev')
-        ? `中身の Worker と本体が、同じ ${site} の下（同じ登録ドメイン）。別にするには、本体を自分のドメインに置くか、中身を別のアカウントの workers.dev に置く（packages/content/README.md）`
-        : '中身の Worker が、本体と同じ登録ドメインらしい。別の登録ドメインに置く（本体が自分のドメインなら、中身は workers.dev のホスト名でよい。packages/content/README.md）',
+      site.endsWith('.workers.dev') ? t('setup.warn.sameSiteWorkersDev', { site }) : t('setup.warn.sameSite'),
     )
   }
-  if (inp.accessAud === undefined)
-    warnings.push(
-      'ACCESS_AUD がまだ無い。置いた後、Access のアプリを作り、--access-aud を付けてもう一度流す（それまでログインは 503）',
-    )
+  if (inp.accessAud === undefined) warnings.push(t('setup.warn.noAud'))
   for (const o of [inp.publicOrigin, inp.contentOrigin])
     if (o !== null && workersDevLabel(o) === null)
-      warnings.push(
-        `${new URL(o).hostname} は独自のドメイン。そのゾーンが同じアカウントに要る（置くときに DNS の行ができる）`,
-      )
+      warnings.push(t('setup.warn.customDomain', { host: new URL(o).hostname }))
   return {
     resources: [
-      { kind: 'D1', name: n.d1, binding: 'DB', note: '移行 packages/api/drizzle を流す' },
+      { kind: 'D1', name: n.d1, binding: 'DB', note: t('setup.res.d1Note') },
       { kind: 'R2', name: n.r2, binding: 'FILES' },
       { kind: 'KV', name: n.kvSessions, binding: 'SESSIONS' },
       { kind: 'KV', name: n.kvOauth, binding: 'OAUTH_KV' },
@@ -767,24 +791,24 @@ export function makePlan(
         kind: 'Durable Objects',
         name: d.class_name,
         binding: d.name,
-        note: 'SQLite つき。本体を置くときに Cloudflare が作る',
+        note: t('setup.res.doNote'),
       })),
       {
-        kind: '定期実行',
+        kind: t('setup.res.cron'),
         name: crons.join(' / '),
         binding: '',
-        note: '本体を置くときに Cloudflare が作る',
+        note: t('setup.res.cfCreates'),
       },
       {
-        kind: '頻度の制限',
-        name: `${rls[0].namespace_id}〜${rls[rls.length - 1].namespace_id}`,
+        kind: t('setup.res.ratelimit'),
+        name: t('setup.res.range', { from: rls[0].namespace_id, to: rls[rls.length - 1].namespace_id }),
         binding: rls.map((r) => r.name).join(', '),
-        note: 'namespace_id。本体を置くときに Cloudflare が作る',
+        note: t('setup.res.ratelimitNote'),
       },
     ],
     workers: [
       ...(calc
-        ? [{ name: n.calc, config: DEPLOY.calc, url: '(外からの道なし)', note: '計算。本体の束ね CALC だけが呼ぶ' }]
+        ? [{ name: n.calc, config: DEPLOY.calc, url: t('setup.workers.noUrl'), note: t('setup.workers.calcNote') }]
         : []),
       ...(content
         ? [
@@ -792,11 +816,11 @@ export function makePlan(
               name: n.content,
               config: DEPLOY.content,
               url: inp.contentOrigin as string,
-              note: '中身（ページの枠）。Access の後ろに置かない',
+              note: t('setup.workers.contentNote'),
             },
           ]
         : []),
-      { name: n.api, config: DEPLOY.api, url: inp.publicOrigin, note: '本体（画面・API・MCP・部屋）。Access で守る' },
+      { name: n.api, config: DEPLOY.api, url: inp.publicOrigin, note: t('setup.workers.apiNote') },
     ],
     secrets: SECRET_NAMES.map((name) => ({ worker: n.api, name })),
     files: [
@@ -807,6 +831,8 @@ export function makePlan(
     ],
     configs: { api, content, calc },
     carry: carried.carry,
+    projectsKeptOff: carried.projectsKeptOff,
+    projectsReusedD1: carried.projectsReusedD1,
     base: carried.base,
     problems: [...checkInputs(inp), ...carried.problems, ...checkRendered(api, content, calc)],
     warnings,
@@ -815,24 +841,32 @@ export function makePlan(
 
 export function formatPlan(plan: Plan, inp: Inputs): string[] {
   const out: string[] = []
-  out.push(`配置の名前: ${inp.name}`)
-  out.push('', '作る置き場（同じ名前があれば、それを使う）:')
+  out.push(t('setup.plan.name', { name: inp.name }))
+  out.push('', t('setup.plan.resources'))
   for (const r of plan.resources)
-    out.push(`  - ${r.kind}: ${r.name}${r.binding ? `（束ね ${r.binding}）` : ''}${r.note ? ` … ${r.note}` : ''}`)
-  out.push('', '置く Worker（この順）:')
-  for (const w of plan.workers) out.push(`  - ${w.name} ${w.url} … ${w.note}（設定 ${w.config}）`)
-  out.push('', '入れる秘密（値は 32 バイトの乱数。画面・ログ・ファイルに出さない。今ある名前は作り直さない）:')
+    out.push(
+      `  - ${r.kind}: ${r.name}${r.binding ? t('setup.plan.binding', { binding: r.binding }) : ''}${r.note ? ` … ${r.note}` : ''}`,
+    )
+  out.push('', t('setup.plan.workers'))
+  for (const w of plan.workers)
+    out.push(`  - ${w.name} ${w.url} … ${w.note}${t('setup.plan.workerConfig', { config: w.config })}`)
+  out.push('', t('setup.plan.secrets'))
   for (const s of plan.secrets) out.push(`  - ${s.worker}: ${s.name}`)
-  out.push('', '書くファイル（git に入れない）:')
+  out.push('', t('setup.plan.files'))
   for (const f of plan.files) out.push(`  - ${f}`)
+  const mode = projectsModeOf(plan.configs.api)
+  out.push(
+    '',
+    t('setup.plan.projects', { mode: t(mode === 'on' ? 'setup.plan.projectsOn' : 'setup.plan.projectsOff') }),
+  )
   const carry = formatCarry(plan)
-  if (carry.length) out.push('', '今の設定ファイルから（値は出さない）:', ...carry)
+  if (carry.length) out.push('', t('setup.plan.carry'), ...carry)
   if (plan.warnings.length) {
-    out.push('', '気をつけること:')
+    out.push('', t('setup.plan.warnings'))
     for (const w of plan.warnings) out.push(`  - ${w}`)
   }
   if (plan.problems.length) {
-    out.push('', '直すこと（このままでは置けない）:')
+    out.push('', t('setup.plan.problems'))
     for (const p of plan.problems) out.push(`  - ${p}`)
   }
   return out
@@ -842,30 +876,27 @@ export function formatPlan(plan: Plan, inp: Inputs): string[] {
 export function accessSteps(inp: Inputs): string[] {
   const host = new URL(inp.publicOrigin).hostname
   const out = [
-    'Cloudflare Access の設定（手で。Zero Trust → Access → Applications。docs/self-host.md の 3）:',
-    `  1. 「守る」アプリ（Self-hosted）: 宛先 ${host}（道なし＝全体）。ポリシーは入れてよい人のメールだけ（${inp.ownerEmail} を含める）。`,
-    '     Cookie の設定で HTTP Only をオン。メールを確かめない IdP を付けない。',
-    `  2. 「通す」アプリ（Bypass・Everyone）: 宛先 ${host} の次の道だけ:`,
+    t('setup.access.title'),
+    `  ${t('setup.access.protect', { host, email: inp.ownerEmail })}`,
+    `     ${t('setup.access.protectCookie')}`,
+    `  ${t('setup.access.bypass', { host })}`,
     ...BYPASS_PATHS.map((p) => `       ${host}${p}`),
-    '     /oauth/authorize と /api は入れない。',
+    `     ${t('setup.access.bypassNot')}`,
   ]
   if (inp.contentOrigin !== null)
-    out.push(`  3. 中身の Worker（${new URL(inp.contentOrigin).hostname}）は、Access の後ろに置かない。`)
+    out.push(`  ${t('setup.access.content', { host: new URL(inp.contentOrigin).hostname })}`)
   if (inp.accessAud === undefined)
-    out.push(
-      '',
-      '  そのあと、1 のアプリの AUD（Application Audience (AUD) Tag）を入れて、もう一度流す:',
-      `    bun run setup --name ${inp.name} --access-aud <AUD>`,
-    )
+    out.push('', `  ${t('setup.access.audThen')}`, `    bun run setup --name ${inp.name} --access-aud <AUD>`)
+  const toAccess = t('setup.access.toAccess')
   out.push(
     '',
-    '確かめ（ログインなしで）:',
-    `  curl -s -o /dev/null -w '%{http_code}\\n' ${inp.publicOrigin}/            # 302（Access へ）`,
+    t('setup.access.check'),
+    `  curl -s -o /dev/null -w '%{http_code}\\n' ${inp.publicOrigin}/            # ${toAccess}`,
     `  curl -s -o /dev/null -w '%{http_code}\\n' ${inp.publicOrigin}/oauth/authorize  # 302`,
     `  curl -s -o /dev/null -w '%{http_code}\\n' ${inp.publicOrigin}/mcp          # 401`,
     `  curl -s -o /dev/null -w '%{http_code}\\n' ${inp.publicOrigin}/.well-known/oauth-authorization-server  # 200`,
-    `  curl -s -o /dev/null -w '%{http_code}\\n' ${inp.publicOrigin}/api/health   # 302（Access へ）`,
-    `最初に ${inp.ownerEmail} の人が ${inp.publicOrigin} を開いて入る（その人が owner になる）。`,
+    `  curl -s -o /dev/null -w '%{http_code}\\n' ${inp.publicOrigin}/api/health   # ${toAccess}`,
+    t('setup.access.firstOwner', { email: inp.ownerEmail, origin: inp.publicOrigin }),
   )
   return out
 }
@@ -878,36 +909,39 @@ async function must(deps: Deps, args: string[], what: string, opts?: { show?: bo
   const r = await deps.wrangler(args, opts)
   if (r.code !== 0)
     throw new SetupError(
-      `${what} に失敗した（wrangler ${args.slice(0, 3).join(' ')}）\n${(r.stderr || r.stdout).slice(-2000)}`,
+      `${t('setup.failed', { what, cmd: args.slice(0, 3).join(' ') })}\n${(r.stderr || r.stdout).slice(-2000)}`,
     )
   return r
 }
 
-async function ensureD1(deps: Deps, name: string): Promise<string> {
+async function ensureD1(deps: Deps, name: string): Promise<{ id: string; created: boolean }> {
   const find = async () =>
-    parseJsonArray((await must(deps, ['d1', 'list', '--json'], 'D1 の一覧')).stdout, 'D1').find((d) => d.name === name)
+    parseJsonArray((await must(deps, ['d1', 'list', '--json'], t('setup.what.d1List'))).stdout, 'D1').find(
+      (d) => d.name === name,
+    )
   let db = await find()
+  const created = !db
   if (!db) {
-    deps.log(`  作る: D1 ${name}`)
-    await must(deps, ['d1', 'create', name], `D1 ${name} を作る`)
+    deps.log(`  ${t('setup.log.create', { what: `D1 ${name}` })}`)
+    await must(deps, ['d1', 'create', name], t('setup.what.d1Create', { name }))
     db = await find()
-  } else deps.log(`  ある: D1 ${name}`)
-  if (!db || typeof db.uuid !== 'string') throw new SetupError(`D1 ${name} の ID を読めなかった`)
-  return db.uuid
+  } else deps.log(`  ${t('setup.log.exists', { what: `D1 ${name}` })}`)
+  if (!db || typeof db.uuid !== 'string') throw new SetupError(t('setup.idUnreadable', { what: `D1 ${name}` }))
+  return { id: db.uuid, created }
 }
 
 async function ensureKv(deps: Deps, title: string): Promise<string> {
   const find = async () =>
-    parseJsonArray((await must(deps, ['kv', 'namespace', 'list'], 'KV の一覧')).stdout, 'KV').find(
+    parseJsonArray((await must(deps, ['kv', 'namespace', 'list'], t('setup.what.kvList'))).stdout, 'KV').find(
       (k) => k.title === title,
     )
   let ns = await find()
   if (!ns) {
-    deps.log(`  作る: KV ${title}`)
-    await must(deps, ['kv', 'namespace', 'create', title], `KV ${title} を作る`)
+    deps.log(`  ${t('setup.log.create', { what: `KV ${title}` })}`)
+    await must(deps, ['kv', 'namespace', 'create', title], t('setup.what.kvCreate', { name: title }))
     ns = await find()
-  } else deps.log(`  ある: KV ${title}`)
-  if (!ns || typeof ns.id !== 'string') throw new SetupError(`KV ${title} の ID を読めなかった`)
+  } else deps.log(`  ${t('setup.log.exists', { what: `KV ${title}` })}`)
+  if (!ns || typeof ns.id !== 'string') throw new SetupError(t('setup.idUnreadable', { what: `KV ${title}` }))
   return ns.id
 }
 
@@ -916,13 +950,13 @@ export function parseR2Names(text: string): string[] {
 }
 
 async function ensureR2(deps: Deps, name: string): Promise<void> {
-  const list = parseR2Names((await must(deps, ['r2', 'bucket', 'list'], 'R2 の一覧')).stdout)
+  const list = parseR2Names((await must(deps, ['r2', 'bucket', 'list'], t('setup.what.r2List'))).stdout)
   if (list.includes(name)) {
-    deps.log(`  ある: R2 ${name}`)
+    deps.log(`  ${t('setup.log.exists', { what: `R2 ${name}` })}`)
     return
   }
-  deps.log(`  作る: R2 ${name}`)
-  await must(deps, ['r2', 'bucket', 'create', name], `R2 ${name} を作る`)
+  deps.log(`  ${t('setup.log.create', { what: `R2 ${name}` })}`)
+  await must(deps, ['r2', 'bucket', 'create', name], t('setup.what.r2Create', { name }))
 }
 
 /** 本当に置く。どの段も、今あるものを先に見る（止まっても、もう一度流せば続きから）。 */
@@ -936,15 +970,16 @@ export async function runSetup(
   const n = names(inp.name)
   const ex = readExamples(deps)
   const inputProblems = checkInputs(inp)
-  if (inputProblems.length) throw new SetupError(`入れた値を直す:\n- ${inputProblems.join('\n- ')}`)
+  if (inputProblems.length) throw new SetupError(`${t('setup.fixInputs')}\n- ${inputProblems.join('\n- ')}`)
 
-  deps.log('1. ログインを確かめる')
+  deps.log(t('setup.step.login'))
   const who = await deps.wrangler(['whoami'])
-  if (who.code !== 0 || /not authenticated/i.test(who.stdout))
-    throw new SetupError('wrangler にログインしていない。`bunx wrangler login` の後に、もう一度流す')
+  if (who.code !== 0 || /not authenticated/i.test(who.stdout)) throw new SetupError(t('setup.notLoggedIn'))
 
-  deps.log('2. 置き場')
-  state.ids.d1Id = await ensureD1(deps, n.d1)
+  deps.log(t('setup.step.resources'))
+  const d1 = await ensureD1(deps, n.d1)
+  state.ids.d1Id = d1.id
+  if (d1.created) state.createdD1 = true
   save(state)
   await ensureR2(deps, n.r2)
   state.ids.kvSessionsId = await ensureKv(deps, n.kvSessions)
@@ -952,22 +987,28 @@ export async function runSetup(
   state.ids.kvOauthId = await ensureKv(deps, n.kvOauth)
   save(state)
 
-  deps.log('3. 設定のファイル')
-  const plan = makePlan(inp, state.ids, ex, readCurrent(deps, state))
-  if (plan.problems.length) throw new SetupError(`作った設定を直す:\n- ${plan.problems.join('\n- ')}`)
+  deps.log(t('setup.step.config'))
+  const plan = makePlan(inp, state.ids, ex, { ...readCurrent(deps, state), reusedD1: state.createdD1 !== true })
+  if (plan.problems.length) throw new SetupError(`${t('setup.fixRendered')}\n- ${plan.problems.join('\n- ')}`)
   for (const line of formatCarry(plan)) deps.log(line)
   const texts = {
     api: toFileText(plan.configs.api, EXAMPLE.api),
     content: plan.configs.content ? toFileText(plan.configs.content, EXAMPLE.content) : null,
     calc: plan.configs.calc ? toFileText(plan.configs.calc, EXAMPLE.calc) : null,
   }
+  // 済んだ印は、設定の JSON から取る（頭の注記は言語で変わるので入れない。言語を替えても置き直さない）。
+  const marks = {
+    api: JSON.stringify(plan.configs.api),
+    content: plan.configs.content ? JSON.stringify(plan.configs.content) : null,
+    calc: plan.configs.calc ? JSON.stringify(plan.configs.calc) : null,
+  }
   for (const k of ['api', 'content', 'calc'] as const) {
-    const t = texts[k]
-    if (t === null) continue
-    if (deps.readFile(DEPLOY[k]) !== t) {
-      deps.writeFile(DEPLOY[k], t)
-      deps.log(`  書いた: ${DEPLOY[k]}`)
-    } else deps.log(`  同じ: ${DEPLOY[k]}`)
+    const text = texts[k]
+    if (text === null) continue
+    if (deps.readFile(DEPLOY[k]) !== text) {
+      deps.writeFile(DEPLOY[k], text)
+      deps.log(`  ${t('setup.log.wrote', { file: DEPLOY[k] })}`)
+    } else deps.log(`  ${t('setup.log.same', { file: DEPLOY[k] })}`)
   }
   // 次に流すときに、手で足した・変えた値を見分ける控え（値は入らない。TO-3b）。
   state.rendered = { ...(renderedIsStale(state) ? {} : state.rendered), ...plan.base }
@@ -986,19 +1027,24 @@ export async function runSetup(
   }
 
   if (opts.beforeMigrations) await opts.beforeMigrations()
-  if (opts.skipMigrations) deps.log('4. D1 の移行（流さない。コードだけを前の版に戻す）')
+  if (opts.skipMigrations) deps.log(t('setup.step.migrationsSkip'))
   else {
-    deps.log('4. D1 の移行')
-    await must(deps, ['d1', 'migrations', 'apply', 'DB', '--remote', '--config', DEPLOY.api], 'D1 の移行', {
-      show: true,
-    })
+    deps.log(t('setup.step.migrations'))
+    await must(
+      deps,
+      ['d1', 'migrations', 'apply', 'DB', '--remote', '--config', DEPLOY.api],
+      t('setup.what.migrations'),
+      {
+        show: true,
+      },
+    )
   }
 
-  deps.log('5. 置く')
-  if (texts.calc) {
+  deps.log(t('setup.step.deploy'))
+  if (marks.calc) {
     // 本体の設定は、束ね CALC の先（計算の Worker の名前）だけを見る（本体の値が変わっても、計算の Worker は置き直さない）。
-    const mark = fp('calc', texts.calc, n.calc, version ?? '')
-    if (await skip('deploy-calc', mark, n.calc)) deps.log(`  済み: ${n.calc}`)
+    const mark = fp('calc', marks.calc, n.calc, version ?? '')
+    if (await skip('deploy-calc', mark, n.calc)) deps.log(`  ${t('setup.log.done', { name: n.calc })}`)
     else {
       const r = await deps.exec([
         'bun',
@@ -1007,60 +1053,70 @@ export async function runSetup(
         DEPLOY.calc,
         '--main-config',
         DEPLOY.api,
+        `--lang=${getLang()}`,
       ])
-      if (r.code !== 0) throw new SetupError(`計算の Worker（${n.calc}）を置けなかった`)
+      if (r.code !== 0) throw new SetupError(t('setup.calcFailed', { name: n.calc }))
       finish('deploy-calc', mark)
     }
   }
-  if (texts.content) {
-    const mark = fp('content', texts.content, version ?? '')
-    if (await skip('deploy-content', mark, n.content)) deps.log(`  済み: ${n.content}`)
+  if (marks.content) {
+    const mark = fp('content', marks.content, version ?? '')
+    if (await skip('deploy-content', mark, n.content)) deps.log(`  ${t('setup.log.done', { name: n.content })}`)
     else {
       const b = await deps.exec(['bun', 'run', '--filter', '@app/content', 'build'])
-      if (b.code !== 0) throw new SetupError('中身の Worker の束を作れなかった')
-      await must(deps, ['deploy', '--config', DEPLOY.content], `中身の Worker（${n.content}）を置く`, { show: true })
+      if (b.code !== 0) throw new SetupError(t('setup.contentBuildFailed'))
+      await must(deps, ['deploy', '--config', DEPLOY.content], t('setup.what.deployContent', { name: n.content }), {
+        show: true,
+      })
       finish('deploy-content', mark)
     }
   }
   {
-    const mark = fp('api', texts.api, version ?? '')
-    if (await skip('deploy-api', mark, n.api)) deps.log(`  済み: ${n.api}`)
+    const mark = fp('api', marks.api, version ?? '')
+    if (await skip('deploy-api', mark, n.api)) deps.log(`  ${t('setup.log.done', { name: n.api })}`)
     else {
       const env: Record<string, string> = { PUBLIC_ORIGIN: inp.publicOrigin }
       if (inp.contentOrigin !== null) env.CONTENT_ORIGIN = inp.contentOrigin
       const b = await deps.exec(['bun', 'run', 'build:web'], { env })
-      if (b.code !== 0) throw new SetupError('画面を組めなかった')
-      await must(deps, ['deploy', '--config', DEPLOY.api], `本体（${n.api}）を置く`, { show: true })
+      if (b.code !== 0) throw new SetupError(t('setup.webBuildFailed'))
+      await must(deps, ['deploy', '--config', DEPLOY.api], t('setup.what.deployApi', { name: n.api }), { show: true })
       finish('deploy-api', mark)
     }
   }
 
-  deps.log('6. 秘密')
-  const listed = await must(deps, ['secret', 'list', '--config', DEPLOY.api, '--format', 'json'], '秘密の一覧')
-  const have = new Set(parseJsonArray(listed.stdout, '秘密').map((s) => String(s.name)))
+  deps.log(t('setup.step.secrets'))
+  const listed = await must(
+    deps,
+    ['secret', 'list', '--config', DEPLOY.api, '--format', 'json'],
+    t('setup.what.secretList'),
+  )
+  const have = new Set(parseJsonArray(listed.stdout, t('setup.what.secrets')).map((s) => String(s.name)))
   for (const name of SECRET_NAMES) {
     if (have.has(name)) {
-      deps.log(`  ある（作り直さない）: ${name}`)
+      deps.log(`  ${t('setup.log.secretExists', { name })}`)
       continue
     }
     let value = generateSecret()
-    if (!/^[0-9a-f]{64}$/.test(value)) throw new SetupError('作った秘密の形が違う')
+    if (!/^[0-9a-f]{64}$/.test(value)) throw new SetupError(t('setup.secretShape'))
     const r = await deps.wrangler(['secret', 'put', name, '--config', DEPLOY.api], { stdin: value })
     const detail = redact((r.stderr || r.stdout).slice(-2000), [value])
     value = ''
-    if (r.code !== 0) throw new SetupError(`秘密 ${name} を入れられなかった\n${detail}`)
-    deps.log(`  入れた: ${name}`)
+    if (r.code !== 0) throw new SetupError(`${t('setup.secretFailed', { name })}\n${detail}`)
+    deps.log(`  ${t('setup.log.secretPut', { name })}`)
   }
 
   // 置き終えた版と移行を覚える（`bun run upgrade` が読む。TO-5）。
   const pv = readPackageVersion(deps)
-  if (pv !== null) state.version = pv
+  if (pv !== null) {
+    state.version = pv
+    state.versionScheme = versionSchemeMark(pv)
+  }
   const migs = readMigrationNames(deps)
   if (migs !== null && !opts.skipMigrations) state.migrations = migs
   save(state)
 
   if (opts.quiet) return
-  deps.log('7. 次に手ですること')
+  deps.log(t('setup.step.next'))
   for (const line of accessSteps(inp)) deps.log(line)
 }
 
@@ -1079,9 +1135,9 @@ export function statePath(name: string) {
 
 export function loadState(deps: Pick<Deps, 'readFile'>, name: string): State | null {
   // 名前を確かめてから読む（`../` などで、.setup の外を読ませない）。
-  if (!NAME_RE.test(name)) throw new SetupError('--name: 英小文字・数字・- の 3〜40 字（頭は英字、尻は - 以外）')
-  const t = deps.readFile(statePath(name))
-  return t === null ? null : (JSON.parse(t) as State)
+  if (!NAME_RE.test(name)) throw new SetupError(t('setup.input.nameShort'))
+  const text = deps.readFile(statePath(name))
+  return text === null ? null : (JSON.parse(text) as State)
 }
 
 /** 引数と状態から、入れる値を決める。足りないものは ask で聞く（聞けなければ、足りない名前の一覧で止まる）。 */
@@ -1099,33 +1155,25 @@ export function resolveInputs(
     }
     return v
   }
-  const name = get('--name', '配置の名前（英小文字・数字・-。例 pages）', saved?.name)
-  const publicOrigin = get('--public-origin', '本体の URL（例 https://pages.example.com）', saved?.publicOrigin)
-  const accessTeamDomain = get(
-    '--access-team-domain',
-    'Access のチームのドメイン（<チーム>.cloudflareaccess.com）',
-    saved?.accessTeamDomain,
-  )
-  const ownerEmail = get('--owner-email', '最初の owner のメール', saved?.ownerEmail)
+  const name = get('--name', t('setup.ask.name'), saved?.name)
+  const publicOrigin = get('--public-origin', t('setup.ask.publicOrigin'), saved?.publicOrigin)
+  const accessTeamDomain = get('--access-team-domain', t('setup.ask.team'), saved?.accessTeamDomain)
+  const ownerEmail = get('--owner-email', t('setup.ask.owner'), saved?.ownerEmail)
   let contentOrigin: string | null
   if (argv.includes('--no-content')) contentOrigin = null
   else if (arg(argv, '--content-origin')) contentOrigin = arg(argv, '--content-origin') as string
   else if (saved) contentOrigin = saved.contentOrigin
   else {
-    const v = ask
-      ? (
-          ask('中身の Worker の URL（例 https://<名前>-content.<サブドメイン>.workers.dev。置かないなら空）') ?? ''
-        ).trim()
-      : ''
-    if (!ask) missing.push('--content-origin か --no-content')
+    const v = ask ? (ask(t('setup.ask.content')) ?? '').trim() : ''
+    if (!ask) missing.push(t('setup.missing.content'))
     contentOrigin = v === '' ? null : v
   }
   const calc = argv.includes('--no-calc') ? false : argv.includes('--calc') ? true : (saved?.calc ?? true)
   const aud = arg(argv, '--access-aud') ?? saved?.accessAud
   const rlArg = arg(argv, '--ratelimit-base')
   const ratelimitBase = rlArg !== undefined ? Number(rlArg) : (saved?.ratelimitBase ?? ratelimitBaseFor(name))
-  if (missing.length) throw new SetupError(`足りない値: ${missing.join(', ')}`)
-  if (saved && saved.name !== name) throw new SetupError('状態のファイルと名前が違う')
+  if (missing.length) throw new SetupError(t('setup.missing', { list: missing.join(', ') }))
+  if (saved && saved.name !== name) throw new SetupError(t('setup.nameMismatch'))
   return {
     name,
     publicOrigin,
@@ -1183,6 +1231,12 @@ export function realDeps(accountId: string | undefined): Deps {
 
 if (import.meta.main) {
   const argv = process.argv.slice(2)
+  const lang = resolveLang(argv, process.env)
+  setLang(lang.lang)
+  if (!lang.ok) {
+    console.error(t('common.langInvalid'))
+    process.exit(2)
+  }
   const dryRun = argv.includes('--dry-run')
   const deps = realDeps(arg(argv, '--account-id'))
   try {
@@ -1202,14 +1256,14 @@ if (import.meta.main) {
       console.log('')
       for (const line of accessSteps(inp)) console.log(line)
       console.log('')
-      console.log('--dry-run: Cloudflare には何も作っていない。ファイルも書いていない。')
+      console.log(t('setup.dryRunDone'))
       process.exit(plan.problems.length ? 1 : 0)
     }
     if (plan.problems.length) process.exit(1)
     if (tty) {
-      const ok = prompt('この形で置く？ (yes/no):')
+      const ok = prompt(`${t('setup.confirm')}:`)
       if (ok?.trim() !== 'yes') {
-        console.log('止めた（何もしていない）。')
+        console.log(t('common.aborted'))
         process.exit(1)
       }
     }
@@ -1221,8 +1275,8 @@ if (import.meta.main) {
     await runSetup(inp, deps, st, save)
   } catch (e) {
     if (e instanceof SetupError) {
-      console.error(`止めた: ${e.message}`)
-      console.error('直してから、もう一度 `bun run setup` を流す（済んだ所は飛ばす）。')
+      console.error(t('common.stopped', { message: e.message }))
+      console.error(t('setup.retry'))
       process.exit(1)
     }
     throw e

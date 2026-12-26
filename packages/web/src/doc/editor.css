@@ -152,6 +152,26 @@
   width: 100%;
   table-layout: fixed;
 }
+/* 狭い画面（40rem 未満）の表（2026-12-06）: 列を画面幅に押し込むと1文字ずつ折り返していたので、列に最小の幅
+   （8em）を持たせ、表は横にスクロールできる箱の中で動かす。広い画面と印刷は今までどおり（列を幅に収める）。
+   箱は、編集の欄は Tiptap の div.tableWrapper、読むだけの公開リンクは shell/public/blocks.tsx の同じ名前の箱。 */
+@media screen and (width < 40rem) {
+  :is(.doc-editor .ProseMirror, .doc-content) .tableWrapper {
+    /* 幅 0・最小 100%: 箱の幅は親に合わせ、表の幅を親（グリッドなど）へ押し上げない（押し上げると、箱ごと
+       画面の外へはみ出し、箱の中でスクロールしない）。 */
+    inline-size: 0;
+    min-inline-size: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  :is(.doc-editor .ProseMirror, .doc-content) table {
+    table-layout: auto;
+  }
+  :is(.doc-editor .ProseMirror, .doc-content) th,
+  :is(.doc-editor .ProseMirror, .doc-content) td {
+    min-width: 8em;
+  }
+}
 :is(.doc-editor .ProseMirror, .doc-content) th,
 :is(.doc-editor .ProseMirror, .doc-content) td {
   border: var(--size-line) solid var(--color-line);
@@ -249,6 +269,17 @@
   border-radius: var(--radius-card);
   background: var(--color-bg-sunken);
 }
+/* 表のセルの中の画像（TE-1）: セルの幅までで、縦横 240px まで（小さい画像は元の大きさ）。 */
+:is(.doc-editor .ProseMirror, .doc-content) :is(td, th) figure.doc-image {
+  margin-block: var(--space-1);
+}
+:is(.doc-editor .ProseMirror, .doc-content) :is(td, th) figure.doc-image img {
+  /* lint-tokens-ignore: 表の中の画像の上限（SPEC_doc_rich_v01 4.4 の 240px） */
+  max-width: min(100%, 240px);
+  /* lint-tokens-ignore: 同上 */
+  max-height: 240px;
+  width: auto;
+}
 :is(.doc-editor .ProseMirror, .doc-content) figure.doc-image[data-state="loading"] img {
   min-height: var(--space-16);
   min-width: var(--space-16);
@@ -269,6 +300,159 @@
 .doc-editor .ProseMirror figure.doc-image.ProseMirror-selectednode .doc-image-broken {
   outline: var(--size-line) solid var(--color-focus);
   outline-offset: var(--space-1);
+}
+
+/* キャプション（TE-1）: 画像の下の1行。文字としてだけ描く（@app/editor の imageNodeView）。 */
+:is(.doc-editor .ProseMirror, .doc-content) figure.doc-image .doc-image-caption {
+  margin-top: var(--space-2);
+  text-align: center;
+  color: var(--color-text-sub);
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  overflow-wrap: anywhere;
+}
+
+/* 囲み（TE-1・TE-3）: 種類ごとの薄い地と、絵の色。色は、表計算の文字色と地（明るい・暗い画面の両方の値がある。tokens.css）
+   を使う（新しい色は足さない）。種類は、色だけでなく、左上の名前と絵で分かる。地が出ない印刷でも分かるように、線と名前は
+   必ず出す。本文の字の色は、どの地でも 4.5:1 以上（tokens.test.ts の囲みの比）。 */
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout {
+  --callout-accent: var(--color-sheet-blue);
+  --callout-wash: var(--color-sheet-blue-fill);
+  margin-block: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: var(--size-line) solid var(--callout-accent);
+  border-radius: var(--radius-card);
+  background: var(--callout-wash);
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout[data-callout="tip"] {
+  --callout-accent: var(--color-sheet-green);
+  --callout-wash: var(--color-sheet-green-fill);
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout[data-callout="important"] {
+  --callout-accent: var(--color-sheet-purple);
+  --callout-wash: var(--color-sheet-purple-fill);
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout[data-callout="warning"] {
+  --callout-accent: var(--color-sheet-yellow);
+  --callout-wash: var(--color-sheet-yellow-fill);
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout[data-callout="caution"] {
+  --callout-accent: var(--color-sheet-red);
+  --callout-wash: var(--color-sheet-red-fill);
+}
+/* 道具の帯の「囲み」のメニューの絵（種類の色）。 */
+.doc-callout-menu-icon[data-callout="note"] {
+  color: var(--color-sheet-blue);
+}
+.doc-callout-menu-icon[data-callout="tip"] {
+  color: var(--color-sheet-green);
+}
+.doc-callout-menu-icon[data-callout="important"] {
+  color: var(--color-sheet-purple);
+}
+.doc-callout-menu-icon[data-callout="warning"] {
+  color: var(--color-sheet-yellow);
+}
+.doc-callout-menu-icon[data-callout="caution"] {
+  color: var(--color-sheet-red);
+}
+/* 「囲みに変える」（TE-3）: 頭が [!NOTE] などの引用の上の小さなボタン。打てる画面だけ（読むだけの画面と印刷では隠す）。 */
+.doc-editor .ProseMirror .doc-convert-quote {
+  margin-bottom: var(--space-2);
+  user-select: none;
+}
+.doc-editor .ProseMirror[contenteditable="false"] .doc-convert-quote {
+  display: none;
+}
+.doc-editor .ProseMirror .doc-convert-quote-button {
+  border: var(--size-line) solid var(--color-line-btn);
+  border-radius: var(--radius-btn);
+  background: var(--color-bg-paper);
+  color: var(--color-text);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  font-style: normal;
+  cursor: pointer;
+}
+.doc-editor .ProseMirror .doc-convert-quote-button:hover {
+  background: var(--color-bg-sunken);
+}
+.doc-editor .ProseMirror .doc-convert-quote-button:focus-visible {
+  outline: var(--size-line) solid var(--color-focus);
+  outline-offset: var(--space-1);
+}
+@media print {
+  .doc-convert-quote {
+    display: none;
+  }
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text);
+  font-weight: var(--text-h3-weight);
+  user-select: none;
+}
+/* 打てる画面では、頭を押すと種類のメニュー（TE-3。キーボードでは道具の帯の「囲み」）。 */
+.doc-editor .ProseMirror[contenteditable="true"] .doc-callout-head {
+  cursor: pointer;
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout-icon {
+  color: var(--callout-accent);
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout[data-callout="note"] .doc-callout-icon::before {
+  content: "\24D8";
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout[data-callout="tip"] .doc-callout-icon::before {
+  content: "\2726";
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout[data-callout="important"] .doc-callout-icon::before {
+  content: "\2757\FE0E";
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout[data-callout="warning"] .doc-callout-icon::before {
+  content: "\26A0\FE0E";
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout[data-callout="caution"] .doc-callout-icon::before {
+  content: "\26D4\FE0E";
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout-body > :first-child {
+  margin-top: var(--space-1);
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-callout-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* 画像の横並び（TE-1）: data-cols の列。切り抜かず、列の幅に縮める。1枚の幅が 96px を下回らない列の数まで減らして
+   折り返す（style の属性は使わない。CSP のため）。 */
+:is(.doc-editor .ProseMirror, .doc-content) .doc-gallery {
+  --gallery-cols: 2;
+  display: grid;
+  gap: var(--space-3);
+  align-items: start;
+  margin-block: var(--space-4);
+  /* lint-tokens-ignore: 1枚の幅の下限（SPEC_doc_rich_v01 4.3 の 96px） */
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(96px, calc((100% - (var(--gallery-cols) - 1) * var(--space-3)) / var(--gallery-cols))), 1fr)
+  );
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-gallery[data-cols="3"] {
+  --gallery-cols: 3;
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-gallery[data-cols="4"] {
+  --gallery-cols: 4;
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-gallery[data-cols="5"] {
+  --gallery-cols: 5;
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-gallery[data-cols="6"] {
+  --gallery-cols: 6;
+}
+:is(.doc-editor .ProseMirror, .doc-content) .doc-gallery figure.doc-image {
+  margin: 0;
+  min-width: 0;
 }
 
 /* 図とグラフの塊（T2b-12。@app/editor の diagram-view と、読むだけの画面の doc/diagram/block.tsx）。

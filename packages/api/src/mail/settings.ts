@@ -8,14 +8,15 @@
 //   本人でも消せない（期限で消える。届かない宛先に送り続けない）。
 // - 「すべて」を戻すときは、今のメールの住所の印（`e:<SHA-256>`）の「すべて」も消す（止めるリンクの「すべて」は、
 //   住所にも効かせてあるため）。ログインのメールは確かめ済みなので、本人の住所。
-// - 言葉（ja・en）は `users.preferences.mailLocale`（画面の設定の列。権限の意味は持たない）。
+// - 言葉は `users.preferences.mailLocale`（画面の設定の列。権限の意味は持たない）。10 の言語。無い人は英語
+//   （SPEC_i18n_v01 4.5 M1・M2）。画面は、画面の言語が決まった・変わったときに `{ "locale": … }` を送る。
 
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { mailBlocks, users } from '../db/schema'
 import { type MailEnv, isEmailShape, mailMode } from './config'
 import { emailHash, emailKey, userKey } from './outbox'
-import type { MailLocale } from './templates'
+import { MAIL_LOCALES, type MailLocale, mailLocaleOf } from './locale'
 
 /** 設定の画面に出す種類（mail/templates.ts の通知のひな形の category と同じ）。 */
 export const MAIL_CATEGORIES = ['mention', 'reply', 'comment', 'approval', 'question'] as const
@@ -47,7 +48,11 @@ export async function readMailSettings(
   now: number,
 ): Promise<MailSettings | null> {
   const [user] = await db
-    .select({ email: users.email, isActive: users.isActive, locale: sql<string | null>`json_extract(${users.preferences}, '$.mailLocale')` })
+    .select({
+      email: users.email,
+      isActive: users.isActive,
+      locale: sql<string | null>`json_extract(${users.preferences}, '$.mailLocale')`,
+    })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1)
@@ -57,18 +62,13 @@ export async function readMailSettings(
   const rows = await db
     .select({ key: mailBlocks.recipientKey, scope: mailBlocks.scope, reason: mailBlocks.reason })
     .from(mailBlocks)
-    .where(
-      and(
-        inArray(mailBlocks.recipientKey, keys),
-        or(isNull(mailBlocks.expiresAt), gt(mailBlocks.expiresAt, now)),
-      ),
-    )
+    .where(and(inArray(mailBlocks.recipientKey, keys), or(isNull(mailBlocks.expiresAt), gt(mailBlocks.expiresAt, now))))
   const blocked = (scope: string) => rows.some((r) => r.scope === scope && r.reason === 'unsubscribed')
   const mode = mailMode(env)
   return {
     mail: mode === 'cloudflare' ? 'on' : mode,
     hasEmail,
-    locale: user.locale === 'en' ? 'en' : 'ja',
+    locale: mailLocaleOf(user.locale, 'settings'),
     all: !blocked('all'),
     categories: Object.fromEntries(MAIL_CATEGORIES.map((c) => [c, !blocked(`category:${c}`)])) as Record<
       MailCategory,
@@ -89,8 +89,9 @@ export function parseMailSettingsChange(body: Record<string, unknown>): MailSett
       if (typeof value !== 'boolean') return 'all must be true or false.'
       out.all = value
     } else if (key === 'locale') {
-      if (value !== 'ja' && value !== 'en') return 'locale must be "ja" or "en".'
-      out.locale = value
+      if (typeof value !== 'string' || !(MAIL_LOCALES as readonly string[]).includes(value))
+        return `locale must be one of ${MAIL_LOCALES.map((l) => `"${l}"`).join(', ')}.`
+      out.locale = value as MailLocale
     } else if (key === 'categories') {
       if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'categories must be an object.'
       const cats: Partial<Record<MailCategory, boolean>> = {}
@@ -132,7 +133,11 @@ export async function writeMailSettings(
       await db
         .delete(mailBlocks)
         .where(
-          and(inArray(mailBlocks.recipientKey, keys), eq(mailBlocks.scope, scope), eq(mailBlocks.reason, 'unsubscribed')),
+          and(
+            inArray(mailBlocks.recipientKey, keys),
+            eq(mailBlocks.scope, scope),
+            eq(mailBlocks.reason, 'unsubscribed'),
+          ),
         )
     } else {
       await db

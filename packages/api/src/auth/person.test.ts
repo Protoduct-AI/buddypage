@@ -100,6 +100,8 @@ test('the verified Access identity alone decides the user and membership; return
       email: 'owner@example.test',
       name: 'Fixture owner',
       avatarUrl: null,
+      // 名前を渡すログイン（Access の印に名前がある）: 画面からは変えない（TV-2）。
+      nameEditable: false,
     },
     memberships: [
       {
@@ -110,7 +112,7 @@ test('the verified Access identity alone decides the user and membership; return
         externalSharingEnabled: true,
       },
     ],
-    preferences: { toolbarLabels: false },
+    preferences: { toolbarLabels: false, listPreviews: true },
     // 今の組織（TK-1b）: セルフホストは組織が1つで、切り替えの経路は閉じている。
     orgs: [{ id: expect.any(String), name: expect.any(String), kind: 'instance', role: 'owner' }],
     currentOrgId: expect.any(String),

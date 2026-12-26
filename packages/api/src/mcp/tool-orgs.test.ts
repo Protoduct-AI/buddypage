@@ -259,6 +259,7 @@ const TOOL_ORG_TABLE: Record<string, 'org-filter' | 'create' | 'one-item' | 'acr
   doc_read: 'one-item',
   doc_edit: 'one-item',
   upload_image: 'one-item',
+  upload_file: 'one-item',
   restore_version: 'one-item',
   board_create: 'create',
   board_read: 'one-item',
@@ -277,6 +278,11 @@ const TOOL_ORG_TABLE: Record<string, 'org-filter' | 'create' | 'one-item' | 'acr
   reply_comment: 'one-item',
   ask_user: 'one-item',
   find_people: 'one-item',
+  set_star: 'one-item',
+  // プロジェクトの道具（T6）。一覧と作るは1つの組織を言う（`orgId` は要る）。移すは項目の組織。
+  list_projects: 'org-filter',
+  project_create: 'create',
+  move_artifact: 'one-item',
 }
 
 describe('every tool is on the organization table (F6 1)', () => {

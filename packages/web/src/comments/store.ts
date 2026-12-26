@@ -10,6 +10,7 @@
 //   と、欄を開く・本文の印を見せる頼みも、ここで受け渡す。
 import type { BoardCommentAnchor } from '@app/board'
 import type { CommentAnchor } from '@app/editor'
+import { isRoomOpen, settleRoom } from '@/lib/room-settle'
 
 export interface CommentItem {
   id: string
@@ -282,6 +283,13 @@ export class CommentStore {
     this.#set({ busy: true, writeError: null })
     this.#read?.abort()
     try {
+      // TY-1 の S4: コメントは本文の位置と写し（quote）を持ち、エージェントに送るときは本文を読む。送り切って、部屋が受け取る
+      // のを待ってから（上限 3 秒）。
+      // 部屋が開いていなければ、待たずにそのまま頼む（間に1回ぶんの待ちも入れない）。
+      if (isRoomOpen(this.artifactId)) {
+        await settleRoom(this.artifactId)
+        if (request.signal.aborted) return false
+      }
       const response = await this.#fetch(path, {
         method,
         signal: request.signal,

@@ -1,0 +1,61 @@
+name: Translation error
+description: Wrong, unclear or missing text in a language of the app, the site or the docs.
+labels: [translation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or Japanese. Issues in other languages are read with machine translation and answered in English.
+
+        Languages other than English and Japanese are in **beta**: machine translation, not yet checked by a person who reads the language.
+        Corrections are welcome (see "Translations" in `docs/CONTRIBUTING.md`).
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - ja — 日本語
+        - en — English
+        - zh-Hans — 简体中文
+        - zh-Hant — 繁體中文
+        - ko — 한국어
+        - es — Español
+        - fr — Français
+        - de — Deutsch
+        - pt-BR — Português (Brasil)
+        - id — Bahasa Indonesia
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - App screen
+        - E-mail
+        - Website
+        - Docs
+        - Setup or upgrade command
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: location
+    attributes:
+      label: Where exactly
+      description: The screen or page (a URL or file path, without tokens), and a screenshot if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current text
+    validations:
+      required: true
+  - type: textarea
+    id: suggested
+    attributes:
+      label: Suggested text
+      description: Your correction, and why (for example "this says delete, but the button only removes it from the list").
+    validations:
+      required: true

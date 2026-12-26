@@ -75,8 +75,9 @@ describe('login through the Worker and local D1', () => {
     const token = accessKey.sign(accessClaims({ name: 'Owner' }))
     const person = await call(access, `${PROBE}/person`, { headers: accessHeader(token) })
     expect(person.status).toBe(200)
-    const who = (await person.json()) as { via: string; loginProvider: string; userId: string }
-    expect(who).toEqual({ via: 'session', loginProvider: 'access', userId: expect.any(String) })
+    const who = (await person.json()) as { via: string; loginProvider: string; userId: string; nameFromLogin?: boolean }
+    // 印に名前がある（TV-2）: 表示名はログインが決める。
+    expect(who).toEqual({ via: 'session', loginProvider: 'access', userId: expect.any(String), nameFromLogin: true })
 
     const res = await call(access, '/api/me', { headers: cookie('CF_Authorization', token) })
     expect(res.status).toBe(200)

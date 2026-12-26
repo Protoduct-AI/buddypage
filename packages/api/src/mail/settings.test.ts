@@ -24,7 +24,8 @@ describe('TM-3 — 通知メールの設定', () => {
     expect(body).toEqual({
       mail: 'none',
       hasEmail: true,
-      locale: 'ja',
+      // 設定の無い人は英語（SPEC_i18n_v01 4.5 M2）。
+      locale: 'en',
       all: true,
       categories: Object.fromEntries(MAIL_CATEGORIES.map((c) => [c, true])),
       undeliverable: false,
@@ -36,12 +37,18 @@ describe('TM-3 — 通知メールの設定', () => {
     const w = await world()
     const off = await w.as(w.people.editor).put('/api/notifications/mail', {
       categories: { reply: false, approval: false },
-      locale: 'en',
+      locale: 'zh-Hant',
     })
     expect(off.status).toBe(200)
     const body = await json(off)
-    expect(body.categories).toMatchObject({ reply: false, approval: false, mention: true, comment: true, question: true })
-    expect(body.locale).toBe('en')
+    expect(body.categories).toMatchObject({
+      reply: false,
+      approval: false,
+      mention: true,
+      comment: true,
+      question: true,
+    })
+    expect(body.locale).toBe('zh-Hant')
     expect((await json(await w.as(w.people.owner).get('/api/notifications/mail'))).categories.reply).toBe(true)
     const on = await json(await w.as(w.people.editor).put('/api/notifications/mail', { categories: { reply: true } }))
     expect(on.categories).toMatchObject({ reply: true, approval: false })
@@ -82,7 +89,15 @@ describe('TM-3 — 通知メールの設定', () => {
 
   test('知らない項目・形の違う値は 422。エージェントは 403。何も変わらない', async () => {
     const w = await world()
-    for (const bad of [{}, { foo: 1 }, { categories: { spam: false } }, { categories: { reply: 'no' } }, { locale: 'fr' }, { all: 1 }]) {
+    for (const bad of [
+      {},
+      { foo: 1 },
+      { categories: { spam: false } },
+      { categories: { reply: 'no' } },
+      { locale: 'xx' },
+      { locale: 'EN' },
+      { all: 1 },
+    ]) {
       const res = await w.as(w.people.editor).put('/api/notifications/mail', bad)
       expect(res.status).toBe(422)
       expect((await json(res)).error).toBe('invalid_setting')

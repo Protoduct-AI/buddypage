@@ -8,6 +8,20 @@
 import { canonical, type DocMark, type DocNode, isSafeUrl, textOf, validateNodes } from '@app/editor'
 import { IMPORT_MAX_IMAGES, IMPORT_TITLE_MAX, type Tally } from './model'
 
+/**
+ * 画像を落とした後の入れ物の直し（TE-4）: 表のセルが空になったら空の段落1つ（セルは空にできない）。画像の横並びは、
+ * 空なら消し（null）、1枚ならふつうの画像にする。ほかは、そのまま。
+ */
+export function refill(n: DocNode, content: DocNode[]): DocNode | null {
+  if ((n.type === 'tableCell' || n.type === 'tableHeader') && content.length === 0)
+    return { ...n, content: [{ type: 'paragraph' }] }
+  if (n.type === 'gallery') {
+    if (content.length === 0) return null
+    if (content.length === 1) return content[0]!
+  }
+  return { ...n, content }
+}
+
 export interface FinishOptions {
   /** 画像として読めなかった URL（ファイルの中に無い）。そのリンクは「画像（無い）」と数える。 */
   missing?: ReadonlySet<string>
@@ -90,7 +104,7 @@ export function finishNodes(
       (c) => c.type === 'text' || c.type === 'hardBreak' || c.type === 'mention' || c.type === 'date',
     )
     const content = hasInline ? inline(n.content) : n.content.flatMap((c) => block(c) ?? [])
-    return { ...n, content }
+    return refill(n, content)
   }
 
   const out: DocNode[] = []

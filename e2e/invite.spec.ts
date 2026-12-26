@@ -38,7 +38,9 @@ async function darkShot(page: Page, path: string, fullPage = false) {
   }, before)
 }
 
-test('keyboard only: invite by email from the share menu, see the link box, cancel the invitation', async ({ page }) => {
+test('keyboard only: invite by email from the share menu, see the link box, cancel the invitation', async ({
+  page,
+}) => {
   const problems = watchErrors(page)
   const store = await installFrameApi(page)
   await page.goto('/d/d-report')
@@ -74,10 +76,11 @@ test('keyboard only: invite by email from the share menu, see the link box, canc
   await expect(cancel).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(row).toHaveCount(0)
-  expect(store.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`)).toEqual([
-    'POST /api/artifacts/d-report/invitations',
-    'DELETE /api/invitations/inv-1',
-  ])
+  expect(
+    store.calls
+      .filter((c) => c.method !== 'GET' && c.path !== '/api/notifications/mail')
+      .map((c) => `${c.method} ${c.path}`),
+  ).toEqual(['POST /api/artifacts/d-report/invitations', 'DELETE /api/invitations/inv-1'])
   expect(problems).toEqual([])
 })
 
@@ -97,6 +100,10 @@ test('keyboard only: accept an invitation on /invite (the token stays after #, s
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
     if (url.pathname === '/api/config') return route.continue()
+    // 開いた印（左のメニューの「最近使ったもの」）。本物は 204（routes/artifacts.ts）。
+    if (route.request().method() === 'PUT' && /^\/api\/artifacts\/[^/]+\/opened$/.test(url.pathname)) {
+      return route.fulfill({ status: 204 })
+    }
     const body = route.request().postData()
     if (route.request().method() === 'POST') posts.push({ path: url.pathname, body: body ? JSON.parse(body) : null })
     if (url.pathname === '/api/invitations/mine') {
@@ -105,7 +112,8 @@ test('keyboard only: accept an invitation on /invite (the token stays after #, s
       })
     }
     if (url.pathname === '/api/invitations/open') return route.fulfill({ json: { invitation, target } })
-    if (url.pathname === '/api/invitations/accept') return route.fulfill({ json: { accepted: true, again: false, target } })
+    if (url.pathname === '/api/invitations/accept')
+      return route.fulfill({ json: { accepted: true, again: false, target } })
     return route.fulfill({ status: 404, json: { error: 'not_found' } })
   })
   const token = 'Iv3_example-token-only-shown-once-k3f9a71xy'

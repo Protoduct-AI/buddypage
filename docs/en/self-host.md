@@ -1,3 +1,4 @@
+<!-- i18n: source=docs/self-host.md sha256=9420a17f2101 machine=no -->
 # Self-hosting BuddyPage
 
 This guide puts BuddyPage on your own Cloudflare account, with sign-in protected by Cloudflare Access (the self-hosted edition).
@@ -10,6 +11,48 @@ This guide puts BuddyPage on your own Cloudflare account, with sign-in protected
 - Other guides: upgrading and rolling back [`upgrade.md`](upgrade.md), backup and restore [`backup.md`](backup.md),
   connecting agents [`agents.md`](agents.md), limits per kind [`limits.md`](limits.md),
   reporting a vulnerability [`SECURITY.md`](../SECURITY.md).
+
+## The shortest path
+
+This is all it takes. The numbered sections below have the details.
+
+**You need** (details in 0): a Cloudflare account on the Workers Paid plan, Cloudflare Zero Trust (the free plan is fine),
+[Bun](https://bun.sh) 1.4.5, and Node 20 or later.
+
+**1. Deploy** (details in 1)
+
+```sh
+git clone https://github.com/Protoduct-AI/buddypage.git && cd buddypage
+bun install --frozen-lockfile
+bunx wrangler login
+bun run setup --dry-run   # prints what it would create; touches nothing
+bun run setup             # asks for the values it needs; creates D1, R2, KV, three Workers and the secrets
+```
+
+**2. Create two Cloudflare Access applications** (details in 3). `bun run setup` ends by printing the steps with your values.
+
+- **Protect**: the whole hostname, only the e-mails you want, HTTP Only on.
+- **Pass-through** (Bypass): only `/mcp`, `/.well-known`, `/s`, `/oauth/token`, `/oauth/register`, `/oauth/revoke`, `/assets`,
+  `/fonts`, `/favicon.svg` and `/apple-touch-icon.png`. Do not add `/api` or `/oauth/authorize`.
+
+**3. Put in the AUD of the protect application and run it again**
+
+```sh
+bun run setup --name <name> --access-aud <AUD>
+```
+
+**4. Check** (without signing in; all the checks are in 3)
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://<host>/      # 302 (to Access)
+curl -s -o /dev/null -w '%{http_code}\n' https://<host>/mcp   # 401 (the Worker answers)
+```
+
+**5. Sign in first** (details in 4). The person whose e-mail you gave as `--owner-email` opens the URL, signs in and becomes the owner.
+
+**6. Connect an agent**: [`agents.md`](agents.md).
+
+New deployments have projects turned on (the switch is `PROJECTS_MODE`, 7e).
 
 ## 0. What you need
 
@@ -36,6 +79,8 @@ bun run setup             # does it; asks for the values it needs
 You can pass the values as flags: `--name` (deployment name: lower-case letters, digits, `-`), `--public-origin` (the app URL),
 `--access-team-domain`, `--owner-email` (the first owner, section 4), `--content-origin` (the content Worker URL) or `--no-content`,
 and `--no-calc` (skip the calc Worker).
+Choose the output language with `--lang=en` or `--lang=ja` (the same for `bun run upgrade`). Without it, the output is Japanese when the
+`LC_ALL` or `LANG` environment variable starts with `ja`, and English otherwise.
 
 ```sh
 bun run setup --dry-run --name pages --public-origin https://pages.example.com \
@@ -73,6 +118,8 @@ bun run setup --name <name> --access-aud <AUD>
   dependencies).
 - The script does not ask about e-mail (7a); the default is no e-mail.
 - Organization limits (`LIMIT_*`, 7d) go into the `vars` of `packages/api/wrangler.deploy.jsonc`. Re-running the script keeps them.
+- New deployments get projects turned on (`PROJECTS_MODE`, 7e; `--dry-run` shows it too). Deployments set up by an earlier version stay
+  `off` when you run it again. So does a run that reuses an existing D1 after `.setup/` was lost (the `--dry-run` plan still says `on`).
 
 ## 2. Deploy by hand (without the script)
 
@@ -238,10 +285,12 @@ refuses and the main Worker treats it as unavailable). Deploy calc first (`bun r
    - `/mcp`, `/.well-known`, `/s` (public links), `/oauth/token`, `/oauth/register`, `/oauth/revoke`
    - Static files the public link page loads: `/assets`, `/fonts`, `/favicon.svg`, `/apple-touch-icon.png` (bundled files with no
      secrets; without them, a signed-out visitor to a public link gets the Access login instead of the page's scripts, and the page does not show)
-   - **Do not add `/oauth/authorize`.** It is the consent page a person opens, so it must go through Access sign-in (if you bypass all of
+   - **Do not add `/oauth/authorize`.** It is the consent page a person opens in the browser after adding the URL to an agent, so it must go through Access sign-in (if you bypass all of
      `/oauth`, signed-out people get stuck instead of being sent to sign in).
    - **Do not add `/api`** (3a).
 3. Do not put the content Worker (2d) behind Access.
+
+The Access login page and the one-time PIN e-mail come from Cloudflare; we cannot translate them.
 
 Check without signing in:
 
@@ -256,7 +305,8 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/fonts/v1/fonts.css      
 ```
 
 File names under `/assets/` change with each build. Pick one `/assets/….js` from the HTML of `/s/x` and check that it answers 200 too.
-Finally, open a public link in a signed-out browser (a private window) and check that the content shows.
+Finally, open a public link in a signed-out browser (a private window) and check that the content shows. If you set up 2d,
+also open one public link each of a page, an HTML slide deck and a document with a diagram (```mermaid), and check that they draw.
 
 **Do not connect an identity provider that does not verify e-mail addresses to Access.** BuddyPage identifies people by the e-mail
 Access passes on. With such a provider, someone could claim another person's e-mail and get in.
@@ -267,8 +317,8 @@ When self-hosted, all of `/api/*` sits behind the protect application (Access si
 (`GET /api/docs/:id`, `GET /api/boards/:id`, `POST /api/artifacts/:id/attachments`, …) are redirected to the Access login (302) before they
 reach the Worker. They pass if you add an Access service token (below).
 
-- Connect agents through **MCP (`/mcp`)** ([`agents.md`](agents.md)). `/mcp` is in the pass-through application and accepts OAuth grants
-  and API keys.
+- Connect agents through **MCP (`/mcp`)** ([`agents.md`](agents.md)). `/mcp` is in the pass-through application. Normally you add the
+  URL to the agent and allow it in a browser (OAuth). Scripts and servers can use an API key instead.
 - Boards work the same way. Agents create, read and edit boards with the MCP tools `board_create`, `board_read` and `board_edit`. The
   agent guide (`get_guide`) does not point agents to HTTP routes for boards. Agents cannot restore a board version yet (people can, in
   the app). Board comments are read and answered with the same `list_comments` and `reply_comment` as documents; to fix a thread that
@@ -380,8 +430,9 @@ POST /api/admin/artifacts/<document ID>/room/repair
 2. For a repair (`quarantine` or `revert-to-snapshot`), pass the hash from `check` as `expectHash`. If the records changed since, it
    answers `409 hash_mismatch` (so it never rewrites records other than the ones you checked). Start again from `check`.
 3. `quarantine` (move the records that cannot be applied to R2): if other edits depend on them, they are lost, so `"acceptLoss": true` is required.
-4. `revert-to-snapshot` (go back to the last good snapshot): later records are moved away and those edits are lost. `"acceptLoss": true` is
-   required. To go back to a saved version, use version restore after the repair.
+4. `revert-to-snapshot` (go back to the last good snapshot): later records are moved away and those updates are lost. `afterSnapshot` in
+   the `check` answer is the number of updates you lose (records, not keystrokes: the editor sends about half a second of typing as one
+   update). `"acceptLoss": true` is required. To go back to a saved version, use version restore after the repair.
 
 A check alone is also written to the audit log.
 
@@ -395,8 +446,9 @@ A check alone is also written to the audit log.
 
 ## 6. If you suspect a leak
 
-- Revoke the key or grant under "API keys" and "Connected agents" in Settings. Revocation takes effect at once (in our test, the token
-  answered 401 and the refresh token 400 two seconds later).
+- Revoke the grant or key under "Connect an agent" (the list of connected agents) and "API keys" in Settings. Revocation takes effect at once
+  (in our test, the token answered 401 and the refresh token 400 two seconds later). Removing the connection only in the client may
+  leave the grant in place.
 - Detection of a reused refresh token **may be delayed by the 30-second grace period** (which keeps simultaneous refreshes working).
 - If you think `SESSION_SECRET` or `ROOM_TICKET_SECRET` leaked, put a new value and redeploy
   (`openssl rand -hex 32 | bunx wrangler secret put SESSION_SECRET -c packages/api/wrangler.deploy.jsonc`; everyone signs in again).
@@ -432,6 +484,8 @@ A check alone is also written to the audit log.
   After fixing the cause, an admin of the deployment's organisation resumes it with `POST /api/mail/resume` (body `{"orgId": "…"}`;
   status at `GET /api/mail/status?orgId=…`).
 - Every notification e-mail has an unsubscribe link (works without sign-in, and only changes that recipient's setting).
+  **When you use mail, also add `/mail/unsubscribe` to the pass-through application in section 3.** Without it, people who click the link
+  are sent to the Access login.
 
 ## 7b. Invitations
 
@@ -442,6 +496,9 @@ A check alone is also written to the audit log.
 - Invitations treat the e-mail in the Access token as verified. **If you use invitations, connect only sign-in methods that verify e-mail
   (one-time PIN, Google, …) to Access.**
 - Without e-mail (`MAIL_PROVIDER` is `none`), copy the link and pass it on.
+- You can cap invitation e-mails for the whole deployment (optional `vars` entry `MAIL_CAPS`, JSON), for example
+  `"MAIL_CAPS": "{\"invitesPerDay\": 300, \"newAccountDays\": 7, \"newAccountInvitesPerDay\": 5}"`. Write `newAccountDays` and
+  `newAccountInvitesPerDay` together. A malformed value makes `/api/health` answer 503 with `MAIL_CAPS`, and no mail is sent.
 - One person can create 20 invitations per 24 hours, an organisation 200.
 
 ## 7c. Organization rules and the audit log
@@ -493,6 +550,28 @@ These are not secrets. Re-running `bun run setup` keeps them.
 - Once any limit is set, Settings shows a **Usage** section (members and above; with no limits it is not shown). The
   messages shown when a limit is reached point there.
 - Lowering `LIMIT_PUBLIC_LINKS` below the current number does not stop existing public links (only new ones are refused).
+
+## 7e. Projects (`PROJECTS_MODE`)
+
+Projects turn a top-level folder into a space shared with chosen people. Turn them on or off with `"PROJECTS_MODE"` in the `vars`
+of the main Worker's settings (`packages/api/wrangler.deploy.jsonc`). It is not a secret.
+
+| Value | Behavior |
+|---|---|
+| `"on"` | Projects can be used (screens, API, MCP tools) |
+| `"off"`, or no line | Projects cannot be used (the screens show plain folders, as before) |
+
+- **New deployments are `"on"`.** It is in the template `packages/api/wrangler.example.jsonc` and in the config that `bun run setup`
+  writes.
+- The code default is `off`. Deleting the line turns projects off.
+- **Deployments set up by an earlier version stay `off` after an upgrade** (`bun run setup` and `bun run upgrade` do not add the line).
+  To use projects, add `"PROJECTS_MODE": "on"` yourself and run again ([`upgrade.md`](upgrade.md), "The projects switch").
+- A value you wrote (`on`, `off`, or a deleted line) is kept when you run again.
+- If you lost `.setup/` or run from another machine, write `PROJECTS_MODE` in the config file first, then run (`.setup/` and
+  `wrangler.deploy.jsonc` are not in git, so the earlier value is unknown).
+- Turning it back to `off` after `on` returns the screens to plain folders and stops the project API and MCP tools, accepting
+  invitations and the hourly recheck. **The boundary rules of projects that were already shared stay in force on the server** (what was
+  shared does not spread to other people).
 
 ## 8. Things to know (found during testing)
 

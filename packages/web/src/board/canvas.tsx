@@ -17,6 +17,7 @@
 import './guards-install'
 import '@excalidraw/excalidraw/index.css'
 import './board.css'
+import { LOCALE_INFO } from '@app/shared'
 import { FONT_FAMILY_BODY } from '@app/board'
 import { CaptureUpdateAction, Excalidraw, convertToExcalidrawElements } from '@excalidraw/excalidraw'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
@@ -242,7 +243,7 @@ export default function BoardCanvas({
     [awareness],
   )
 
-  const langCode = useMemo(() => (getLocale() === 'ja' ? 'ja-JP' : 'en'), [])
+  const langCode = useMemo(() => LOCALE_INFO[getLocale()].excalidraw, [])
 
   /** Excalidraw の場面の入れ物（キーを受け取る所）。 */
   const container = useCallback(() => rootRef.current?.querySelector<HTMLElement>('.excalidraw') ?? null, [])

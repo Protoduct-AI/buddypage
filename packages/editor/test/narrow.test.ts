@@ -353,3 +353,94 @@ describe('undo and redo respect the limits before they run', () => {
     expect(textOfDoc(pm).length).toBe(100)
   })
 })
+
+// TQ-12: 中身まるごとの形（表の大きさ・グラフの数）。決まりはテストの中で書く（`@app/slides` の slotShapeOver と同じ形）。
+describe('shape: tables and charts in a text slot (TQ-12)', () => {
+  const TABLE_CHILDREN: Record<string, string[]> = {
+    '': ['paragraph', 'bulletList', 'orderedList', 'table', 'codeBlock'],
+    table: ['tableRow'],
+    tableRow: ['tableHeader', 'tableCell'],
+    tableHeader: ['paragraph'],
+    tableCell: ['paragraph'],
+    codeBlock: ['text'],
+  }
+  const shape = (nodes: DocNode[]): number => {
+    let over = 0
+    let charts = 0
+    for (const n of nodes) {
+      if (n.type === 'table') {
+        const rows = n.content ?? []
+        if (rows.length > 3) over++
+        if (rows.some((r) => (r.content ?? []).length > 3)) over++
+      }
+      if (n.type === 'codeBlock') {
+        if (n.attrs?.language === 'chart') charts++
+        else over++
+      }
+    }
+    return over + Math.max(0, charts - 1)
+  }
+  const slotNarrow = (): EditorNarrow =>
+    narrowFor('text', {
+      allowsChild: (ancestors, child) => {
+        const parent = ancestors.at(-1) ?? ''
+        return (TABLE_CHILDREN[parent] ?? CHILDREN.text[parent] ?? []).includes(child)
+      },
+      shape,
+      shapeNodes: ['table', 'codeBlock'],
+    })
+
+  test('insertCodeBlock puts a chart in one step, replaces an empty paragraph, and leaves a paragraph after it', () => {
+    const { ed, stored } = open('', slotNarrow())
+    expect(ed.run({ type: 'insertCodeBlock', language: 'chart', source: 'x,v\nA,1' })).toBe(true)
+    const nodes = stored()
+    expect(nodes.map((n) => n.type)).toEqual(['codeBlock', 'paragraph'])
+    expect(nodes[0]!.attrs?.language).toBe('chart')
+    expect(nodes[0]!.content?.[0]?.text).toBe('x,v\nA,1')
+  })
+
+  test('insertCodeBlock goes after the current block and refuses a bad language or empty source', () => {
+    const { ed, stored, pm } = open('前の段落\n\n後の段落', slotNarrow())
+    pm.commands.setTextSelection(2)
+    expect(ed.run({ type: 'insertCodeBlock', language: 'Chart!', source: 'x' })).toBe(false)
+    expect(ed.run({ type: 'insertCodeBlock', language: 'chart', source: '' })).toBe(false)
+    expect(ed.run({ type: 'insertCodeBlock', language: 'chart', source: 'x,v\nA,1' })).toBe(true)
+    expect(stored().map((n) => n.type)).toEqual(['paragraph', 'codeBlock', 'paragraph'])
+  })
+
+  test('can() is false when the command would break the shape (a second chart, a 4th column); without narrow it is true', () => {
+    const { ed, pm, stored } = open('', slotNarrow())
+    const chart = { type: 'insertCodeBlock', language: 'chart', source: 'x,v\nA,1' } as const
+    const before = JSON.stringify(stored())
+    expect(ed.can(chart)).toBe(true)
+    // can() は試すだけで、文書を変えない。
+    expect(JSON.stringify(stored())).toBe(before)
+    ed.run(chart)
+    expect(ed.can(chart)).toBe(false)
+    expect(ed.run(chart)).toBe(false)
+    expect(ed.run({ type: 'insertTable', rows: 3, cols: 3 })).toBe(true)
+    // カーソルは表の中。4列めは決まりの外。
+    pm.commands.setTextSelection(pm.state.doc.content.size - 6)
+    expect(ed.isActive({ type: 'table' })).toBe(true)
+    const withTable = JSON.stringify(stored())
+    expect(ed.can({ type: 'addColumnAfter' })).toBe(false)
+    expect(ed.can({ type: 'deleteColumn' })).toBe(true)
+    expect(JSON.stringify(stored())).toBe(withTable)
+
+    const free = open('')
+    free.ed.run(chart)
+    expect(free.ed.can(chart)).toBe(true)
+  })
+
+  test('a shape-growing change from this screen is stopped; one that does not grow it goes in', async () => {
+    const { pm, events, stored } = open('', slotNarrow())
+    const schema = pm.state.schema
+    const code = (lang: string) => schema.nodes.codeBlock!.create({ language: lang }, schema.text('x'))
+    pm.view.dispatch(pm.state.tr.insert(0, code('js')))
+    expect(stored().some((n) => n.type === 'codeBlock')).toBe(false)
+    await flush()
+    expect(events).toContain('notAllowed')
+    pm.view.dispatch(pm.state.tr.insert(0, code('chart')))
+    expect(stored().filter((n) => n.type === 'codeBlock')).toHaveLength(1)
+  })
+})

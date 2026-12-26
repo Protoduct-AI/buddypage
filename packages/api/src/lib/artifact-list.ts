@@ -13,8 +13,12 @@
 //   英字の大文字・小文字は区別しない（`lower`。ASCII だけ）。日本語は、そのままの文字で比べる。
 // - 並びは、決まった3つ（新しく変わった順・新しく作った順・題の順）。同じ値のものは ID で順を決める
 //   （ページ送りで、抜けや重なりが出ないように）。
-// - ゲスト（組織の外の人）には、フォルダを見せない（SPEC 9.1）。ゲストの行は `folderId` が空になり、
-//   フォルダでの絞り込みにも当たらない。
+// - ゲスト（組織の外の人）には、自分がメンバーの共有のプロジェクト（止まっている間も）の中の項目だけ、置き場（`folderId`）を
+//   見せる（SPEC_projects v08 6章・成功の条件 27。T3c）。ほかの項目の `folderId` は空で、フォルダでの絞り込みにも当たらない。
+//   組織のメンバーには、今までどおり、いつも置き場を見せる（1件の読みと、持ち主の移す口が、この値を今のフォルダとして使う）。
+// - 項目のプロジェクト（`project`。HTTP の一覧だけ。T3c）は、そのプロジェクトが自分に見えるときだけ返す（`GET /api/folders` と
+//   同じ決まり: 整理だけは組織のメンバー、共有は止まっている間もプロジェクトの役割がある人）。見えなければ null。
+//   `projectId` の絞りも、見えるプロジェクトの項目にだけ当たる。開けるかどうか（`artifactRoleSql`）は変えない。
 // - 共有の状態（`sharing`）と、複製元（`copiedFrom`）は、持ち主にだけ返す（共有の一覧を見られるのは、
 //   持ち主だけ。複製元の ID は、ほかの人には、あることを知らせない）。
 // - 最後に直した人（`lastEditedBy`。T2a-11）は、見られる人の全員に返す（本文を開けば、カーソルと版の一覧で同じことが
@@ -23,15 +27,22 @@
 
 import { displayName } from '../db/comments'
 import { type ArtifactKind, type ArtifactRole, type PageWidth, pageWidthOf } from '@app/shared'
+import { PREVIEW_VERSION } from '@app/shared/preview'
 import { type SQL, and, eq, sql } from 'drizzle-orm'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { ownedTrashWhere, visibleArtifacts } from '../authz'
-import { artifacts } from '../db/schema'
+import { artifacts, orgs } from '../db/schema'
 import type { Person } from '../types'
 import { type Cursor, encodeCursor } from './artifact-input'
+import { openedAtSql } from './recent-opens'
 import { purgeAtOf, restorableTrashSql } from './trash'
 
-export const LIST_FILTERS = ['all', 'mine', 'shared', 'pinned'] as const
+/**
+ * 一覧の絞り。`starred` は自分のスター（SPEC_projects v03 T1）。`pinned` は前の名前で、次の版まで `starred` の別名として残す
+ * （意味は同じ。共有のプロジェクトのピン留めには入れ替えない）。`recent` は、自分が最後に開いた順（左のメニューの
+ * 「最近使ったもの」。`lib/recent-opens.ts`）。
+ */
+export const LIST_FILTERS = ['all', 'mine', 'shared', 'starred', 'pinned', 'recent'] as const
 /**
  * 見られる人（持ち主にだけ返す。fix 5 で4値）: 自分だけ／指名した人／組織の全員／リンクを知っている人。
  * `shared` は「指名した人」（前は組織あてもここに入れていた。値の名前は、前からの使い手のために変えない）。
@@ -39,8 +50,17 @@ export const LIST_FILTERS = ['all', 'mine', 'shared', 'pinned'] as const
 export const ARTIFACT_SHARING = ['private', 'shared', 'org', 'link'] as const
 export type ArtifactSharing = (typeof ARTIFACT_SHARING)[number]
 export type ListFilter = (typeof LIST_FILTERS)[number]
-export const LIST_SORTS = ['updated', 'created', 'title', 'pinned'] as const
+/**
+ * 並び。`starred` と `pinned`（前の名前）は同じ「スターを付けた順」。続きの印（cursor）に名前が入るので、両方を残す。
+ * `opened` は自分が最後に開いた順（`recent` の既定）。
+ */
+export const LIST_SORTS = ['updated', 'created', 'title', 'starred', 'pinned', 'opened'] as const
 export type ListSort = (typeof LIST_SORTS)[number]
+
+/** スターの絞りか（前の名前 `pinned` も同じ）。 */
+export const isStarredFilter = (filter: ListFilter): boolean => filter === 'starred' || filter === 'pinned'
+/** スターを付けた順の並びか（前の名前 `pinned` も同じ）。 */
+export const isStarredSort = (sort: ListSort): boolean => sort === 'starred' || sort === 'pinned'
 
 /**
  * 画面の道（`packages/web/src/router.tsx` の `/d/:id`・`/b/:id`・`/l/:id`）。シートは `/t/:id`（TS-3。`/s/` は公開リンクが
@@ -53,22 +73,83 @@ export function artifactUrl(publicOrigin: string, kind: string, id: string): str
 
 const iso = (ms: number): string => new Date(ms).toISOString()
 
+/** その組織（`org` の列）の、今のメンバーか（ゲストでない）。 */
+function isMemberSql(userId: string, org: SQL): SQL<number> {
+  return sql<number>`EXISTS (
+    SELECT 1 FROM "org_members" om
+    WHERE om."org_id" = ${org} AND om."user_id" = ${userId}
+      AND om."removed_at" IS NULL AND om."role" IN ('member', 'admin', 'owner')
+  )`
+}
+
+/**
+ * 項目のプロジェクト（自分に見えるときだけ。JSON の文字 `{"id","name","shared"}`。見えなければ NULL）。T3c。
+ * `folder`・`org` は項目のフォルダと組織の列。一覧では、並べて切ったページの行にだけ引く（`listArtifacts`）。
+ */
+function projectJsonSql(userId: string, folder: SQL, org: SQL): SQL<string | null> {
+  const { placeFrom, placeWhere, projectSeen } = placeSql(userId, folder, org, isMemberSql(userId, org))
+  return sql<string | null>`CASE WHEN ${folder} IS NULL THEN NULL ELSE (
+    SELECT json_object('id', pt."id", 'name', pt."name", 'shared', CASE WHEN pp."folder_id" IS NULL THEN 0 ELSE 1 END)
+    FROM ${placeFrom} WHERE ${placeWhere} AND pt."id" IS NOT NULL AND ${projectSeen}
+  ) END`
+}
+
+/**
+ * 置き場のフォルダとプロジェクトを引くかけら（T3c）。`folder`・`org` は項目のフォルダと組織の列（一覧の外側の文では、
+ * ページの行の列を渡す）。`isMember` は、その組織の今のメンバーか（同じ行の組織で作った式）。
+ */
+function placeSql(userId: string, folder: SQL, org: SQL, isMember: SQL) {
+  // 置き場のフォルダ（同じ組織）と、そのプロジェクト（いちばん上のフォルダ。同じ組織）と、共有の設定（共有のときだけ当たる）。
+  // 決まりは authz の `decideFolder`・lib/projects.ts の `folderShape` と同じ（`project_id` が空なら、いちばん上は自分）。
+  const placeFrom = sql`"folders" pf
+    LEFT JOIN "folders" pt ON pt."id" = COALESCE(pf."project_id", CASE WHEN pf."parent_id" IS NULL THEN pf."id" END)
+      AND pt."org_id" = pf."org_id"
+    LEFT JOIN "projects" pp ON pp."folder_id" = pt."id" AND pp."shared_at" IS NOT NULL`
+  const placeWhere = sql`pf."id" = ${folder} AND pf."org_id" = ${org}`
+  // 共有のプロジェクトの、外されていない自分のメンバーの行がある（ゲストも。止まっている間も）。
+  const projectMember = sql`EXISTS (
+    SELECT 1 FROM "project_members" ppm
+    WHERE ppm."project_id" = pp."folder_id" AND ppm."user_id" = ${userId} AND ppm."removed_at" IS NULL
+      AND ppm."role" IN ('manager', 'editor', 'commenter', 'viewer')
+  )`
+  // そのプロジェクトが自分に見えるか（`decideFolder` の `project.read`）: 整理だけは組織のメンバー。共有は、メンバーの行か、
+  // 組織のメンバーで「組織の全員」の役割がある。
+  const projectSeen = sql`(CASE WHEN pp."folder_id" IS NULL THEN ${isMember}
+    ELSE (${projectMember} OR (${isMember} AND pp."org_role" IN ('viewer', 'commenter', 'editor'))) END)`
+  return { placeFrom, placeWhere, projectMember, projectSeen }
+}
+
 /** 行ごとの印を出す SQL（どれも、`artifacts` の表を別名なしで引いている文の中で使う）。 */
 function rowSql(userId: string, now: number) {
   // その組織の、今のメンバーか（ゲストでない）。フォルダを見せてよいかを決める。
-  const isMember = sql<number>`EXISTS (
-    SELECT 1 FROM "org_members" om
-    WHERE om."org_id" = "artifacts"."org_id" AND om."user_id" = ${userId}
-      AND om."removed_at" IS NULL AND om."role" IN ('member', 'admin', 'owner')
-  )`
+  const isMember = isMemberSql(userId, sql`"artifacts"."org_id"`)
   const liveShare = sql`s."artifact_id" = "artifacts"."id" AND s."revoked_at" IS NULL
     AND (s."expires_at" IS NULL OR (typeof(s."expires_at") IN ('integer', 'real') AND s."expires_at" > ${now}))`
+  const { placeFrom, placeWhere, projectMember, projectSeen } = placeSql(
+    userId,
+    sql`"artifacts"."folder_id"`,
+    sql`"artifacts"."org_id"`,
+    isMember,
+  )
   return {
     isMember,
-    /** 見せてよいフォルダ（ゲストには空）。 */
-    folderId: sql<string | null>`CASE WHEN ${isMember} THEN "artifacts"."folder_id" ELSE NULL END`,
-    /** 自分がピン留めした時刻。していなければ NULL。 */
-    pinnedAt: sql<number | null>`(
+    /**
+     * 見せてよいフォルダ。組織のメンバーには、いつも今のフォルダ。ゲストには、自分がメンバーの共有のプロジェクトの中の
+     * ときだけ（T3c）。
+     */
+    folderId: sql<string | null>`CASE
+      WHEN "artifacts"."folder_id" IS NULL THEN NULL
+      WHEN ${isMember} THEN "artifacts"."folder_id"
+      WHEN EXISTS (SELECT 1 FROM ${placeFrom} WHERE ${placeWhere} AND pp."folder_id" IS NOT NULL AND ${projectMember})
+        THEN "artifacts"."folder_id"
+      ELSE NULL
+    END`,
+    /** `projectId` の絞り: 項目のフォルダが、そのプロジェクト（全部の段）にあり、そのプロジェクトが自分に見える。 */
+    inProject: (projectId: string): SQL => sql`("artifacts"."folder_id" IS NOT NULL AND EXISTS (
+      SELECT 1 FROM ${placeFrom} WHERE ${placeWhere} AND pt."id" = ${projectId} AND ${projectSeen}
+    ))`,
+    /** 自分がスターを付けた時刻。付けていなければ NULL。表の名前は前のまま `pins`（データは動かさない。SPEC_projects v03 5.2）。 */
+    starredAt: sql<number | null>`(
       SELECT p."created_at" FROM "pins" p WHERE p."artifact_id" = "artifacts"."id" AND p."user_id" = ${userId}
     )`,
     /**
@@ -129,7 +210,7 @@ function columns(userId: string, now: number) {
     updatedAt: artifacts.updatedAt,
     deletedAt: artifacts.deletedAt,
     visibleFolderId: row.folderId.as('visible_folder_id'),
-    pinnedAt: row.pinnedAt.as('pinned_at'),
+    starredAt: row.starredAt.as('starred_at'),
     sharing: row.sharing.as('sharing'),
     ownerName: row.ownerName.as('owner_name'),
     ownerAvatarUrl: row.ownerAvatarUrl.as('owner_avatar_url'),
@@ -165,8 +246,12 @@ export interface ArtifactView {
   /** 自分の役割。 */
   role: ArtifactRole
   owner: { id: string; name: string | null; avatarUrl: string | null }
-  /** 自分がピン留めしているか（自分だけの印）。 */
+  /** 自分がスターを付けているか（自分だけの印）。 */
+  starred: boolean
+  starredAt: string | null
+  /** @deprecated `starred` の前の名前。次の版まで同じ値を返す。 */
   pinned: boolean
+  /** @deprecated `starredAt` の前の名前。次の版まで同じ値を返す。 */
   pinnedAt: string | null
   /** 題・フォルダ・共有を変えるたびに進む番号。題とフォルダを変えるときに添える。 */
   metaRev: number
@@ -185,6 +270,55 @@ export interface ArtifactView {
   lastEditedAt: string | null
   /** 文書のページの幅（T2b-13。文書だけ。見られる人の全員に返す。決めていなければ `normal`）。 */
   pageWidth?: PageWidth
+  /**
+   * 一覧のカードの下見の番号（TH-4。SPEC_thumbs_v01 6.1）。HTTP の一覧だけが返す（MCP の答えには入れない。7章）。下見があれば、
+   * その元にした改訂番号。無い・作れなかった（`json` が NULL）・形の版が古いなら null（画面は飾り）。中身は `GET /api/artifact-previews`。
+   */
+  previewRev?: number | null
+  /** 自分が最後に開いた時刻（`filter: 'recent'` の一覧だけが返す。`lib/recent-opens.ts`）。 */
+  openedAt?: string
+  /**
+   * 項目のプロジェクト（HTTP の一覧だけが返す。T3c。SPEC_projects v08 6章）。いちばん上のフォルダの ID と名前、共有か
+   * （止まっている間も true）。置き場が無い、またはそのプロジェクトが自分に見えないときは null。
+   */
+  project?: ArtifactProject | null
+}
+
+/** 一覧の行の `project`（T3c）。 */
+export interface ArtifactProject {
+  id: string
+  name: string
+  shared: boolean
+}
+
+function parseProject(text: string | null): ArtifactProject | null {
+  if (text === null) return null
+  try {
+    const v = JSON.parse(text) as { id?: unknown; name?: unknown; shared?: unknown }
+    if (typeof v.id !== 'string' || typeof v.name !== 'string') return null
+    return { id: v.id, name: v.name, shared: Number(v.shared) === 1 }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * フォルダ `folderId`（組織 `orgId`）のプロジェクト（自分に見えるときだけ。一覧の `project` と同じ決まり）。T6: MCP の
+ * 作る道具・移す道具・1件の読みが、答えに添える。置き場が無い・見えないなら null。
+ */
+export async function projectOfFolder(
+  db: DrizzleD1Database,
+  userId: string,
+  orgId: string,
+  folderId: string | null,
+): Promise<ArtifactProject | null> {
+  if (folderId === null) return null
+  const [row] = await db
+    .select({ project: projectJsonSql(userId, sql`${folderId}`, sql`${orgId}`) })
+    .from(orgs)
+    .where(eq(orgs.id, orgId))
+    .limit(1)
+  return parseProject(row?.project ?? null)
 }
 
 /** 行の5つの値から、最後に直した人を作る（形が揃わなければ null）。 */
@@ -241,8 +375,10 @@ export function toArtifactView(row: ArtifactRow, role: ArtifactRole, publicOrigi
     role,
     // 表示名の決まり（SPEC 6.1）: 空白だけの名前は名前なし（null）。メールは代わりに出さない。
     owner: { id: row.ownerId, name: displayName(row.ownerName), avatarUrl: row.ownerAvatarUrl },
-    pinned: row.pinnedAt !== null,
-    pinnedAt: row.pinnedAt === null ? null : iso(row.pinnedAt),
+    starred: row.starredAt !== null,
+    starredAt: row.starredAt === null ? null : iso(row.starredAt),
+    pinned: row.starredAt !== null,
+    pinnedAt: row.starredAt === null ? null : iso(row.starredAt),
     metaRev: row.metaRev,
     currentVersion: row.currentVersion,
     url: artifactUrl(publicOrigin, row.kind, row.id),
@@ -282,12 +418,18 @@ export interface ListQuery {
   kind: ArtifactKind | null
   /** フォルダ。`'none'` は、いちばん上。 */
   folderId: string | 'none' | null
+  /** プロジェクト（いちばん上のフォルダの ID）。その全部の段の項目（T3c）。 */
+  projectId?: string | null
+  /** 行に、項目のプロジェクト `project` を付ける（HTTP の一覧だけ。T3c）。 */
+  withProject?: boolean
   orgId: string | null
   /**
    * `orgId` に加えて、自分がゲストとしてだけ居る組織のものも出す（TK-1b。SPEC v08 2f 章 F6 の 3: ゲストとして見えるものは
    * 「共有されたもの」に、全部の組織をまとめて出す。今の組織を替えても同じ）。`orgId` が無いときは意味が無い（もとから全部）。
    */
   guestOrgs?: boolean
+  /** 行に、一覧のカードの下見の番号 `previewRev` を付ける（HTTP の一覧だけ。TH-4）。 */
+  withPreview?: boolean
   /** 答えに、ページに出てくる組織（ID・名前・種類）の `orgs` を付ける（HTTP の一覧は画面が、ほかの組織のものに組織の名前を添える。TK-1b。道具 `list_artifacts` は行ごとの `org` を作る。TK-1c）。 */
   withOrg?: boolean
   updatedAfter?: number | null
@@ -342,7 +484,9 @@ export async function listArtifacts(
 
   if (query.filter === 'mine') where.push(sql`"artifacts"."owner_id" = ${userId}`)
   if (query.filter === 'shared') where.push(sql`"artifacts"."owner_id" <> ${userId}`)
-  if (query.filter === 'pinned' || query.sort === 'pinned') where.push(sql`${row.pinnedAt} IS NOT NULL`)
+  if (isStarredFilter(query.filter) || isStarredSort(query.sort)) where.push(sql`${row.starredAt} IS NOT NULL`)
+  const openedAt = openedAtSql(userId)
+  if (query.filter === 'recent' || query.sort === 'opened') where.push(sql`${openedAt} IS NOT NULL`)
   if (query.q !== null) where.push(sql`instr(lower("artifacts"."title"), lower(${query.q})) > 0`)
   if (query.kind !== null) where.push(eq(artifacts.kind, query.kind))
   if (query.updatedAfter != null) where.push(sql`"artifacts"."updated_at" > ${query.updatedAfter}`)
@@ -351,11 +495,13 @@ export async function listArtifacts(
   }
   if (query.folderId === 'none') where.push(and(row.isMember, sql`"artifacts"."folder_id" IS NULL`))
   else if (query.folderId !== null) where.push(sql`${row.folderId} = ${query.folderId}`)
+  if (query.projectId != null) where.push(row.inProject(query.projectId))
 
   // 並び。同じ値のものは、ID で順を決める。
-  const key: SQL =
-    query.sort === 'pinned'
-      ? row.pinnedAt
+  const key: SQL = isStarredSort(query.sort)
+    ? row.starredAt
+    : query.sort === 'opened'
+      ? openedAt
       : query.sort === 'title'
         ? sql`"artifacts"."title"`
         : query.sort === 'created'
@@ -374,34 +520,83 @@ export async function listArtifacts(
     ? [sql`${key} ASC`, sql`"artifacts"."id" ASC`]
     : [sql`${key} DESC`, sql`"artifacts"."id" DESC`]
 
-  const rows = await db
-    .select({
-      ...columns(userId, now),
-      role: visible.role.as('role'),
-      orgName: sql<string | null>`(SELECT o."name" FROM "orgs" o
+  const fields = {
+    ...columns(userId, now),
+    role: visible.role.as('role'),
+    orgName: sql<string | null>`(SELECT o."name" FROM "orgs" o
         WHERE o."id" = "artifacts"."org_id")`.as('org_name'),
-      orgKind: sql<string | null>`(SELECT o."kind" FROM "orgs" o
+    orgKind: sql<string | null>`(SELECT o."kind" FROM "orgs" o
         WHERE o."id" = "artifacts"."org_id")`.as('org_kind'),
-    })
+    // 下見の番号（TH-4）。同じ1つの文の中で、主キーで引く。**`json` の中身は読まない**（有るかだけ）。
+    previewRev: sql<number | null>`(SELECT p."rev" FROM "artifact_previews" p
+        WHERE p."artifact_id" = "artifacts"."id" AND p."json" IS NOT NULL AND p."v" = ${PREVIEW_VERSION})`.as(
+      'preview_rev',
+    ),
+    openedAt: openedAt.as('opened_at'),
+  }
+  const listed = db
+    .select(fields)
     .from(artifacts) // 別名を付けない（条件の中で "artifacts" という名前を使っている）
     .where(and(...where))
     .orderBy(...order)
     .limit(query.limit + 1)
+  // 項目のプロジェクト（T3c）は、頼まれたときだけ（MCP の一覧は、答えの形を変えない）。並べて切ったページの行にだけ引く
+  // （外側の文。条件の無い行まで引くと、項目の多い組織で一覧が遅くなる）。外側の WHERE は、SQLite が内側の文をまとめて
+  // しまわないため（LIMIT のある内側は、外側に WHERE があると平らにしない）。並びは内側と同じ。
+  type Listed = Awaited<typeof listed>[number] & { project: string | null }
+  let rows: Listed[]
+  if (!query.withProject) rows = (await listed).map((r) => ({ ...r, project: null }))
+  else {
+    const page = db
+      .select({
+        ...fields,
+        rawFolderId: sql<string | null>`"artifacts"."folder_id"`.as('raw_folder_id'),
+        sortKey: sql`${key}`.as('sort_key'),
+      })
+      .from(artifacts)
+      .where(and(...where))
+      .orderBy(...order)
+      .limit(query.limit + 1)
+      .as('page')
+    const picked = Object.fromEntries(
+      Object.keys(fields).map((k) => [k, page[k as keyof typeof fields]]),
+    ) as unknown as typeof fields
+    rows = await db
+      .select({
+        ...picked,
+        project: projectJsonSql(userId, sql`${page.rawFolderId}`, sql`${page.orgId}`).as('project_json'),
+      })
+      .from(page)
+      .where(sql`${page.id} IS NOT NULL`)
+      .orderBy(
+        ...(ascending
+          ? [sql`${page.sortKey} ASC`, sql`${page.id} ASC`]
+          : [sql`${page.sortKey} DESC`, sql`${page.id} DESC`]),
+      )
+  }
 
   const page = rows.slice(0, query.limit)
   const last = page[page.length - 1]
   const more = rows.length > query.limit && last !== undefined
   const sortValue = (r: (typeof rows)[number]): number | string =>
-    query.sort === 'pinned'
-      ? (r.pinnedAt ?? 0)
-      : query.sort === 'title'
-        ? r.title
-        : query.sort === 'created'
-          ? r.createdAt
-          : r.updatedAt
+    isStarredSort(query.sort)
+      ? (r.starredAt ?? 0)
+      : query.sort === 'opened'
+        ? (r.openedAt ?? 0)
+        : query.sort === 'title'
+          ? r.title
+          : query.sort === 'created'
+            ? r.createdAt
+            : r.updatedAt
   return {
     // 条件を通った行は、役割が必ず入っている（`visible.where` が、役割の無い行を落とす）。
-    items: page.map((r) => toArtifactView(r, r.role as ArtifactRole, publicOrigin)),
+    items: page.map((r) => {
+      const view = toArtifactView(r, r.role as ArtifactRole, publicOrigin)
+      if (query.withPreview) view.previewRev = r.previewRev === null ? null : Number(r.previewRev)
+      if (query.filter === 'recent' && r.openedAt !== null) view.openedAt = iso(Number(r.openedAt))
+      if (query.withProject) view.project = parseProject(r.project)
+      return view
+    }),
     ...(query.withOrg ? { orgs: orgsOfPage(page) } : {}),
     nextCursor: more ? encodeCursor({ s: query.sort, v: sortValue(last), id: last.id }) : null,
   }

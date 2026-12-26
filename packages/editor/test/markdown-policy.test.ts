@@ -241,7 +241,7 @@ describe('rules for what Markdown cannot say', () => {
     // An upper-case ID is the same attachment (IDs are made in lower case).
     expect(parseMarkdown(`![図](attachment:${ID.toUpperCase()})`)[0]).toEqual({
       type: 'image',
-      attrs: { id: null, attachment: ID, alt: '図' },
+      attrs: { id: null, attachment: ID, alt: '図', caption: null },
     })
   })
 

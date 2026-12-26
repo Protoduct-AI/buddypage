@@ -7,6 +7,7 @@
 import { Editor, Extension } from '@tiptap/core'
 import Collaboration, { isChangeOrigin } from '@tiptap/extension-collaboration'
 import CollaborationCaret from '@tiptap/extension-collaboration-caret'
+import { GapCursor } from '@tiptap/pm/gapcursor'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import {
   type EditorState,
@@ -28,11 +29,29 @@ import * as Y from 'yjs'
 import { type CommentAnchor, COMMENT_ANCHOR_VERSION, isCommentAnchor } from './anchor'
 import { editorOf } from './internal'
 import { HEADING_LEVELS, extensions } from './schema'
+import { newBlockId } from './ids'
 import { MAX_DEPTH } from './validate'
-import { type EditorNarrow, narrowHistoryProblem, narrowPlugin, narrowRules } from './narrow'
+import { type EditorNarrow, narrowHistoryProblem, narrowPlugin, narrowProblem, narrowRules } from './narrow'
 import { tabBody } from './tabs'
 import type { DocNode } from './types'
-import { isAttachmentId, isChipDate, isPersonId, MAX_ALT } from './rules'
+import { ID_TYPES, isAttachmentId, isChipDate, isGalleryColumns, isPersonId, MAX_ALT } from './rules'
+import {
+  calloutAt,
+  calloutFromEnter,
+  calloutToQuote,
+  convertQuote,
+  galleryFull,
+  galleryOfSelection,
+  joinWithNext,
+  moveInGallery,
+  quoteMarkerKind,
+  setCallout,
+  setGalleryColumns,
+  setImageCaption,
+  unsetCallout,
+  unwrapGallery,
+  wrapImagesInGallery,
+} from './rich-commands'
 import { type ChipOptions, chipKey, chipsPlugin, type MentionQuery } from './chips'
 import { attachReadOnlyKeys } from './readonly-keys'
 import { type DiagramOptions, diagramNodeViews } from './diagram-view'
@@ -73,6 +92,16 @@ export interface DocEditorOptions {
   labels?: {
     /** チェックリストの箱。`text` は項目の文字（空のこともある）、`checked` は済みか。 */
     checkbox?(text: string, checked: boolean): string
+    /**
+     * 囲みの種類の名前（TE-1。`note` などを、見る人の言語で）。囲みの左上に絵と一緒に出し、読み上げでも読まれる。
+     * 無ければ英語の名前（Note など）。
+     */
+    callout?(kind: string): string
+    /**
+     * 「囲みに変える」の小さなボタンの名前（TE-3。頭が `[!NOTE]` などの引用の前に、打てるときだけ出す）。`kind` は印の種類。
+     * 無ければ英語。
+     */
+    convertQuote?(kind: string): string
   }
   /**
    * 手元の1回の変更で入れてよい文字のバイト数（UTF-8）。越える変更（大きい貼り付けなど）は通さず、出来事
@@ -155,6 +184,12 @@ export type EditorCommand =
   | { type: 'setLink'; href: string }
   | { type: 'unsetLink' }
   | { type: 'insertTable'; rows: number; cols: number }
+  /**
+   * 言語つきのコードの塊を、文ごと1つの取引で入れる（TQ-12。スライドの本文のグラフ: 言語 `chart`）。いちばん外のブロックの
+   * 後ろに入れる（カーソルが空の段落なら、その段落を置き換える）。後ろに続きが無ければ空の段落を足して、カーソルをそこへ。
+   * 言語は英小文字・数字・`-` だけ、文は空でないこと（違えば false）。
+   */
+  | { type: 'insertCodeBlock'; language: string; source: string }
   | {
       type:
         | 'addRowBefore'
@@ -165,6 +200,11 @@ export type EditorCommand =
         | 'deleteColumn'
         | 'deleteTable'
     }
+  /**
+   * 表の中のカーソルを、表のすぐ後ろへ出す（TQ-12。表の中の Tab は次の升へ動くので、キーボードだけの人が欄の外へ Tab で
+   * 出られるように）。文書は変えない（後ろに段落が無ければ、表の後ろの隙間のカーソル）。表の中でなければ false。
+   */
+  | { type: 'leaveTable' }
   | { type: 'undo' | 'redo' }
   /** 今の選んだ所に文字を入れる（打鍵と同じ取引。読むだけのときは何もしない）。 */
   | { type: 'insertText'; text: string }
@@ -196,18 +236,51 @@ export type EditorCommand =
   | { type: 'insertMention'; person: string; from?: number; to?: number }
   /** 日付のチップを入れる（T2b-7）。`date` は `YYYY-MM-DD`（暦に無い日なら false）。範囲は insertMention と同じ。 */
   | { type: 'insertDate'; date: string; from?: number; to?: number }
+  /**
+   * 囲み（TE-3。rich-commands.ts）。`setCallout`: 囲みの中なら種類を変える、引用の中ならその引用を囲みにする（頭の
+   * `[!NOTE]` の印は消す）、ほかは選んだブロックを包む（表のセルの中は不可）。`unsetCallout`: 囲みを外す。
+   * `calloutToQuote`: 引用にする。
+   */
+  | { type: 'setCallout'; kind: string }
+  | { type: 'unsetCallout' | 'calloutToQuote' }
+  /** 選んでいる画像のキャプション（TE-3）。空なら外す。 */
+  | { type: 'setImageCaption'; caption: string }
+  /**
+   * 画像の横並び（TE-3）。`joinGallery`: 選んだ画像を次の画像と並べる。`unwrapGallery`: 並びをほどく。`galleryColumns`:
+   * 列の数（2〜6 か null＝自動）。`moveInGallery`: 選んだ画像を前（-1）・後ろ（1）へ。`wrapGallery`: ID が `blocks` の
+   * 続けて入れた画像を、並びにまとめる（「画像の並び」で何枚か選んだとき）。
+   */
+  | { type: 'joinGallery' | 'unwrapGallery' }
+  | { type: 'galleryColumns'; columns: number | null }
+  | { type: 'moveInGallery'; dir: -1 | 1 }
+  | { type: 'wrapGallery'; blocks: string[] }
+
+/**
+ * 画像を入れる所（`imageSpot()`）。`block` はブロックの ID。`replace` は、そのブロックが空の段落で、カーソルだけが
+ * あったとき（その段落を画像にする。打たれて空でなくなっていたら、後ろに入れる）。
+ */
+export interface ImageSpot {
+  block: string
+  replace: boolean
+}
 
 /** 選んでいる画像（T2b-5）。 */
 export interface SelectedImage {
+  /** 画像のブロックの ID（同じ画像を選んでいるかを比べる。無ければ null）。 */
+  block: string | null
   /** 添付の ID（形が合わなければ null）。 */
   attachment: string | null
   alt: string | null
+  /** キャプション（TE-3）。 */
+  caption: string | null
+  /** 並びの中なら、その並びの様子（TE-3）。`columns` は決めた列の数（null は自動）。 */
+  gallery: { index: number; count: number; columns: number | null } | null
 }
 
 /** 選んだ所で「入っている」状態（押されたボタンの表示用）。 */
 export type ActiveQuery =
   | { type: 'bold' | 'italic' | 'strike' | 'code' | 'link' }
-  | { type: 'paragraph' | 'bulletList' | 'orderedList' | 'taskList' | 'blockquote' | 'codeBlock' | 'table' }
+  | { type: 'paragraph' | 'bulletList' | 'orderedList' | 'taskList' | 'blockquote' | 'codeBlock' | 'table' | 'callout' }
   | { type: 'heading'; level: HeadingLevel }
 
 export type EditorEvent =
@@ -243,6 +316,8 @@ export type EditorEvent =
    * 自分の取り消し・やり直しでも出る（Y の UndoManager を通って同期の取引として戻るが、印 `isUndoRedoOperation` で分かる）。
    */
   | 'localEdit'
+  /** 囲みの頭（種類の名前）を押した（TE-3）。カーソルはその囲みの中に置いてある。画面は種類のメニューを開く。 */
+  | 'calloutMenu'
 
 export type { CommentAnchor } from './anchor'
 export { isCommentAnchor } from './anchor'
@@ -280,10 +355,24 @@ export interface DocEditor {
   /** 今その操作ができるか（ボタンを押せなくするため）。 */
   can(command: EditorCommand): boolean
   isActive(query: ActiveQuery): boolean
+  /** カーソルのある囲みの種類（囲みの外なら null。TE-3）。 */
+  calloutKind(): string | null
   /** 選んだ所のリンクの URL（あれば）。 */
   linkHref(): string | null
   /** 画像を1つ選んでいれば、その画像（T2b-5）。読むだけでも答える。 */
   selectedImage(): SelectedImage | null
+  /**
+   * 今の選んだ所を、画像を入れる所として覚える（何枚かまとめて上げるとき。2026-12-06 の直し）。ブロックの ID で持つので、
+   * 上げている間に人が打っても、ほかの人の変更が届いても、同じブロックを指す。ID のあるブロックに居なければ null。
+   */
+  imageSpot(): ImageSpot | null
+  /**
+   * `spot` の所に画像を入れ、次の画像を入れる所（今入れた画像のすぐ後ろ）を返す。入れられなければ null（`spot` は
+   * そのまま使える。失敗した1枚を飛ばして詰めるため）。`spot` が null か、そのブロックがもう無ければ、今の選んだ所に
+   * 入れる（`insertImage` と同じ）。人のカーソルは、まだ `spot` のブロックに居るときだけ画像の後ろへ動かす（ほかの所で
+   * 打っているカーソルを動かさない）。決まりは `run({ type: 'insertImage' })` と同じ（ID の形、読むだけの人）。
+   */
+  insertImageAt(spot: ImageSpot | null, attachment: string, alt?: string): ImageSpot | null
   /**
    * 文字を選んでいるときの、その範囲の画面の上の位置（浮く帯を置くため。T2a-6）。選んでいない（カーソルだけ）、
    * または位置を測れないときは null。
@@ -291,6 +380,11 @@ export interface DocEditor {
   selectionBox(): SelectionBox | null
   /** 文字を選んでいるか（カーソルだけなら false）。位置を測れなくても答える。 */
   hasSelection(): boolean
+  /**
+   * 本文の中の要素（押したリンクなど）の範囲を選ぶ。焦点は動かさない（スマホでキーボードを出さないため。2026-12-11）。
+   * 本文の外の要素なら false。
+   */
+  selectElement(element: Element): boolean
   setEditable(editable: boolean): void
   /** 編集する欄の読み上げの名前を替える（文書のタブの名前が変わったとき。T2b-9）。 */
   setLabel(label: string): void
@@ -336,6 +430,27 @@ export interface DocEditor {
 const MAX_TABLE = 50
 
 const encoder = new TextEncoder()
+
+/** その ID の節と位置（無ければ null）。 */
+function findBlock(doc: PMNode, id: string): { node: PMNode; pos: number } | null {
+  let found: { node: PMNode; pos: number } | null = null
+  doc.descendants((node, pos) => {
+    if (found) return false
+    if (node.attrs.id === id) {
+      found = { node, pos }
+      return false
+    }
+    return true
+  })
+  return found
+}
+
+/** 選んだ所のブロックの ID: 選んでいる節（画像など）か、選んだ範囲の終わりを含む字のかたまり。 */
+function selectionBlock(sel: Selection): string | null {
+  if (sel instanceof NodeSelection) return typeof sel.node.attrs.id === 'string' ? sel.node.attrs.id : null
+  const { parent } = sel.$to
+  return parent.isTextblock && typeof parent.attrs.id === 'string' ? parent.attrs.id : null
+}
 
 /** その位置を含む、いちばん近い ID つきの節の ID（ブロック・項目・セル）。 */
 function blockIdAt(doc: PMNode, pos: number): string | null {
@@ -636,6 +751,225 @@ function commentMarksPlugin(isRemote: (tr: Transaction) => boolean, changed: () 
 
 // ---- 画像（T2a-7） ----------------------------------------------------------------------------
 
+/** 囲みの種類の、英語の名前（`labels.callout` が無いとき）。 */
+const CALLOUT_NAMES: Record<string, string> = {
+  note: 'Note',
+  tip: 'Tip',
+  important: 'Important',
+  warning: 'Warning',
+  caution: 'Caution',
+}
+
+/**
+ * 囲みの描き方（TE-1）。左上に、絵（飾り。読み上げない）と種類の名前を出す。名前は文書に入れない（見る人の言語で）。
+ * 中身は、その下の欄（contentDOM）。種類を変える道具は段2（TE-3）。
+ */
+function calloutNodeView(label: (kind: string) => string, onHead: (view: EditorView, pos: number) => void) {
+  return (node: PMNode, view: EditorView, getPos: () => number | undefined): NodeView => {
+    const dom = document.createElement('div')
+    dom.className = 'doc-callout'
+    dom.setAttribute('role', 'note')
+    const head = document.createElement('div')
+    head.className = 'doc-callout-head'
+    head.contentEditable = 'false'
+    const icon = document.createElement('span')
+    icon.className = 'doc-callout-icon'
+    icon.setAttribute('aria-hidden', 'true')
+    const name = document.createElement('span')
+    name.className = 'doc-callout-name'
+    head.append(icon, name)
+    const body = document.createElement('div')
+    body.className = 'doc-callout-body'
+    dom.append(head, body)
+    // 頭を押すと、種類のメニュー（TE-3。画面が開く）。打てるときだけ。キーボードでは道具の帯の「囲み」から同じことができる。
+    head.addEventListener('mousedown', (event) => {
+      if (!view.editable || event.button !== 0) return
+      event.preventDefault()
+      const pos = getPos()
+      if (typeof pos === 'number') onHead(view, pos)
+    })
+    const show = (next: PMNode) => {
+      const kind = typeof next.attrs.kind === 'string' && next.attrs.kind in CALLOUT_NAMES ? next.attrs.kind : 'note'
+      dom.dataset.callout = kind
+      name.textContent = label(kind)
+    }
+    show(node)
+    return {
+      dom,
+      contentDOM: body,
+      update(next) {
+        if (next.type !== node.type) return false
+        show(next)
+        return true
+      },
+      // 頭（名前と絵）の中の変化は、文書の変更ではない。
+      ignoreMutation: (m) => head.contains(m.target as Node),
+    }
+  }
+}
+
+/**
+ * 「囲みに変える」（TE-3。SPEC 4.1 前の文書の直し）: 1つ目の段落が `[!NOTE]` などで始まる引用の頭に、小さなボタンを置く。
+ * 打てる画面にだけ見せる（CSS）。押すと印の文字を除いて囲みにする（1回の取引。取り消せる）。ボタンは本文の外の飾り（文書には入らない）。
+ */
+function convertQuotePlugin(label: (kind: string) => string): Plugin {
+  return new Plugin<DecorationSet | null>({
+    key: new PluginKey('convertQuote'),
+    // 印のある引用を探すのは、中身が変わった時だけ（カーソルを動かすだけの取引では、前の答えを使う）。
+    state: {
+      init: (_, state) => convertButtons(state.doc, label),
+      apply: (tr, old) => (tr.docChanged ? convertButtons(tr.doc, label) : old),
+    },
+    props: {
+      decorations(state) {
+        return this.getState(state) ?? null
+      },
+    },
+  })
+}
+
+function convertButtons(doc: PMNode, label: (kind: string) => string): DecorationSet | null {
+  const found: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'blockquote') {
+      const kind = quoteMarkerKind(node)
+      if (kind) {
+        found.push(
+          Decoration.widget(pos + 1, (view, getPos) => convertButton(view, getPos, kind, label(kind)), {
+            side: -1,
+            key: `convert-${kind}`,
+            ignoreSelection: true,
+            stopEvent: () => true,
+          }),
+        )
+      }
+    }
+    return node.isBlock && !node.isTextblock
+  })
+  return found.length > 0 ? DecorationSet.create(doc, found) : null
+}
+
+function convertButton(view: EditorView, getPos: () => number | undefined, kind: string, text: string): HTMLElement {
+  const wrap = document.createElement('div')
+  wrap.className = 'doc-convert-quote'
+  wrap.contentEditable = 'false'
+  wrap.dataset.kind = kind
+  // 打てない画面では CSS で隠す（`.ProseMirror[contenteditable="false"]`。打てる・打てないは後から変わるため）。
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'doc-convert-quote-button'
+  button.textContent = text
+  button.addEventListener('mousedown', (event) => event.preventDefault())
+  button.addEventListener('click', () => {
+    const at = getPos()
+    if (typeof at !== 'number' || !view.editable) return
+    const tr = view.state.tr
+    if (convertQuote(tr, at - 1)) view.dispatch(tr.scrollIntoView())
+    view.focus()
+  })
+  wrap.append(button)
+  return wrap
+}
+
+/**
+ * 空のタブを開いただけでは書かない（TQ-12）。UniqueID は、最初の同期の取引で ID の無い節に ID を付ける。タブが空だと、
+ * 付く先はエディターが仮に置いた空の段落だけで、ID が付くと同期がそれを部屋に書く（スライドの空のノートの欄を開くたびに
+ * 書きかけができ、版が増える）。タブが空の間は、その ID 付けの取引だけを通さず、この画面で最初に打った取引の後に付ける。
+ */
+function emptyTabStaysEmptyPlugin(fragment: Y.XmlFragment, isRemote: (tr: Transaction) => boolean): Plugin {
+  let held = false
+  return new Plugin({
+    key: new PluginKey('emptyTabStaysEmpty'),
+    filterTransaction: (tr) => {
+      if (tr.getMeta('__uniqueIDTransaction') !== true || fragment.length > 0) return true
+      held = true
+      return false
+    },
+    appendTransaction: (trs, _old, state) => {
+      if (!held || !trs.some((tr) => tr.docChanged && !isRemote(tr))) return null
+      held = false
+      const tr = state.tr
+      state.doc.descendants((node, pos) => {
+        if (ID_TYPES.includes(node.type.name) && node.attrs.id == null)
+          tr.setNodeMarkup(pos, undefined, { ...node.attrs, id: newBlockId() })
+      })
+      // 打った変更と同じ取り消しの一歩にする（addToHistory=false にすると、y-tiptap が打った分ごと履歴から外す）。
+      return tr.steps.length > 0 ? tr : null
+    },
+  })
+}
+
+/**
+ * 並びの片づけ（TE-1。SPEC_doc_rich_v01 5.1）: 自分の編集が触った並びだけを見て、空になった並びを消し、1枚だけの並びを
+ * ふつうの画像に戻す。相手の編集（Yjs から来た取引）と、自分の編集が触っていない並びには当てない: 2人が同時に戻すと
+ * 画像が2つになるため（相手が残した1枚の並びは、そのまま。決まりに合い、読む側は1枚をふつうの画像として描く）。
+ * 自分の取り消し・やり直しも Yjs から来るので、片づけない。
+ * 残るリスク: 戻す時に、同じ瞬間に相手がその並びに足した画像やキャプションの変更は、戻した後の画像には入らない。また、
+ * 2人が同時に、同じ2枚の並びから別々の画像を消すと、2人とも「1枚の並び」を見て戻すので、合わせると並びは空になり、戻した
+ * 画像が2つ残る（消したはずの画像が戻る。どちらも決まりに合い、文書は壊れない。人が見て消し直す）。
+ */
+function galleryTidyPlugin(isRemote: (tr: Transaction) => boolean): Plugin {
+  return new Plugin({
+    key: new PluginKey('galleryTidy'),
+    appendTransaction: (trs, _old, state) => {
+      // 自分の取引が変えた範囲（最後の文書の位置に直したもの）。
+      const ranges: [number, number][] = []
+      trs.forEach((tr, i) => {
+        if (!tr.docChanged || isRemote(tr)) return
+        tr.mapping.maps.forEach((map, j) => {
+          map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+            let from = newStart
+            let to = newEnd
+            for (let k = j + 1; k < tr.mapping.maps.length; k++) {
+              from = tr.mapping.maps[k]!.map(from, -1)
+              to = tr.mapping.maps[k]!.map(to, 1)
+            }
+            for (let m = i + 1; m < trs.length; m++) {
+              from = trs[m]!.mapping.map(from, -1)
+              to = trs[m]!.mapping.map(to, 1)
+            }
+            ranges.push([from, to])
+          })
+        })
+      })
+      if (ranges.length === 0) return null
+      const found = new Map<number, PMNode>()
+      const size = state.doc.content.size
+      for (const [a, b] of ranges) {
+        const from = Math.max(0, Math.min(a, size))
+        const to = Math.max(from, Math.min(b, size))
+        // 範囲を包む並び（中の画像を消した・足した）。
+        const $from = state.doc.resolve(from)
+        for (let d = $from.depth; d > 0; d--) {
+          const node = $from.node(d)
+          if (node.type.name === 'gallery') {
+            if (node.childCount <= 1) found.set($from.before(d), node)
+            break
+          }
+        }
+        // 範囲の中の並び（文字の塊の中には、もぐらない）。
+        if (to > from) {
+          state.doc.nodesBetween(from, to, (node, pos) => {
+            if (node.type.name === 'gallery') {
+              if (node.childCount <= 1) found.set(pos, node)
+              return false
+            }
+            return !node.isTextblock
+          })
+        }
+      }
+      if (found.size === 0) return null
+      const tr = state.tr
+      for (const pos of [...found.keys()].sort((x, y) => y - x)) {
+        const node = found.get(pos)!
+        if (node.childCount === 0) tr.delete(pos, pos + node.nodeSize)
+        else tr.replaceWith(pos, pos + node.nodeSize, node.child(0))
+      }
+      return tr.docChanged ? tr : null
+    },
+  })
+}
+
 /** 画像のファイルだけ（貼り付け・落としたものから）。 */
 function imageFiles(list: FileList | null | undefined): File[] {
   return Array.from(list ?? []).filter((f) => f.type.startsWith('image/'))
@@ -655,8 +989,11 @@ function imageNodeView(images: NonNullable<DocEditorOptions['images']>) {
     img.decoding = 'async'
     img.loading = 'lazy'
     img.referrerPolicy = 'no-referrer'
-    const broken = document.createElement('figcaption')
+    const broken = document.createElement('div')
     broken.className = 'doc-image-broken'
+    // キャプション（TE-1）: 文字としてだけ描く（HTML にしない）。無ければ置かない。
+    const caption = document.createElement('figcaption')
+    caption.className = 'doc-image-caption'
     dom.append(img, broken)
     let current: PMNode | null = null
     const markBroken = () => {
@@ -672,6 +1009,11 @@ function imageNodeView(images: NonNullable<DocEditorOptions['images']>) {
     const show = (next: PMNode) => {
       const same = current !== null && current.attrs.attachment === next.attrs.attachment
       current = next
+      const text = typeof next.attrs.caption === 'string' ? next.attrs.caption : ''
+      if (text) {
+        caption.textContent = text
+        if (!caption.isConnected) dom.append(caption)
+      } else caption.remove()
       const id = next.attrs.attachment
       const alt = typeof next.attrs.alt === 'string' ? next.attrs.alt : ''
       img.alt = alt
@@ -737,7 +1079,33 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
   const caret = options.caret
   const chips = options.chips ? chipsPlugin(options.chips, () => emit('mention')) : null
   const diagrams = options.diagrams ? diagramNodeViews(options.diagrams) : null
+  const calloutLabel = options.labels?.callout ?? ((kind: string) => CALLOUT_NAMES[kind] ?? kind)
+  const convertLabel =
+    options.labels?.convertQuote ?? ((kind: string) => `Make this a ${CALLOUT_NAMES[kind] ?? kind} callout`)
+  // 囲みの頭を押した: カーソルを囲みの中身の頭に置いて、画面に知らせる。
+  const openCalloutMenu = (view: EditorView, pos: number) => {
+    const node = view.state.doc.nodeAt(pos)
+    if (node?.type.name !== 'callout') return
+    const sel = Selection.findFrom(view.state.doc.resolve(pos + 1), 1, true)
+    if (sel) view.dispatch(view.state.tr.setSelection(sel))
+    emit('calloutMenu')
+  }
   const extra = [
+    // 囲み（TE-1）: 種類の名前と絵を、見る人の言語で描く。
+    Extension.create({
+      name: 'calloutView',
+      addProseMirrorPlugins: () => [
+        new Plugin({
+          key: new PluginKey('calloutView'),
+          props: { nodeViews: { callout: calloutNodeView(calloutLabel, openCalloutMenu) } },
+        }),
+        convertQuotePlugin(convertLabel),
+      ],
+      // 引用の1つ目の段落に `[!NOTE]` などだけを打って Enter: 引用が囲みになる（TE-3）。
+      addKeyboardShortcuts: () => ({
+        Enter: ({ editor: ed }) => ed.isEditable && ed.commands.command(({ tr }) => calloutFromEnter(tr)),
+      }),
+    }),
     ...(diagrams
       ? [
           Extension.create({
@@ -788,6 +1156,16 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
     Extension.create({
       name: 'keepCaret',
       addProseMirrorPlugins: () => [keepCaretPlugin((tr) => isRemote(tr))],
+    }),
+    Extension.create({
+      name: 'galleryTidy',
+      addProseMirrorPlugins: () => [galleryTidyPlugin((tr) => isRemote(tr))],
+    }),
+    Extension.create({
+      name: 'emptyTabStaysEmpty',
+      addProseMirrorPlugins: () => [
+        emptyTabStaysEmptyPlugin(tabBody(options.doc, options.tabId), (tr) => isRemote(tr)),
+      ],
     }),
     Extension.create({
       name: 'commentMarks',
@@ -975,6 +1353,9 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
     })
     return ok
   }
+  // insertImageAt が、insertImage の間だけ渡す値（覚えた所）と、入れた画像の位置。
+  let imageSpotNow: ImageSpot | null = null
+  let insertedAt: number | null = null
   // biome-ignore lint/suspicious/noExplicitAny: Tiptap の chain の型は操作の組ごとに違う。このファイルの中だけに閉じる
   const build = (c: EditorCommand, base: any): any => {
     switch (c.type) {
@@ -1014,6 +1395,35 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
           cols: Math.min(MAX_TABLE, Math.max(1, Math.floor(c.cols))),
           withHeaderRow: true,
         })
+      case 'insertCodeBlock':
+        return base.command(({ tr, state }: { tr: Transaction; state: EditorState }) => {
+          const type = state.schema.nodes.codeBlock
+          const paragraph = state.schema.nodes.paragraph
+          if (!type || !paragraph || c.source.length === 0 || !/^[a-z0-9-]{1,40}$/.test(c.language)) return false
+          const node = type.create({ language: c.language }, state.schema.text(c.source))
+          const { $to } = tr.selection
+          let at: number
+          if ($to.depth === 0) {
+            at = tr.selection.to
+            if (!tr.doc.canReplaceWith($to.index(), $to.index(), type)) return false
+            tr.insert(at, node)
+          } else {
+            const top = $to.before(1)
+            const end = $to.after(1)
+            const block = tr.doc.nodeAt(top)
+            if (block?.type === paragraph && block.content.size === 0 && tr.selection.empty) {
+              tr.replaceWith(top, end, node)
+              at = top
+            } else {
+              tr.insert(end, node)
+              at = end
+            }
+          }
+          const after = at + node.nodeSize
+          if (tr.doc.resolve(after).nodeAfter === null) tr.insert(after, paragraph.create())
+          tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(after + 1, tr.doc.content.size))))
+          return true
+        })
       case 'addRowBefore':
       case 'addRowAfter':
       case 'addColumnBefore':
@@ -1022,6 +1432,18 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
       case 'deleteColumn':
       case 'deleteTable':
         return base[c.type]()
+      case 'leaveTable':
+        return base.command(({ tr }: { tr: Transaction }) => {
+          const { $head } = tr.selection
+          for (let d = $head.depth; d > 0; d--) {
+            if ($head.node(d).type.name !== 'table') continue
+            const $after = tr.doc.resolve($head.after(d))
+            const next = Selection.findFrom($after, 1, true)
+            tr.setSelection(next ?? new GapCursor($after))
+            return true
+          }
+          return false
+        })
       case 'insertText':
         // HTML として読まない（文字のまま入れる）。
         return base.command(({ tr }: { tr: Transaction }) => {
@@ -1053,19 +1475,38 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
             const $from = tr.doc.resolve(from)
             const $end = tr.doc.resolve(to)
             if ($from.parent !== $end.parent) return null
+            // 表のセルにも置ける（TE-1。セルの中身は段落か画像）。満ちた並び（24 枚）には入れない（並びの後ろに入れる）。
+            if (galleryFull($from.parent)) return null
             if (!$from.parent.canReplaceWith($from.index(), $end.index(), type)) return null
             tr.replaceWith(from, to, node)
             return from
           }
           let at: number | null = null
-          if ($to.parent.isTextblock && $to.depth > 0) {
+          // 覚えた所（insertImageAt）。そのブロックが残っていれば、その所に入れる。無くなっていれば、今の選んだ所。
+          const spot = imageSpotNow ? findBlock(tr.doc, imageSpotNow.block) : null
+          // 人のカーソルを画像の後ろへ動かすか: 覚えた所を使わないとき（今までどおり）と、カーソルがまだそのブロックに
+          // 居るときだけ。ほかの所で打っているカーソルは動かさない（取引の写し替えで、同じ字の間に残る）。
+          const follow = !spot || selectionBlock(tr.selection) === imageSpotNow?.block
+          if (spot) {
+            const end = spot.pos + spot.node.nodeSize
+            if (imageSpotNow?.replace && spot.node.isTextblock && spot.node.content.size === 0)
+              at = tryAt(spot.pos, end)
+            if (at === null) at = tryAt(end, end)
+            // 入らなければ、内から外へ、包む節の後ろを順に試す（囲みの中の満ちた並びなら、並びの後ろで、囲みの中に残る）。
+            const $spot = tr.doc.resolve(spot.pos)
+            for (let d = $spot.depth; at === null && d > 0; d--) at = tryAt($spot.after(d), $spot.after(d))
+          } else if ($to.parent.isTextblock && $to.depth > 0) {
             if ($to.parent.content.size === 0 && tr.selection.empty) at = tryAt($to.before(), $to.after())
             else at = tryAt($to.after(), $to.after())
           } else {
             at = tryAt(tr.selection.to, tr.selection.to)
+            // 満ちた並びの中の画像を選んでいた: その並びの後ろ。
+            if (at === null && $to.parent.type.name === 'gallery' && $to.depth > 0) at = tryAt($to.after(), $to.after())
           }
-          if (at === null && $to.depth > 0) at = tryAt($to.after(1), $to.after(1))
+          if (at === null && !spot && $to.depth > 0) at = tryAt($to.after(1), $to.after(1))
           if (at === null) return false
+          // insertImageAt が、入れた画像の ID（UniqueID が取引の後に付ける）を読む所。後の段落の足しは、この前を動かさない。
+          insertedAt = at
           // 画像の後ろに続きが無ければ、空の段落を足して、そこにカーソルを置く（画像を選んだままにすると、次に打った字で
           // 画像が置き換わるため）。
           const after = at + node.nodeSize
@@ -1077,10 +1518,12 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
             $after.parent.canReplaceWith($after.index(), $after.index(), paragraph)
           ) {
             tr.insert(after, paragraph.create())
+            if (!follow) return true
             tr.setSelection(TextSelection.create(tr.doc, after + 1))
             tr.scrollIntoView()
             return true
           }
+          if (!follow) return true
           tr.setSelection(Selection.near(tr.doc.resolve(Math.min(after, tr.doc.content.size)), 1))
           tr.scrollIntoView()
           return true
@@ -1126,6 +1569,24 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
           tr.scrollIntoView()
           return true
         })
+      case 'setCallout':
+        return base.command(({ tr }: { tr: Transaction }) => setCallout(tr, c.kind))
+      case 'unsetCallout':
+        return base.command(({ tr }: { tr: Transaction }) => unsetCallout(tr))
+      case 'calloutToQuote':
+        return base.command(({ tr }: { tr: Transaction }) => calloutToQuote(tr))
+      case 'setImageCaption':
+        return base.command(({ tr }: { tr: Transaction }) => setImageCaption(tr, c.caption))
+      case 'joinGallery':
+        return base.command(({ tr }: { tr: Transaction }) => joinWithNext(tr))
+      case 'unwrapGallery':
+        return base.command(({ tr }: { tr: Transaction }) => unwrapGallery(tr))
+      case 'galleryColumns':
+        return base.command(({ tr }: { tr: Transaction }) => setGalleryColumns(tr, c.columns))
+      case 'moveInGallery':
+        return base.command(({ tr }: { tr: Transaction }) => moveInGallery(tr, c.dir))
+      case 'wrapGallery':
+        return base.command(({ tr }: { tr: Transaction }) => wrapImagesInGallery(tr, c.blocks))
       case 'undo':
         return base.undo()
       case 'redo':
@@ -1133,7 +1594,48 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
     }
   }
 
+  /** 取引を作るだけで当てずに、狭めの決まりの外へ増えないかを見る（`can` 用）。作れなければ false。 */
+  const narrowDryRun = (command: EditorCommand): boolean => {
+    const narrow = options.narrow
+    if (!narrow) return true
+    try {
+      const tr = editor.state.tr
+      // 始めの取引を渡した chain は、当てない（Tiptap の CommandManager。dispatch はあるので、取引は作られる）。
+      const manager = (
+        editor as unknown as { commandManager: { createChain(tr: Transaction, dispatch: boolean): unknown } }
+      ).commandManager
+      if (!build(command, manager.createChain(tr, true)).run()) return false
+      if (!tr.docChanged) return true
+      return narrowProblem(editor.state.doc, tr.doc, narrow) === null
+    } catch {
+      return true
+    }
+  }
+
   const api: DocEditor = {
+    imageSpot() {
+      const sel = editor.state.selection
+      const block = selectionBlock(sel)
+      if (!block) return null
+      const { parent } = sel.$to
+      const replace = !(sel instanceof NodeSelection) && sel.empty && parent.isTextblock && parent.content.size === 0
+      return { block, replace }
+    },
+    insertImageAt(spot, attachment, alt) {
+      imageSpotNow = spot
+      insertedAt = null
+      try {
+        if (!api.run({ type: 'insertImage', attachment, ...(alt === undefined ? {} : { alt }) })) return null
+        const node = insertedAt === null ? null : editor.state.doc.nodeAt(insertedAt)
+        const id = node?.type.name === 'image' ? node.attrs.id : null
+        // ID が読めなければ（起きない道）、空の ID を返す。次の画像は今のカーソルの所に入る（imageSpot() を返しても同じ）。
+        // 後ろに字のある段落が続くときは、その段落の後ろに入り、並びは保てない。守るなら insertedAt の位置を覚える形が要る。
+        return { block: typeof id === 'string' ? id : '', replace: false }
+      } finally {
+        imageSpotNow = null
+        insertedAt = null
+      }
+    },
     run(command) {
       // 閲覧・コメントの人は、操作を通しても文書を変えられない。
       if (!editor.isEditable) return false
@@ -1166,11 +1668,20 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
       if (command.type === 'removeImages' && !isAttachmentId(command.attachment.toLowerCase())) return false
       if (!editor.isEditable) return false
       if ((command.type === 'setLink' || command.type === 'insertLink') && !linkAllowedHere()) return false
-      return Boolean(build(command, editor.can().chain()).run())
+      if (!build(command, editor.can().chain()).run()) return false
+      // 狭めた欄（narrow）: 実際に作った取引が、決まりの外へ増やすなら、押せない（表の9行め・2つめのグラフなど。TQ-12）。
+      // 取り消し・やり直しは、行う時に数える（narrowHistoryProblem）。
+      if (options.narrow && command.type !== 'undo' && command.type !== 'redo') return narrowDryRun(command)
+      return true
     },
     isActive(query) {
       if (query.type === 'heading') return editor.isActive('heading', { level: query.level })
       return editor.isActive(query.type)
+    },
+    calloutKind() {
+      const found = calloutAt(editor.state.selection)
+      const kind = found?.node.attrs.kind
+      return typeof kind === 'string' ? kind : null
     },
     linkHref() {
       const href = editor.getAttributes('link').href
@@ -1179,14 +1690,42 @@ export function createDocEditor(options: DocEditorOptions): DocEditor {
     selectedImage() {
       const sel = editor.state.selection
       if (!(sel instanceof NodeSelection) || sel.node.type.name !== 'image') return null
-      const { attachment, alt } = sel.node.attrs as { attachment?: unknown; alt?: unknown }
+      const { id, attachment, alt, caption } = sel.node.attrs as {
+        id?: unknown
+        attachment?: unknown
+        alt?: unknown
+        caption?: unknown
+      }
+      const g = galleryOfSelection(sel)
       return {
+        block: typeof id === 'string' && id ? id : null,
         attachment: typeof attachment === 'string' && isAttachmentId(attachment) ? attachment : null,
         alt: typeof alt === 'string' ? alt : null,
+        caption: typeof caption === 'string' ? caption : null,
+        gallery: g
+          ? {
+              index: g.index,
+              count: g.node.childCount,
+              columns: isGalleryColumns(g.node.attrs.columns) ? g.node.attrs.columns : null,
+            }
+          : null,
       }
     },
     hasSelection() {
       return !editor.state.selection.empty
+    },
+    selectElement(element) {
+      if (editor.isDestroyed || !editor.view.dom.contains(element) || element === editor.view.dom) return false
+      try {
+        const from = editor.view.posAtDOM(element, 0)
+        const to = editor.view.posAtDOM(element, element.childNodes.length)
+        if (from >= to) return false
+        const { doc } = editor.state
+        editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(doc, from, to)))
+        return true
+      } catch {
+        return false
+      }
     },
     selectionBox() {
       const { from, to, empty } = editor.state.selection

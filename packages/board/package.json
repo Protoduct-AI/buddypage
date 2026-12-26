@@ -10,7 +10,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "test": "bun test",
-    "metrics": "bun scripts/build-font-metrics.ts"
+    "metrics": "bun scripts/build-font-metrics.ts",
+    "icons": "bun scripts/build-icons.ts"
   },
   "dependencies": {
     "@app/shared": "workspace:*",

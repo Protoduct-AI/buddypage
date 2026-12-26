@@ -15,6 +15,12 @@ export interface KindUi {
   /** 画面の中の道の頭の字（`/<path>/:id`）。開く画面が無い種類は、文書の道（今までと同じ）。 */
   path: string
   icon: LucideIcon
+  /**
+   * 種類の色（2026-12-06 本人「わかりやすく色つけて」）。どこでも同じ種類は同じ色: 一覧の行・左のメニュー・ごみ箱・上の帯の
+   * 種類の絵（icon）と、「新しく作る」の札の地（tile）。値はトークン（tokens.css の --color-kind-*。明るい・暗い）。
+   * 色だけで区別させない（名前はいつも出す）。Tailwind が拾えるよう、クラスは丸ごと書く。
+   */
+  tone: { icon: string; tile: string }
   /** 種類の名前。 */
   label: MessageKey
   /** 題が空のときの名前。 */
@@ -29,6 +35,10 @@ export const KIND_UI: Readonly<Record<ShownKind, KindUi>> = {
   doc: {
     path: 'd',
     icon: FileText,
+    tone: {
+      icon: 'text-(--color-kind-doc)',
+      tile: 'bg-(--color-kind-doc-wash) group-hover:bg-(--color-kind-doc-wash-hover)',
+    },
     label: 'kind.doc',
     untitled: 'frame.untitled.doc',
     createDesc: 'list.tile.doc.desc',
@@ -37,6 +47,10 @@ export const KIND_UI: Readonly<Record<ShownKind, KindUi>> = {
   board: {
     path: 'b',
     icon: Shapes,
+    tone: {
+      icon: 'text-(--color-kind-board)',
+      tile: 'bg-(--color-kind-board-wash) group-hover:bg-(--color-kind-board-wash-hover)',
+    },
     label: 'kind.board',
     untitled: 'frame.untitled.board',
     createDesc: 'list.tile.board.desc',
@@ -45,6 +59,10 @@ export const KIND_UI: Readonly<Record<ShownKind, KindUi>> = {
   slides: {
     path: 'l',
     icon: Presentation,
+    tone: {
+      icon: 'text-(--color-kind-slides)',
+      tile: 'bg-(--color-kind-slides-wash) group-hover:bg-(--color-kind-slides-wash-hover)',
+    },
     label: 'kind.slides',
     untitled: 'frame.untitled.slides',
     createDesc: 'list.tile.slides.desc',
@@ -53,6 +71,10 @@ export const KIND_UI: Readonly<Record<ShownKind, KindUi>> = {
   sheet: {
     path: 't',
     icon: Table2,
+    tone: {
+      icon: 'text-(--color-kind-sheet)',
+      tile: 'bg-(--color-kind-sheet-wash) group-hover:bg-(--color-kind-sheet-wash-hover)',
+    },
     label: 'kind.sheet',
     untitled: 'frame.untitled.sheet',
     createDesc: 'list.tile.sheet.desc',
@@ -62,6 +84,10 @@ export const KIND_UI: Readonly<Record<ShownKind, KindUi>> = {
   page: {
     path: 'p',
     icon: AppWindow,
+    tone: {
+      icon: 'text-(--color-kind-page)',
+      tile: 'bg-(--color-kind-page-wash) group-hover:bg-(--color-kind-page-wash-hover)',
+    },
     label: 'kind.page',
     untitled: 'frame.untitled.page',
     createDesc: 'list.tile.page.desc',

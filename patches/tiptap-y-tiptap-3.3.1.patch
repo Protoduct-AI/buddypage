@@ -1,0 +1,30 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index c0c4c65b0e1f3a6b4e44e021ccbd81bce0f9ab7d..76b0d621e40083e1eaced77d0b43c442a8d69c10 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -902,6 +902,10 @@ const createTypeFromElementNode = (node, meta) => {
+ 		if (val !== null && key !== "ychange") type.setAttribute(key, val);
+ 	}
+ 	type.insert(0, normalizePNodeContent(node).map((n) => createTypeFromTextOrElementNode(n, meta)));
++	// BuddyPage patch: an empty textblock gets one empty Y.XmlText, so two people who type the first characters at once
++	// write into the same Y.XmlText (two texts are later merged by copy-and-delete on both sides, which duplicates or drops
++	// characters). Same shape as the "keep the text type alive" path of updateYFragment.
++	if (node.isTextblock && node.childCount === 0) type.insert(0, [new yjs.XmlText()]);
+ 	meta.mapping.set(type, node);
+ 	return type;
+ };
+diff --git a/dist/index.js b/dist/index.js
+index 186b363b7d87eb2e935882ca3b72919378df1041..aa65598ad27c3c919a6ece4523425fecc615a120 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -869,6 +869,10 @@ const createTypeFromElementNode = (node, meta) => {
+ 		if (val !== null && key !== "ychange") type.setAttribute(key, val);
+ 	}
+ 	type.insert(0, normalizePNodeContent(node).map((n) => createTypeFromTextOrElementNode(n, meta)));
++	// BuddyPage patch: an empty textblock gets one empty Y.XmlText, so two people who type the first characters at once
++	// write into the same Y.XmlText (two texts are later merged by copy-and-delete on both sides, which duplicates or drops
++	// characters). Same shape as the "keep the text type alive" path of updateYFragment.
++	if (node.isTextblock && node.childCount === 0) type.insert(0, [new Y.XmlText()]);
+ 	meta.mapping.set(type, node);
+ 	return type;
+ };

@@ -403,6 +403,20 @@ describe('login gate — order of the two checks', () => {
     expect(await (await gated.request('/x')).json()).toEqual(body)
   })
 
+  test('too many new sign-ups from one network gets 429 signup_limited with Retry-After (TU-6)', async () => {
+    const { gated } = gateWith({
+      verifyApiKey: async () => ({ ok: false, reason: 'anonymous' }),
+      currentPerson: async () => ({ ok: false, reason: 'signup_limited' }),
+    })
+    const res = await gated.request('/x')
+    expect(res.status).toBe(429)
+    expect(res.headers.get('retry-after')).toBe('3600')
+    const body = (await res.json()) as { error: string; message: string; fix: string }
+    expect(body.error).toBe('signup_limited')
+    expect(body.message).toContain('from your network')
+    expect(body.fix).toContain('Wait about an hour')
+  })
+
   test('a key-shaped Bearer goes to the API-key check only; the session check is never called', async () => {
     const { gated, calls } = gateWith({
       verifyApiKey: async () => ({ ok: true, person: keyPerson }),

@@ -1,11 +1,13 @@
 // 画面のテスト用の、手元だけの API（T1-5a の経路の形をまねる）と、画面を道つきで描く道具。
 // 本体からは読み込まない（テストだけが使う）。
+import type { OrgAllowance } from '@app/shared'
 import { act, render } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, useParams } from 'react-router'
 import { Toaster } from '@/components/ui/sonner'
 import { AppLayout } from '@/shell/nav'
 import { TrashPage } from '@/shell/trash'
 import { resetCurrentOrg } from '@/lib/current-org'
+import { resetMemo } from '@/lib/memo'
 import type { ArtifactItem, Folder, ListedOrg, TrashItem } from './api'
 import { ListPage } from './index'
 
@@ -31,8 +33,7 @@ export function artifact(fields: Partial<ArtifactItem> = {}): ArtifactItem {
     folderId: null,
     role: 'owner',
     owner: { id: ME.id, name: ME.name, avatarUrl: null },
-    pinned: false,
-    pinnedAt: null,
+    starred: false,
     metaRev: 1,
     sharing: 'private',
     url: `http://localhost/${kind === 'board' ? 'b' : 'd'}/${id}`,
@@ -52,7 +53,15 @@ export interface FakeOrgs {
 }
 
 export function fakeServer(
-  start: { items?: ArtifactItem[]; folders?: Folder[]; trash?: TrashItem[]; pageSize?: number; orgs?: FakeOrgs } = {},
+  start: {
+    items?: ArtifactItem[]
+    folders?: Folder[]
+    trash?: TrashItem[]
+    pageSize?: number
+    orgs?: FakeOrgs
+    /** `GET /api/folders` の `projectsMode`（SPEC_projects v10）。無ければ、欄の無い古いサーバーの答え（`off` と同じ）。 */
+    projectsMode?: string
+  } = {},
 ) {
   const store = {
     items: start.items ?? [],
@@ -67,6 +76,16 @@ export function fakeServer(
     fail: 0,
     /** 一覧の1ページの数（ページ送りのテスト用）。 */
     pageSize: start.pageSize ?? 100,
+    /** `GET /api/org/limits` の答え（左のメニューの保存容量）。null なら口の無いサーバー（404）。 */
+    limits: null as OrgAllowance | null,
+    /** `GET /api/folders` の `projectsMode`。undefined なら欄を出さない。 */
+    projectsMode: start.projectsMode as string | undefined,
+    /** これが入っていると、`GET /api/folders` だけをこの状態で断る（読めないときの切り替えのテスト）。 */
+    failFolders: 0,
+    /** これが入っていると、`GET /api/folders` の答えを、これが済むまで待たせる（読み込みの間のテスト）。 */
+    holdFolders: null as Promise<void> | null,
+    /** `GET /api/me` の `user`（名前を聞く欄のテストで替える）。 */
+    me: ME as typeof ME | (Omit<typeof ME, 'name'> & { name: string | null; nameEditable?: boolean }),
   }
   const calls: Call[] = []
   const json = (body: unknown, status = 200) => Response.json(body, { status })
@@ -82,9 +101,9 @@ export function fakeServer(
     const p = url.searchParams
 
     if (path === '/api/me') {
-      if (!store.orgs) return json({ user: ME, memberships: [] })
+      if (!store.orgs) return json({ user: store.me, memberships: [] })
       const { orgs, currentOrgId, teams } = store.orgs
-      return json({ user: ME, memberships: [], orgs, currentOrgId, teams: teams ?? false })
+      return json({ user: store.me, memberships: [], orgs, currentOrgId, teams: teams ?? false })
     }
     if (path === '/api/me/current-org' && method === 'PUT') {
       if (store.failSwitch || !store.orgs?.orgs.some((o) => o.id === body.orgId)) {
@@ -111,18 +130,35 @@ export function fakeServer(
     const inOrg = (orgId: string) =>
       asked === null || orgId === asked || (p.get('guestOrgs') === '1' && guestIds.has(orgId))
     if (path === '/api/folders' && method === 'GET') {
-      return json({ orgId: asked ?? 'org', items: store.folders.filter((f) => asked === null || f.orgId === asked) })
+      if (store.holdFolders) await store.holdFolders
+      if (store.failFolders) return json({ error: 'failed' }, store.failFolders)
+      return json({
+        orgId: asked ?? 'org',
+        ...(store.projectsMode === undefined ? {} : { projectsMode: store.projectsMode }),
+        items: store.folders.filter((f) => asked === null || f.orgId === asked),
+      })
     }
     if (path === '/api/folders' && method === 'POST') {
       const folder: Folder = {
         id: `f${store.folders.length + 1}`,
         orgId: body.orgId ?? 'org',
         name: body.name,
-        parentId: null,
+        parentId: body.parentId ?? null,
       }
       store.folders = [...store.folders, folder]
       return json(folder, 201)
     }
+    // フォルダを消す（中のフォルダがあれば 409。中の項目は直下へ。packages/api の folders.ts の形をまねる）。
+    const folderPath = path.match(/^\/api\/folders\/([^/]+)$/)
+    if (folderPath && method === 'DELETE') {
+      const id = decodeURIComponent(folderPath[1])
+      if (!store.folders.some((f) => f.id === id)) return json({ error: 'folder_not_found' }, 404)
+      if (store.folders.some((f) => f.parentId === id)) return json({ error: 'folder_not_empty' }, 409)
+      store.folders = store.folders.filter((f) => f.id !== id)
+      for (const item of store.items) if (item.folderId === id) item.folderId = null
+      return json({ id, deleted: true })
+    }
+    if (path === '/api/org/limits' && store.limits) return json(store.limits)
     if (path === '/api/trash') return json({ items: store.trash.filter((x) => inOrg(x.orgId)), nextCursor: null })
     const purge = path.match(/^\/api\/trash\/([^/]+)$/)
     if (purge && method === 'DELETE') {
@@ -138,12 +174,15 @@ export function fakeServer(
         if (!inOrg(item.orgId)) return false
         if (filter === 'mine' && item.owner.id !== ME.id) return false
         if (filter === 'shared' && item.owner.id === ME.id) return false
-        if (filter === 'pinned' && !item.pinned) return false
+        if (filter === 'starred' && !item.starred) return false
+        // 最近使ったもの: 開いた時刻のあるものだけ（下で新しく開いた順に並べる）。
+        if (filter === 'recent' && !item.openedAt) return false
         if (p.get('kind') && item.kind !== p.get('kind')) return false
         if (p.get('folderId') && item.folderId !== p.get('folderId')) return false
         if (q && !item.title.toLowerCase().includes(q)) return false
         return true
       })
+      if (filter === 'recent') matched.sort((a, b) => (b.openedAt ?? '').localeCompare(a.openedAt ?? ''))
       const offset = Number(p.get('cursor') ?? 0)
       const size = Math.min(store.pageSize, Number(p.get('limit') ?? 50))
       const items = matched.slice(offset, offset + size)
@@ -188,9 +227,9 @@ export function fakeServer(
         store.items = [copy, ...store.items]
         return json(copy, 201)
       }
-      if (tail === '/pin') {
-        found.pinned = method === 'PUT'
-        return json({ id, pinned: found.pinned })
+      if (tail === '/star') {
+        found.starred = method === 'PUT'
+        return json({ id, starred: found.starred })
       }
       if (method === 'PATCH') {
         if (body.metaRev !== found.metaRev) return json({ error: 'conflict', current: { metaRev: found.metaRev } }, 409)
@@ -229,6 +268,7 @@ export async function renderShell(server: ReturnType<typeof fakeServer>, path = 
   globalThis.fetch = server.fetcher
   // 今の組織の置き場は、画面をまたいで残る（モジュールの値）。テストごとに、読む前に戻す。
   resetCurrentOrg()
+  resetMemo()
   const router = createMemoryRouter(
     [
       {

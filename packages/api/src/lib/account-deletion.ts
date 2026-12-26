@@ -50,8 +50,12 @@ import {
   orgMembers,
   orgs,
   pins,
+  projectInvitations,
+  projectMembers,
   questions,
+  recentOpens,
   shares,
+  uploadTickets,
   users,
 } from '../db/schema'
 import { emailHash } from '../mail/outbox'
@@ -497,6 +501,12 @@ export async function purgeAccount(deps: AccountPurgeDeps, claim: ClaimedDeletio
           sql`${inTargets(sql`${invitations.orgId}`)} AND ${invitations.revokedAt} IS NULL AND ${invitations.acceptedAt} IS NULL`,
         ),
       db
+        .update(projectInvitations)
+        .set({ revokedAt: now, revokedBy: userId })
+        .where(
+          sql`${inTargets(sql`${projectInvitations.orgId}`)} AND ${projectInvitations.revokedAt} IS NULL AND ${projectInvitations.acceptedAt} IS NULL`,
+        ),
+      db
         .update(orgMembers)
         .set({ removedAt: now })
         .where(sql`${inTargets(sql`${orgMembers.orgId}`)} AND ${orgMembers.removedAt} IS NULL`),
@@ -631,7 +641,11 @@ export async function purgeAccount(deps: AccountPurgeDeps, claim: ClaimedDeletio
     db.delete(apiKeys).where(eq(apiKeys.userId, userId)),
     db.delete(oauthGrants).where(eq(oauthGrants.userId, userId)),
     db.delete(oauthConsents).where(eq(oauthConsents.userId, userId)),
+    // エージェントの上げる券（TD-6）。鍵と許可が消えれば使えないが、行に人の ID が残らないように消す。
+    db.delete(uploadTickets).where(or(eq(uploadTickets.actorUserId, userId), eq(uploadTickets.requestedBy, userId))),
     db.delete(pins).where(eq(pins.userId, userId)),
+    // 最後に開いた時刻（左のメニューの「最近使ったもの」）。ピン留めと同じ、本人だけの印。
+    db.delete(recentOpens).where(eq(recentOpens.userId, userId)),
     db.delete(commentReactions).where(eq(commentReactions.userId, userId)),
     db.delete(idempotencyKeys).where(eq(idempotencyKeys.userId, userId)),
     db.delete(notifications).where(eq(notifications.recipientId, userId)),
@@ -657,6 +671,17 @@ export async function purgeAccount(deps: AccountPurgeDeps, claim: ClaimedDeletio
           hash === null ? undefined : eq(invitations.emailHash, hash),
         ),
       ),
+    // プロジェクトの招待も同じ決まりで消す（招いた・受けた・宛先がその人）。プロジェクトのメンバーの行も消す。
+    db
+      .delete(projectInvitations)
+      .where(
+        or(
+          eq(projectInvitations.invitedBy, userId),
+          eq(projectInvitations.acceptedBy, userId),
+          hash === null ? undefined : eq(projectInvitations.emailHash, hash),
+        ),
+      ),
+    db.delete(projectMembers).where(eq(projectMembers.userId, userId)),
     db.delete(shares).where(and(eq(shares.subjectType, 'user'), eq(shares.subjectId, userId))),
     db.delete(orgMembers).where(eq(orgMembers.userId, userId)),
     // その人（のエージェント）が頼んで、まだ決まっていない承認と、答えを待つ質問は、期限切れにする（ほかの人の画面に、
@@ -745,8 +770,11 @@ export async function countAccountRemains(
       (SELECT count(*) FROM "oauth_grants" WHERE "user_id" = ${userId}) AS "oauth_grants",
       (SELECT count(*) FROM "oauth_consents" WHERE "user_id" = ${userId}) AS "oauth_consents",
       (SELECT count(*) FROM "pins" WHERE "user_id" = ${userId}) AS "pins",
+      (SELECT count(*) FROM "recent_opens" WHERE "user_id" = ${userId}) AS "recent_opens",
       (SELECT count(*) FROM "comment_reactions" WHERE "user_id" = ${userId}) AS "comment_reactions",
       (SELECT count(*) FROM "idempotency_keys" WHERE "user_id" = ${userId}) AS "idempotency_keys",
+      (SELECT count(*) FROM "upload_tickets" WHERE "actor_user_id" = ${userId} OR "requested_by" = ${userId})
+        AS "upload_tickets",
       (SELECT count(*) FROM "notifications" WHERE "recipient_id" = ${userId}) AS "notifications",
       (SELECT count(*) FROM "mail_outbox" WHERE "recipient_user_id" = ${userId} OR "actor_user_id" = ${userId}
         OR "check_user_id" = ${userId} OR "recipient_email_hash" = ${hash}) AS "mail_outbox",
@@ -754,6 +782,9 @@ export async function countAccountRemains(
         OR "recipient_key" = ${hash === null ? null : `e:${hash}`}) AS "mail_blocks",
       (SELECT count(*) FROM "invitations" WHERE "invited_by" = ${userId} OR "accepted_by" = ${userId}
         OR "email_hash" = ${hash}) AS "invitations",
+      (SELECT count(*) FROM "project_invitations" WHERE "invited_by" = ${userId} OR "accepted_by" = ${userId}
+        OR "email_hash" = ${hash}) AS "project_invitations",
+      (SELECT count(*) FROM "project_members" WHERE "user_id" = ${userId}) AS "project_members",
       (SELECT count(*) FROM "shares" WHERE "subject_type" = 'user' AND "subject_id" = ${userId}) AS "shares",
       (SELECT count(*) FROM "approvals" WHERE "status" = 'pending'
         AND ("actor_user_id" = ${userId} OR "requested_by" = ${userId})) AS "approvals_pending",

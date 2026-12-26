@@ -476,4 +476,3 @@ describe('T2b-7（レビュー1の軽2）: 同じ人・同じ文書の本文の�
     expect(after[0]!.createdAt).toBeGreaterThan(old)
   })
 })
-

@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { PRODUCT } from '@app/shared'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { app as realApp } from '../app'
@@ -320,7 +321,8 @@ describe('sending: once, after checking permission again, invitations first', ()
     expect(await w.deliver()).toMatchObject({ sent: 1 })
     expect(w.mail.sent.length).toBe(1)
     const m = w.mail.sent[0] as Sent
-    expect(m.from).toBe(FROM)
+    // 送り元の表示名は製品の名前だけ（受け取った人の一覧に「notify」と出さない）。
+    expect(m.from).toEqual({ email: FROM, name: PRODUCT.name })
     expect(m.to).toBe('reader@example.com')
     expect(m.subject).toBe('Owner Person mentioned you in "Secret plan"')
     expect(m.text).toContain(`${ORIGIN}/d/${w.doc}`)
@@ -651,6 +653,59 @@ describe('refusals: daily limit, suppressed recipient, suspended account', () =>
   })
 })
 
+describe('mail_outbox language columns (drizzle/0017_mail_locale.sql)', () => {
+  test('a row waiting to send from before the migration (old column only) is sent in its language', async () => {
+    const w = await world()
+    await w.notify()
+    // 前の版のコードが入れた形: 新しい列は空、古い列だけ。
+    await w.db.update(mailOutbox).set({ locale: 'ja', localeV2: null })
+    await w.deliver()
+    expect((w.mail.sent[0] as Sent).subject).toBe('Owner Person さんが「Secret plan」であなたをメンションしました')
+  })
+
+  test('beta languages are kept in the new column; the old column stays ja/en (the old code can still send)', async () => {
+    const w = await world()
+    await w.notify({ locale: 'pt-BR' })
+    await w.invite({ locale: 'ja' })
+    const rows = await w.rows()
+    expect(rows.map((r) => [r.locale, r.localeV2]).sort()).toEqual([
+      ['en', 'pt-BR'],
+      ['ja', 'ja'],
+    ])
+    await w.deliver()
+    expect(w.mail.sent.map((m) => m.subject).sort()).toEqual([
+      'Owner Person mencionou você em “Secret plan”',
+      'Owner Person さんが文書を共有しました',
+    ])
+    // 招待（日本語）には英語の1行。
+    expect(w.mail.sent.find((m) => m.subject.includes('共有'))?.text).toContain(
+      'Owner Person shared a document with you.',
+    )
+  })
+
+  test('the old CHECK still refuses anything but ja/en in the old column; the new column has no CHECK', async () => {
+    const w = await world()
+    await w.notify()
+    await expect(
+      Promise.resolve().then(() =>
+        w.db
+          .update(mailOutbox)
+          .set({ locale: 'fr' as 'en' })
+          .run(),
+      ),
+    ).rejects.toThrow()
+    await w.db.update(mailOutbox).set({ localeV2: 'not-a-language' })
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await w.deliver()
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
+    expect((w.mail.sent[0] as Sent).subject).toBe('Owner Person mentioned you in "Secret plan"')
+  })
+})
+
 describe('the unsubscribe link: works without login, cannot change anyone else', () => {
   test('GET shows a page and changes nothing; POST stops this kind; the next notice is not queued', async () => {
     const w = await world()
@@ -672,6 +727,40 @@ describe('the unsubscribe link: works without login, cannot change anyone else',
     expect(await w.notify({ now: NOW + 1 })).toEqual({ status: 'refused', reason: 'blocked' })
     // ほかの種類は止めていない。
     expect((await w.notify({ template: 'notify.reply', now: NOW + 1 })).status).toBe('queued')
+  })
+
+  test('the page is in the mail language only, with <html lang>; the mark changes only the display (M5)', async () => {
+    const w = await world()
+    await w.notify({ locale: 'de' })
+    await w.deliver()
+    const path = unsubscribePath(w.mail.sent[0] as Sent)
+    expect(path).toContain('&l=de')
+    const html = await (await w.call(path)).text()
+    expect(html).toContain('<html lang="de">')
+    expect(html).toContain('Diese Art von Benachrichtigung abbestellen')
+    expect(html).toContain('&amp;l=de')
+    // 日本語と英語を並べない。
+    expect(html).not.toContain('この種類の知らせを止める')
+    expect(html).not.toContain('Stop this kind of notification')
+    // 印を変えても、表示の言語だけが変わる。知らない印・無い印は英語。
+    for (const [mark, lang, label] of [
+      ['ja', 'ja', 'この種類の知らせを止める'],
+      ['xx', 'en', 'Stop this kind of notification'],
+      ['%3Cscript%3E', 'en', 'Stop this kind of notification'],
+    ] as const) {
+      const other = await (await w.call(path.replace('&l=de', `&l=${mark}`))).text()
+      expect(other).toContain(`<html lang="${lang}">`)
+      expect(other).toContain(label)
+      expect(other).not.toContain('<script>')
+    }
+    const noMark = await (await w.call(path.replace('&l=de', ''))).text()
+    expect(noMark).toContain('<html lang="en">')
+    const done = await w.call(path, { method: 'POST', body: new URLSearchParams({ scope: 'category' }) })
+    expect(await done.text()).toContain('Ihre Auswahl wurde gespeichert: Diese Art von Benachrichtigung abbestellen.')
+    // 使えないリンクも、その言語で。
+    const bad = await w.call('/mail/unsubscribe?m=x&t=y&l=ko')
+    expect(bad.status).toBe(404)
+    expect(await bad.text()).toContain('이 링크는 사용할 수 없습니다')
   })
 
   test('"stop all" from a notice also stops invitations to the same address', async () => {

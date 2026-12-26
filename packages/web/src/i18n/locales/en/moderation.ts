@@ -1,0 +1,41 @@
+import type { moderationJa } from '../ja/moderation'
+
+export const moderationEn: Record<keyof typeof moderationJa, string> = {
+  'moderation.report': 'Report',
+  'moderation.reportTitle': 'Report this public page',
+  'moderation.reportLead':
+    'This tells the service operator. You do not need to sign in. A report does not stop the page by itself; the operator checks it first.',
+  'moderation.reason': 'Reason',
+  'moderation.note': 'Note (optional, up to 1000 characters)',
+  'moderation.noteHelp': 'Do not include your name or contact details. The operator will not reply.',
+  'moderation.send': 'Send',
+  'moderation.sending': 'Sending',
+  'moderation.cancel': 'Cancel',
+  'moderation.sent': 'Thank you. We received your report.',
+  'moderation.limited': 'Too many reports in a short time. Try again later.',
+  'moderation.failed': 'We could not send it. Try again in a moment.',
+  'moderation.chooseReason': 'Choose a reason.',
+  'moderation.reason.spam': 'Spam or advertising',
+  'moderation.reason.phishing': 'Phishing or impersonation',
+  'moderation.reason.malware': 'Malicious code',
+  'moderation.reason.sexual': 'Sexual content',
+  'moderation.reason.violence': 'Violence or danger',
+  'moderation.reason.harassment': 'Harassment',
+  'moderation.reason.illegal': 'Illegal content',
+  'moderation.reason.copyright': 'Copyright infringement',
+  'moderation.reason.other': 'Other',
+  'moderation.heldTitle': 'This page is stopped',
+  'moderation.heldBody': 'The service operator stopped this link. Ask the person who shared it.',
+  'moderation.review':
+    'Opened for an operator review. Holds are ignored in this view. Do not pass this page to anyone.',
+  'moderation.sharingHeld':
+    'The service operator stopped sharing and public links for this (reason: {reason}). You can still open and export it.',
+  'moderation.linkHeld': 'Stopped by the operator (reason: {reason})',
+  'moderation.appeal': 'Appeal',
+  'moderation.appealSupport': 'To appeal, contact support.',
+  'moderation.suspendedTitle': 'This account has been suspended by the service operator',
+  'moderation.suspendedBody': 'Reason: {reason}. You cannot sign in to use or read anything in this account right now.',
+  'moderation.signOut': 'Sign out',
+  'share.error.sharing_held': 'The service operator stopped sharing and public links for this',
+  'share.error.moderation_unavailable': 'We could not check this right now. Try again in a moment',
+}

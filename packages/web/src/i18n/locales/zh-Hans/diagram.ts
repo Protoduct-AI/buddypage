@@ -1,0 +1,28 @@
+import type { diagramJa } from '../ja/diagram'
+
+export const diagramZhHans: Partial<Record<keyof typeof diagramJa, string>> = {
+  'diagram.kind.mermaid': '图表',
+  'diagram.kind.chart': '统计图',
+  'diagram.loading': '正在绘制图表…',
+  'diagram.showSource': '显示源代码',
+  'diagram.hideSource': '隐藏源代码',
+  'diagram.retry': '重新绘制',
+  'diagram.empty': '在下方的框中编写图表源代码，即会在此处绘制。',
+  'diagram.off': '此部署没有可绘制图表的位置（内容源），因此以文本形式显示源代码。',
+  'diagram.failed': '无法绘制图表：{reason}',
+  'diagram.timeout': '绘制时间过长，已停止。请缩短源代码或重新绘制。',
+  'diagram.moved': '图表框架试图跳转到其他位置，因此已被停止。',
+  'diagram.noPicture': '未返回任何图像。',
+  'diagram.unknown': '原因不明。',
+  'diagram.alt.mermaid': '图表（{type}）',
+  'diagram.chart.bar': '柱状图',
+  'diagram.chart.line': '折线图',
+  'diagram.chart.pie': '饼图',
+  'diagram.chart.noValue': '（无值）',
+  'diagram.chart.skipped': '已跳过 {count} 个非数字的单元格。',
+  'diagram.chart.dropped': '超出上限（100 行、8 个系列）的 {count} 行或列未绘制。',
+  'diagram.chart.empty': '没有表格。请在第一行放置表头，从第二行开始放置“项目 | 数字 | 数字…”。',
+  'diagram.chart.no_numbers': '没有可绘制的数字。请从第二列开始放置数字。',
+  'diagram.chart.too_large': '源代码过长（最多 100,000 个字符）。',
+  'diagram.chart.unknown_type': '类型请使用 bar、line 或 pie。',
+}

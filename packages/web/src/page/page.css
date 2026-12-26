@@ -19,3 +19,17 @@
 .page-source-text {
   tab-size: 2;
 }
+
+/* 指で触る画面（fit-height.ts）: 見る画面の高さを決めきらず、中身に合わせた枠の分だけ伸ばす（外の文書を動かす）。
+   ソースの画面（絵の箱が無い）は、元の高さのまま。 */
+.page-screen:has(.page-stage[data-fit]) {
+  height: auto;
+  min-height: calc(100dvh - 3.75rem);
+}
+
+/* 指で触る画面の、描けるまでの新しい枠: 決まった高さ（画面の高さほど）で測る。前の絵に合わせた高い枠で測ると、枠の中の
+   文書は枠より低い高さを知らせないので、短い絵に描き直しても縮まない（fit-height.ts）。 */
+.page-stage[data-fit] > iframe.page-frame-pending {
+  bottom: auto;
+  max-height: calc(100dvh - 3.75rem);
+}

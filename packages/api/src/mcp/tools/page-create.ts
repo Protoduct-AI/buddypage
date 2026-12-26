@@ -4,10 +4,13 @@ import { PAGE_LIMITS } from '@app/shared'
 import { z } from 'zod'
 import { defineTool } from '../tool'
 import { TOOL_ID_PATTERN } from '../untrusted'
+import { FOLDER_ID_DESCRIPTION, PLACEMENT_OFF, createPlaced } from './placement'
 import { createPageContent } from './page-core'
 import { PAGE_FORMAT_SCHEMA } from './page-schema'
+import { KIND_USE_WHEN } from '../kinds-guide'
 
 export const PAGE_CREATE_DESCRIPTION =
+  KIND_USE_WHEN.page +
   'Creates a new page owned by the connected person: code that people see running in the app (an HTML page, a ' +
   'React component, an SVG image or a Mermaid diagram). It runs in a sandbox with no network: only the libraries ' +
   'the service provides (see get_guide "pages"). Returns "id", "url" and "version". ' +
@@ -33,7 +36,7 @@ export const pageCreate = defineTool({
       .describe(
         'Which organization to create it in: an id from whoami "orgs" (owner, admin or member). Default: whoami "defaultOrgId" (the same every time; not the organization open in the app).',
       ),
-    folderId: z.string().regex(TOOL_ID_PATTERN).nullable().optional().describe('A folder in that organization.'),
+    folderId: z.string().regex(TOOL_ID_PATTERN).nullable().optional().describe(FOLDER_ID_DESCRIPTION),
     idempotency_key: z
       .string()
       .min(1)
@@ -41,7 +44,8 @@ export const pageCreate = defineTool({
       .optional()
       .describe('Optional. Send the same key again to repeat the request safely: only one page is created.'),
   }),
+  projectsOff: PLACEMENT_OFF,
   async run(args, ctx) {
-    return createPageContent(ctx, ctx.caller, args)
+    return createPlaced(ctx, args, (c, a) => createPageContent(c, c.caller, a))
   },
 })

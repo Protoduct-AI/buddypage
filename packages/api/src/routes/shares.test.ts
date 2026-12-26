@@ -405,11 +405,10 @@ describe('finding a person by email (9.1)', () => {
     const t = await shareFixture()
     ;(t.env as { LOGIN_PROVIDER: string }).LOGIN_PROVIDER = 'clerk'
     // 無い文書・古い metaRev でも、同じ答え（存在の差が、どこにも出ない）。
-    const missing = await t.request(
-      'POST',
-      '/artifacts/00000000-0000-4000-8000-000000000000/shares',
-      { metaRev: 0, subject: { type: 'user', email: 'a@example.com' } },
-    )
+    const missing = await t.request('POST', '/artifacts/00000000-0000-4000-8000-000000000000/shares', {
+      metaRev: 0,
+      subject: { type: 'user', email: 'a@example.com' },
+    })
     const stale = await t.request('POST', `/artifacts/${t.cast.doc}/shares`, {
       metaRev: 999,
       subject: { type: 'user', email: 'a@example.com' },
@@ -420,8 +419,20 @@ describe('finding a person by email (9.1)', () => {
     expect((await json(stale)).error).toBe('invite_by_email')
     // 同じ冪等キーで2回: どちらも同じ答え（記録されない）。
     const key = { 'Idempotency-Key': 'tm4-same-key-0001' }
-    const a = await t.request('POST', `/artifacts/${t.cast.doc}/shares`, { metaRev: await t.metaRev(t.cast.doc), subject: { type: 'user', email: 'a@example.com' } }, t.cast.owner, key)
-    const b = await t.request('POST', `/artifacts/${t.cast.doc}/shares`, { metaRev: await t.metaRev(t.cast.doc), subject: { type: 'user', email: 'a@example.com' } }, t.cast.owner, key)
+    const a = await t.request(
+      'POST',
+      `/artifacts/${t.cast.doc}/shares`,
+      { metaRev: await t.metaRev(t.cast.doc), subject: { type: 'user', email: 'a@example.com' } },
+      t.cast.owner,
+      key,
+    )
+    const b = await t.request(
+      'POST',
+      `/artifacts/${t.cast.doc}/shares`,
+      { metaRev: await t.metaRev(t.cast.doc), subject: { type: 'user', email: 'a@example.com' } },
+      t.cast.owner,
+      key,
+    )
     expect(a.headers.get(IDEMPOTENCY_REPLAY_HEADER)).toBeNull()
     expect(b.headers.get(IDEMPOTENCY_REPLAY_HEADER)).toBeNull()
     expect(await a.text()).toBe(await b.text())

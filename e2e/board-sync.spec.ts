@@ -71,6 +71,13 @@ test('draw, move, delete and type reach the other person, and both end the same'
   // うめ が四角を描く → はるか の部屋と画面に出る。
   await drawRect(ume.page, { x: 300, y: 250 }, { x: 460, y: 350 })
   await expect.poll(() => byType(haruka, 'rectangle').length).toBe(1)
+  // 画面は自分の更新を W（部屋の既定 500 ms）の間まとめて送る（TY-1）。描き始めの1通はすぐ、描き終わりの大きさは W の後に
+  // 届く。描き終わりの大きさになってから読む。
+  await expect
+    .poll(
+      () => (byType(haruka, 'rectangle')[0]?.width ?? 0) > 100 && (byType(haruka, 'rectangle')[0]?.height ?? 0) > 60,
+    )
+    .toBe(true)
   const first = byType(haruka, 'rectangle')[0]!
   await expect.poll(() => inkOnElement(haruka.page, first)).toBe(true)
 
@@ -145,7 +152,11 @@ async function bothMove(browser: import('@playwright/test').Browser, opts: { del
     drag(ume.page, grab, { x: grab.x + 400, y: grab.y }, { steps: 30, stepMs: 30 }),
     drag(haruka.page, grab, { x: grab.x, y: grab.y + 300 }, { steps: 30, stepMs: 30 }),
   ])
-  if (opts.delay) await haruka.page.waitForTimeout(1000) // 遅れの中継の送りの列が空になるまで
+  if (opts.delay)
+    await haruka.page.waitForTimeout(1000) // 遅れの中継の送りの列が空になるまで
+  // 手を離した後の最後の書き込みは、W（部屋の既定 500 ms。TY-1）の後に送られる。その前に、2人が途中の位置で一度「同じ」に
+  // なることがある。W より長く待ってから見る。
+  else await haruka.page.waitForTimeout(800)
   // 2人の部屋の中身が同じで、両方の画面がその位置に描いている、まで待つ。遅れがあると、途中の位置で一度「同じ」になる
   // （手を離した後の書き込みが、まだ届いていない）。なってから 1秒、部屋の中身が変わらない（往復しない）。
   const settled = async () => {
@@ -518,7 +529,8 @@ test('review 2: putting a colour and the words back after the other person chang
   await expect.poll(() => same(ume, haruka)).toBe(true)
   // 戻しが残り、書き込みが止まる（1秒の間に、2人とも何も書かない）。
   const sent = () => ume.room().sent + haruka.room().sent
-  await ume.page.waitForTimeout(300)
+  // 最後の書き込みは、W（部屋の既定 500 ms。TY-1）の後に送られることがある。W より長く待ってから数え始める。
+  await ume.page.waitForTimeout(800)
   const before = sent()
   await ume.page.waitForTimeout(1000)
   expect(sent()).toBe(before)
@@ -565,6 +577,13 @@ test('R14 A: a one-second drag writes to Yjs 7 times or fewer', async ({ browser
   const { ume, haruka } = await pair(browser)
   await drawRect(ume.page, { x: 300, y: 250 }, { x: 460, y: 350 })
   await expect.poll(() => byType(haruka, 'rectangle').length).toBe(1)
+  // 描き終わりの大きさは W（TY-1）の後に届く。届いてから読む（途中の小さい四角の辺をつかむと、動かさずに大きさを変える）。
+  // はるか に届いた = うめ が送り終えた（数え始めの前に、描いた分の送りを済ませる）。
+  await expect
+    .poll(
+      () => (byType(haruka, 'rectangle')[0]?.width ?? 0) > 100 && (byType(haruka, 'rectangle')[0]?.height ?? 0) > 60,
+    )
+    .toBe(true)
   const rect = live(ume)[0]!
   const at = await edgeOf(ume, rect)
   await focusCanvas(ume.page)
@@ -628,6 +647,15 @@ test('R4 a: when the room refuses a change, the screen drops it, starts over fro
   await openBoard(haruka, id)
   await drawRect(ume.page, { x: 250, y: 250 }, { x: 350, y: 330 })
   await expect.poll(() => byType(haruka, 'rectangle').length).toBe(1)
+  // 描き終わりの大きさは W（部屋の既定 500 ms。TY-1）の後に送られる。それが はるか に届いてから断り始める（でないと、
+  // 断る最初の更新が1つ目の四角の大きさだけになり、2つ目の四角が入らないことがある）。
+  // 途中の大きさ（80×60 など）も送られるので、描いた通りの 100×80 を待つ。
+  await expect
+    .poll(() => {
+      const r = byType(haruka, 'rectangle')[0]
+      return r ? `${Math.round(r.width)}x${Math.round(r.height)}` : ''
+    })
+    .toBe('100x80')
   const connectionsBefore = ume.connections()
 
   refuse = true

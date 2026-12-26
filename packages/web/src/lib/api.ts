@@ -5,6 +5,8 @@
 // 見えるようにするため）。本製品は、読み取りの複製を使わない（SPEC 5.1。サーバーは主だけを読む）ので、
 // そのやり取りは外した。
 
+import { memoGuard } from './memo'
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -18,7 +20,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { credentials: 'include', ...init })
+  const res = await memoGuard(path, init?.method, () => fetch(path, { credentials: 'include', ...init }))
   if (!res.ok) {
     let message = res.statusText
     let body: unknown

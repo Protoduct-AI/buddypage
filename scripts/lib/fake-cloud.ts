@@ -37,11 +37,14 @@ export class FakeCloud {
   applied: string[] | null = []
   /** wrangler の呼び出しの順（TO-5。印が移行より先かを見る）。 */
   calls: string[] = []
+  /** wrangler 以外の命令（組み立て、計算の Worker の配置）。 */
+  execs: string[][] = []
 
   deps(): Deps {
     return {
       wrangler: async (args, opts) => this.wrangler(args, opts?.stdin),
       exec: async (cmd) => {
+        this.execs.push(cmd)
         if (this.failAt?.(cmd)) return { code: 1, stdout: '', stderr: 'fail' }
         if (cmd.includes('packages/calc/scripts/deploy.ts')) {
           this.deployed.push('calc')

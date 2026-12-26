@@ -1,6 +1,7 @@
 // 設定の画面の小さな部品。見た目は一覧（U-C_02）の表の形に合わせる（白と黒、線を減らす、大きな丸み）。
 // 共通の部品（components/ui）は変えずに使う。
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
+import { useLocation } from 'react-router'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,6 +21,20 @@ import { cn } from '@/lib/utils'
 export const cell =
   'h-15 border-t border-(--color-line) px-1.5 py-1.5 text-left font-normal text-(--color-text-sub) min-[521px]:px-3'
 export const head = 'px-3 pt-1.5 pb-2.5 text-left font-medium whitespace-nowrap'
+
+/**
+ * 道の `#<id>` がこの区切りを指しているか。指していて、中身が出そろった（`ready`）ら、見出しまで送る。
+ * 設定の中で手引きのリンクを押したとき（同じ画面のまま # だけ変わる）にも効くよう、道の # を見る。
+ */
+export function useHashTarget(id: string, ready = true): boolean {
+  const { hash } = useLocation()
+  const targeted = hash === `#${id}`
+  useEffect(() => {
+    if (!targeted || !ready) return
+    document.getElementById(`${id}-title`)?.scrollIntoView?.({ block: 'start' })
+  }, [id, targeted, ready])
+  return targeted
+}
 
 /** 区切り（見出しと説明と中身）。 */
 export function Section({

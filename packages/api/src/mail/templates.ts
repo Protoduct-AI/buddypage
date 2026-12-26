@@ -1,4 +1,4 @@
-// メールのひな形（TM-1。SPEC v08 6.1）。日本語・英語、文字だけと HTML。
+// メールのひな形（TM-1。SPEC v08 6.1）。10 の言語（SPEC_i18n_v01 4.5 M4。文は locales/<印>.ts）、文字だけと HTML。
 //
 // 決まり:
 // - **中身を入れない。** 入れてよいのは、だれが（名前）・何をしたか（決まった言葉）・開くリンク・止めるリンクだけ。
@@ -9,12 +9,15 @@
 // - **名前・題が、リンクやメールの住所に見えるときは、使わない**（決まった言葉に替える）。当方の名前で、知らない人に
 //   「ここを開け」と送らせないため（12章「迷惑メールを送らされる」）。
 // - リンクは、`PUBLIC_ORIGIN` と当方の道からだけ作る。利用者の入れた URL は入らない。
+// - 訳の文（locales/）も同じ決まりの中: 利用者の文字は置き場所の印に入れるだけで、文の全体を HTML として逃がす。
+//   訳にリンク・`<`・`>`・見えない文字を入れない（mail/locales.test.ts が 9.2 の決まりで見る）。
 // - 見た目は、ほぼ白と黒、黒地に白文字のボタン、丸み（見た目 C）。書体は端末の標準のゴシック。
 
 import { PRODUCT } from '@app/shared'
+import { type MailLocale, fillText } from './locale'
+import { MAIL_TEXTS, type MailTextKey, type MailTexts } from './locales'
 
-export type MailLocale = 'ja' | 'en'
-export const MAIL_LOCALES: readonly MailLocale[] = ['ja', 'en']
+export { MAIL_LOCALES, type MailLocale } from './locale'
 
 /** 文書などの種類（題の代わりに出す言葉）。 */
 export type MailArtifactKind = 'doc' | 'board' | 'page' | 'sheet' | 'slides'
@@ -24,6 +27,8 @@ export const MAIL_TEMPLATES = {
   'invite.artifact': { kind: 'invite', category: 'invite' },
   /** 組織に招かれた（TM-2）。 */
   'invite.org': { kind: 'invite', category: 'invite' },
+  /** 共有のプロジェクトに招かれた（SPEC_projects 5.6。T3b）。題にプロジェクトの名前は入れない（組織への招待と同じ）。 */
+  'invite.project': { kind: 'invite', category: 'invite' },
   /** メンションされた（TM-3）。 */
   'notify.mention': { kind: 'notify', category: 'mention' },
   /** 自分のコメントに返信が付いた（TM-3）。 */
@@ -123,84 +128,22 @@ const TITLE_MAX = 60
 // 言葉
 // ---------------------------------------------------------------------------------------------
 
-const KIND_WORD: Record<MailLocale, Record<MailArtifactKind, string>> = {
-  ja: { doc: '文書', board: 'ボード', page: 'ページ', sheet: 'シート', slides: 'スライド' },
-  en: { doc: 'document', board: 'board', page: 'page', sheet: 'spreadsheet', slides: 'presentation' },
-}
-
-const WORDS = {
-  ja: {
-    someone: 'ほかの利用者',
-    agent: 'エージェント',
-    item: 'もの',
-    untitled: '無題',
-    open: '開く',
-    footerNotify: 'この知らせを受け取りたくないときは、次のページで止められます。',
-    footerInvite: 'この人からの招待を受け取りたくないときは、次のページで止められます。',
-    unsubscribe: '受け取りを止める',
-    sentBy: `${PRODUCT.name} から送っています。返信はできません。`,
-  },
-  en: {
-    someone: 'Another user',
-    agent: 'An agent',
-    item: 'item',
-    untitled: 'Untitled',
-    open: 'Open',
-    footerNotify: 'If you no longer want these emails, you can turn them off on this page.',
-    footerInvite: 'If you no longer want invitations from this person, you can turn them off on this page.',
-    unsubscribe: 'Unsubscribe',
-    sentBy: `Sent by ${PRODUCT.name}. Replies are not read.`,
-  },
-} as const
-
 type Line = { subject: string; lead: string }
 
-function lines(input: MailRenderInput, actor: string, title: string, kindWord: string): Line {
-  const ja = input.locale === 'ja'
-  // 通知の「だれが」。人は「名前 さん」、エージェントは「エージェント」（TM-3）。
-  const who = input.actorIsAgent ? WORDS[input.locale].agent : ja ? `${actor} さん` : actor
-  switch (input.template) {
-    case 'invite.artifact':
-      return ja
-        ? {
-            subject: `${actor} さんが${kindWord}を共有しました`,
-            lead: `${actor} さんが、あなたと${kindWord}を共有しました。`,
-          }
-        : { subject: `${actor} shared a ${kindWord} with you`, lead: `${actor} shared a ${kindWord} with you.` }
-    case 'invite.org':
-      return ja
-        ? {
-            subject: `${actor} さんがチームに招待しました`,
-            lead: `${actor} さんが、あなたを ${PRODUCT.name} のチームに招待しました。`,
-          }
-        : { subject: `${actor} invited you to a team`, lead: `${actor} invited you to a team on ${PRODUCT.name}.` }
-    case 'notify.mention':
-      return ja
-        ? {
-            subject: `${who}が「${title}」であなたをメンションしました`,
-            lead: `${who}が「${title}」であなたをメンションしました。`,
-          }
-        : { subject: `${who} mentioned you in "${title}"`, lead: `${who} mentioned you in "${title}".` }
-    case 'notify.reply':
-      return ja
-        ? {
-            subject: `「${title}」のコメントに返信がありました`,
-            lead: `${who}が「${title}」のあなたのコメントに返信しました。`,
-          }
-        : { subject: `New reply in "${title}"`, lead: `${who} replied to your comment in "${title}".` }
-    case 'notify.approval':
-      return ja
-        ? { subject: `「${title}」で承認を頼まれています`, lead: `${who}が「${title}」の変更の承認を頼んでいます。` }
-        : { subject: `Approval requested in "${title}"`, lead: `${who} asked you to approve a change in "${title}".` }
-    case 'notify.question':
-      return ja
-        ? { subject: `「${title}」に質問が届きました`, lead: `${who}が「${title}」で質問しています。` }
-        : { subject: `A question in "${title}"`, lead: `${who} asked a question in "${title}".` }
-    case 'notify.comment':
-      return ja
-        ? { subject: `「${title}」に新しいコメントがありました`, lead: `${who}が「${title}」にコメントしました。` }
-        : { subject: `New comment in "${title}"`, lead: `${who} commented on "${title}".` }
+function lines(texts: MailTexts, template: MailTemplate, vars: Record<string, string>): Line {
+  return {
+    subject: fillText(texts[`${template}.subject` as MailTextKey], vars),
+    lead: fillText(texts[`${template}.lead` as MailTextKey], vars),
   }
+}
+
+/** ひな形に入れる値（題・名前は、もう cleanUserText を通したもの）。 */
+function varsFor(texts: MailTexts, input: MailRenderInput, actor: string, title: string): Record<string, string> {
+  const person = fillText(texts.person, { actor })
+  // 通知の「だれが」。人は名前（日本語は「名前 さん」）、エージェントは「エージェント」（TM-3）。
+  const who = input.actorIsAgent ? texts.agent : person
+  const kind = input.artifactKind ? texts[`kind.${input.artifactKind}`] : texts.item
+  return { who, actor, title, kind, product: PRODUCT.name }
 }
 
 /** 絶対 URL を、当方の形の https / http の URL としてだけ受ける（ほかは使わない）。 */
@@ -212,15 +155,26 @@ function safeUrl(value: string): string {
 }
 
 export function renderMail(input: MailRenderInput): RenderedMail {
-  const w = WORDS[input.locale]
+  // 知らない言語は英語（呼ぶ側が mailLocaleOf で確かめてある。ここは型の外の値への守り）。
+  const w = MAIL_TEXTS[input.locale] ?? MAIL_TEXTS.en
   const isInvite = MAIL_TEMPLATES[input.template].kind === 'invite'
   const actor = cleanUserText(input.actorName, NAME_MAX) ?? w.someone
   const title = isInvite ? '' : (cleanUserText(input.title, TITLE_MAX) ?? w.untitled)
-  const kindWord = input.artifactKind ? KIND_WORD[input.locale][input.artifactKind] : w.item
-  const line = lines(input, actor, title, kindWord)
+  const line = lines(w, input.template, varsFor(w, input, actor, title))
   const openUrl = safeUrl(input.openUrl)
   const unsubscribeUrl = safeUrl(input.unsubscribeUrl)
   const footer = isInvite ? w.footerInvite : w.footerNotify
+  const sentBy = fillText(w.sentBy, { product: PRODUCT.name })
+  const lang = MAIL_TEXTS[input.locale] ? input.locale : 'en'
+
+  // 招待で英語でないとき、英語の1行（だれから・開くリンク）を添える（M3。相手の言語は分からないため）。
+  // 名前は、英語の決まった言葉（Another user）に替わることがある。
+  let english: string | null = null
+  if (isInvite && lang !== 'en') {
+    const en = MAIL_TEXTS.en
+    const enActor = cleanUserText(input.actorName, NAME_MAX) ?? en.someone
+    english = lines(en, input.template, varsFor(en, input, enActor, '')).lead
+  }
 
   // 題は1行（cleanUserText が改行を消してある）。Cloudflare の上限 998 字より十分短い。
   const subject = Array.from(line.subject).slice(0, 200).join('')
@@ -229,24 +183,28 @@ export function renderMail(input: MailRenderInput): RenderedMail {
     line.lead,
     '',
     `${w.open}: ${openUrl}`,
+    ...(english ? ['', `${english} ${MAIL_TEXTS.en.open}: ${openUrl}`] : []),
     '',
     '—',
     footer,
     `${w.unsubscribe}: ${unsubscribeUrl}`,
-    w.sentBy,
+    sentBy,
   ].join('\n')
 
   const e = escapeHtml
+  const englishRow = english
+    ? `\n<tr><td lang="en" style="font-size:14px;line-height:1.6;color:#5d5d5d;padding-bottom:40px;">${e(english)} <a href="${e(openUrl)}" style="color:#5d5d5d;">${e(MAIL_TEXTS.en.open)}</a></td></tr>`
+    : ''
   const html = `<!doctype html>
-<html lang="${input.locale}">
+<html lang="${lang}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${e(subject)}</title></head>
-<body style="margin:0;padding:0;background:#ffffff;color:#0d0d0d;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Hiragino Sans','Noto Sans JP',sans-serif;">
+<body style="margin:0;padding:0;background:#ffffff;color:#0d0d0d;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Hiragino Sans','PingFang SC','Microsoft YaHei','Malgun Gothic','Noto Sans JP','Noto Sans',sans-serif;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:40px 16px;"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;">
 <tr><td style="font-size:15px;font-weight:600;padding-bottom:32px;">${e(PRODUCT.name)}</td></tr>
 <tr><td style="font-size:17px;line-height:1.6;padding-bottom:28px;">${e(line.lead)}</td></tr>
-<tr><td style="padding-bottom:40px;"><a href="${e(openUrl)}" style="display:inline-block;background:#0d0d0d;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 24px;border-radius:999px;">${e(w.open)}</a></td></tr>
-<tr><td style="font-size:13px;line-height:1.6;color:#5d5d5d;">${e(footer)}<br><a href="${e(unsubscribeUrl)}" style="color:#5d5d5d;">${e(w.unsubscribe)}</a><br>${e(w.sentBy)}</td></tr>
+<tr><td style="padding-bottom:40px;"><a href="${e(openUrl)}" style="display:inline-block;background:#0d0d0d;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 24px;border-radius:999px;">${e(w.open)}</a></td></tr>${englishRow}
+<tr><td style="font-size:13px;line-height:1.6;color:#5d5d5d;">${e(footer)}<br><a href="${e(unsubscribeUrl)}" style="color:#5d5d5d;">${e(w.unsubscribe)}</a><br>${e(sentBy)}</td></tr>
 </table></td></tr></table>
 </body></html>`
 

@@ -12,7 +12,7 @@ export interface FakeItem {
   folderId: string | null
   role: 'viewer' | 'commenter' | 'editor' | 'owner'
   owner: { id: string; name: string | null; avatarUrl: null }
-  pinned: boolean
+  starred: boolean
   sharing?: 'private' | 'shared' | 'org' | 'link'
   metaRev: number
   updatedAt: string
@@ -52,7 +52,7 @@ export function sampleItems(): FakeItem[] {
     folderId: null,
     role: 'owner',
     owner: me,
-    pinned: false,
+    starred: false,
     sharing: 'private',
     metaRev: 1,
     updatedAt: ago(60),
@@ -62,7 +62,7 @@ export function sampleItems(): FakeItem[] {
     item({
       id: 'd-report',
       title: '在庫しらべの報告（11月）',
-      pinned: true,
+      starred: true,
       sharing: 'shared',
       folderId: 'f-sample',
       updatedAt: ago(3),
@@ -71,7 +71,7 @@ export function sampleItems(): FakeItem[] {
       id: 'b-retro',
       kind: 'board',
       title: '在庫しらべのふりかえり',
-      pinned: true,
+      starred: true,
       owner: mio,
       role: 'editor',
       sharing: undefined,
@@ -130,7 +130,14 @@ export const SAMPLE_FOLDERS = [
 
 export async function installListApi(
   page: Page,
-  start: { items?: FakeItem[]; trash?: FakeTrash[]; folders?: typeof SAMPLE_FOLDERS; notices?: FakeNotice[] } = {},
+  start: {
+    items?: FakeItem[]
+    trash?: FakeTrash[]
+    folders?: typeof SAMPLE_FOLDERS
+    notices?: FakeNotice[]
+    /** `GET /api/folders` の `projectsMode`（SPEC_projects v10 の 6章）。無ければ欄を出さない（off と同じ）。 */
+    projectsMode?: string
+  } = {},
 ) {
   const store = {
     notices: start.notices ?? [],
@@ -142,7 +149,7 @@ export async function installListApi(
   const view = (item: FakeItem) => ({
     ...item,
     orgId: 'org',
-    pinnedAt: item.pinned ? item.updatedAt : null,
+    starredAt: item.starred ? item.updatedAt : null,
     currentVersion: 0,
     url: `${new URL(page.url() || 'http://127.0.0.1').origin}/${item.kind === 'board' ? 'b' : 'd'}/${item.id}`,
     createdAt: item.updatedAt,
@@ -154,6 +161,10 @@ export async function installListApi(
     const url = new URL(request.url())
     // 画面が描く前に読む設定（ログインの提供元。web/src/lib/login.ts）は、本物の Worker に聞く（直し H）。
     if (url.pathname === '/api/config') return route.continue()
+    // 開いた印（左のメニューの「最近使ったもの」）。本物は 204（routes/artifacts.ts）。
+    if (route.request().method() === 'PUT' && /^\/api\/artifacts\/[^/]+\/opened$/.test(url.pathname)) {
+      return route.fulfill({ status: 204 })
+    }
     const method = request.method()
     const body = request.postData() ? request.postDataJSON() : undefined
     store.calls.push({
@@ -164,6 +175,8 @@ export async function installListApi(
     })
     const path = url.pathname
     const p = url.searchParams
+    // 画面の言語をメールの言語として伝える（TI-5。web/src/lib/mail-locale.ts）。受けるだけ。
+    if (path === '/api/notifications/mail' && route.request().method() === 'PUT') return json(route, { ok: true })
     if (path === '/api/me') return json(route, { user: ME, memberships: [] })
     // 左のメニューの「お知らせ」（T2b-1）。数と一覧と既読。
     const unread = () => store.notices.filter((n) => !n.read).length
@@ -181,7 +194,10 @@ export async function installListApi(
       found.read = true
       return json(route, { ok: true })
     }
-    if (path === '/api/folders' && method === 'GET') return json(route, { orgId: 'org', items: store.folders })
+    if (path === '/api/folders' && method === 'GET') {
+      const mode = start.projectsMode === undefined ? {} : { projectsMode: start.projectsMode }
+      return json(route, { orgId: 'org', ...mode, items: store.folders })
+    }
     if (path === '/api/folders' && method === 'POST') {
       const folder = { id: `f-${store.folders.length + 1}`, orgId: 'org', name: body.name, parentId: null }
       store.folders.push(folder)
@@ -202,7 +218,9 @@ export async function installListApi(
       const items = store.items.filter((item) => {
         if (filter === 'mine' && item.owner.id !== ME.id) return false
         if (filter === 'shared' && item.owner.id === ME.id) return false
-        if (filter === 'pinned' && !item.pinned) return false
+        if (filter === 'starred' && !item.starred) return false
+        // 最近使ったもの: この手元の API は開いたことを覚えない（左のメニューには出ない）。
+        if (filter === 'recent') return false
         if (p.get('kind') && item.kind !== p.get('kind')) return false
         if (p.get('folderId') && item.folderId !== p.get('folderId')) return false
         return !q || item.title.includes(q)
@@ -217,7 +235,7 @@ export async function installListApi(
         folderId: body.folderId ?? null,
         role: 'owner',
         owner: { id: ME.id, name: ME.name, avatarUrl: null },
-        pinned: false,
+        starred: false,
         sharing: 'private',
         metaRev: 1,
         updatedAt: new Date().toISOString(),
@@ -240,7 +258,7 @@ export async function installListApi(
           folderId: null,
           role: 'owner',
           owner: { id: ME.id, name: ME.name, avatarUrl: null },
-          pinned: false,
+          starred: false,
           sharing: 'private',
           metaRev: 2,
           updatedAt: new Date().toISOString(),
@@ -266,7 +284,7 @@ export async function installListApi(
           id: `${found.id}-copy-${store.items.length}`,
           role: 'owner',
           owner: { id: ME.id, name: ME.name, avatarUrl: null },
-          pinned: false,
+          starred: false,
           sharing: 'private',
           metaRev: 1,
           updatedAt: new Date().toISOString(),
@@ -274,9 +292,9 @@ export async function installListApi(
         store.items.push(copy)
         return json(route, view(copy), 201)
       }
-      if (tail === '/pin') {
-        found.pinned = method === 'PUT'
-        return json(route, { id, pinned: found.pinned })
+      if (tail === '/star') {
+        found.starred = method === 'PUT'
+        return json(route, { id, starred: found.starred })
       }
       // 文書を開くと、本文のコメントの印のために一覧を読む（T2a-8）。この偽の API にコメントは無い。
       if (tail === '/threads' && method === 'GET') return json(route, { threads: [], eventSeq: null })

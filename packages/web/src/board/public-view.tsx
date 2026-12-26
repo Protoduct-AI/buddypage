@@ -5,6 +5,7 @@
 import './guards-install'
 import '@excalidraw/excalidraw/index.css'
 import './board.css'
+import { LOCALE_INFO } from '@app/shared'
 import { checkElement, isElementLike } from '@app/board'
 import { Excalidraw, restoreElements } from '@excalidraw/excalidraw'
 import { useEffect, useMemo } from 'react'
@@ -57,7 +58,7 @@ export default function PublicBoardView({ elements }: { elements: unknown[] }) {
         }}
         viewModeEnabled
         gridModeEnabled
-        langCode={getLocale() === 'ja' ? 'ja-JP' : 'en'}
+        langCode={LOCALE_INFO[getLocale()].excalidraw}
         UIOptions={UI_OPTIONS}
         validateEmbeddable={() => false}
         renderEmbeddable={() => null}

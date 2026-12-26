@@ -13,10 +13,11 @@ export const SLIDES_EVENT_MAX_IDS = 100
 const SUMMARY_KEYS = ['added', 'edited', 'moved', 'deleted'] as const
 
 /** 送り口の記録から、出来事の payload の、スライドの分を作る（形の違う値は落とす）。 */
-export function slidesEventPayload(parsed: { summary?: unknown; slides?: unknown; more?: unknown }): {
+export function slidesEventPayload(parsed: { summary?: unknown; slides?: unknown; more?: unknown; deck?: unknown }): {
   summary?: Record<(typeof SUMMARY_KEYS)[number], number>
   slides?: string[]
   more?: number
+  deck?: true
 } {
   const out: ReturnType<typeof slidesEventPayload> = {}
   const s = parsed.summary
@@ -30,5 +31,6 @@ export function slidesEventPayload(parsed: { summary?: unknown; slides?: unknown
     out.slides = parsed.slides.filter((id): id is string => isSlideId(id)).slice(0, SLIDES_EVENT_MAX_IDS)
   }
   if (Number.isSafeInteger(parsed.more) && (parsed.more as number) > 0) out.more = parsed.more as number
+  if (parsed.deck === true) out.deck = true
   return out
 }

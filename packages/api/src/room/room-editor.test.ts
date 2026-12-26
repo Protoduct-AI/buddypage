@@ -11,6 +11,7 @@ import {
   type DocRulesVersion,
   ROOM_RULES_VERSION,
   closeAction,
+  DOC_EDITOR_RULES,
 } from '@app/shared'
 import { and, asc, eq } from 'drizzle-orm'
 import * as Y from 'yjs'
@@ -25,7 +26,7 @@ import { makeDb, makeR2 } from '../test/harness'
 import type { RoomTuning } from './room'
 import { countStructs } from './structs'
 import { MAX_HOLDS_PER_USER } from './validate'
-import { SNAPSHOT_IDLE_MS, type SnapshotBucket, type SnapshotResult, snapshotIo } from './snapshot'
+import { SNAPSHOT_IDLE_MS, type SnapshotBucket, type SnapshotResult, snapshotContentFormat, snapshotIo } from './snapshot'
 import { type FakeClient, type RoomHarness, loadRoomClass, makeRoomHarness } from './testing'
 import { ROOM_HEADER, ROOM_PATH } from './wire'
 
@@ -137,13 +138,13 @@ async function stage1Doc(s: Setup, text: string) {
 describe('a new document starts in the editor form', () => {
   test('one tab with one empty paragraph; the room speaks rules version 2; a screen of version 2 can edit', async () => {
     const s = await setup()
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
-    expect(a.hello()).toMatchObject({ rulesVersion: EDITOR, rulesOk: true, canEdit: true })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
+    expect(a.hello()).toMatchObject({ rulesVersion: DOC_EDITOR_RULES, rulesOk: true, canEdit: true })
     expect(docForm(s.harness.room.document)).toBe('editor')
     expect(listTabs(s.harness.room.document)).toHaveLength(1)
     expect(readDocContent(s.harness.room.document).tabs[0]!.nodes.map((n) => n.type)).toEqual(['paragraph'])
     // 画面が編集する（エディターの形で）。もう1人に届く。
-    const b = await s.harness.connect(s.editor, { rules: EDITOR })
+    const b = await s.harness.connect(s.editor, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 1, assignIds(parseMarkdown('# 見出し\n\n- 項目\n\n[リンク](https://example.com/)')))
     await s.harness.settle()
     expect(b.rejections()).toEqual([])
@@ -165,8 +166,8 @@ describe('a new document starts in the editor form', () => {
 describe('updates outside the rules are refused; only that connection stops', () => {
   test('an element outside the rules: the sender is refused (content) and stops; the other person keeps editing', async () => {
     const s = await setup()
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
-    const b = await s.harness.connect(s.editor, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
+    const b = await s.harness.connect(s.editor, { rules: DOC_EDITOR_RULES })
     const before = Y.encodeStateAsUpdate(s.harness.room.document)
     root(a).insert(0, [new Y.XmlElement('script')])
     await s.harness.settle()
@@ -186,7 +187,7 @@ describe('updates outside the rules are refused; only that connection stops', ()
 
   test('an unsafe link is refused the same way (and the room never stores it)', async () => {
     const s = await setup()
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 0, assignIds(parseMarkdown('リンクの段落')))
     await s.harness.settle()
     const text = docModel.texts(docModel.blocks(root(a))[0]!)[0]!
@@ -203,7 +204,7 @@ describe('updates outside the rules are refused; only that connection stops', ()
       (c: FakeClient) => c.doc.getText('body').insert(0, 'old'),
       (c: FakeClient) => c.doc.getMap('meta').set('title', 'x'),
     ]) {
-      const c = await s.harness.connect(s.owner, { rules: EDITOR })
+      const c = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
       fn(c)
       await s.harness.settle()
       expect(c.rejections()).toHaveLength(1)
@@ -217,7 +218,7 @@ describe('updates outside the rules are refused; only that connection stops', ()
 describe('completion condition (1): an update that cannot be checked yet is never a reason to discard', () => {
   test('an attribute changed while offline, then changed again right after reconnecting (the second arrives first): held, not refused; both land', async () => {
     const s = await setup()
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 0, assignIds(parseMarkdown('# 見出し')))
     await s.harness.settle()
     // 切れていた間の画面（部屋の今の中身を持っている）。
@@ -230,7 +231,7 @@ describe('completion condition (1): an update that cannot be checked yet is neve
     sv = Y.encodeStateVector(offline)
     heading().setAttribute('level', 3)
     const second = Y.encodeStateAsUpdate(offline, sv)
-    const b = await s.harness.connect(s.editor, { rules: EDITOR })
+    const b = await s.harness.connect(s.editor, { rules: DOC_EDITOR_RULES })
     b.sendUpdate(second) // つなぎ直しの直後の変更が、切れていた間の変更より先に届いた
     await s.harness.settle()
     expect(b.rejections()).toEqual([])
@@ -250,7 +251,7 @@ describe('completion condition (1): an update that cannot be checked yet is neve
 
   test('a held item that turns out unsafe is taken back out by the room (a delete through the same path); nobody is cut off', async () => {
     const s = await setup()
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 0, assignIds(parseMarkdown('![絵](attachment:0123456789abcdef0123456789abcdef)')))
     await s.harness.settle()
     const offline = new Y.Doc()
@@ -262,7 +263,7 @@ describe('completion condition (1): an update that cannot be checked yet is neve
     sv = Y.encodeStateVector(offline)
     image().setAttribute('attachment', 'https://tracker.example/pixel.png')
     const second = Y.encodeStateAsUpdate(offline, sv)
-    const b = await s.harness.connect(s.editor, { rules: EDITOR })
+    const b = await s.harness.connect(s.editor, { rules: DOC_EDITOR_RULES })
     b.sendUpdate(second)
     await s.harness.settle()
     // 開いている人（a）の画面が、決まりに合わない値を一瞬でも受け取らないこと（レビューの指摘 1: 配る前に打ち消す）。
@@ -294,10 +295,10 @@ describe('completion condition (1): an update that cannot be checked yet is neve
 
   test('holds are capped per person; over the cap the sender is closed with 4500 (keep local edits, retry), never told to discard', async () => {
     const s = await setup()
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 0, assignIds(parseMarkdown('# 見出し')))
     await s.harness.settle()
-    const b = await s.harness.connect(s.editor, { rules: EDITOR })
+    const b = await s.harness.connect(s.editor, { rules: DOC_EDITOR_RULES })
     for (let i = 0; i < MAX_HOLDS_PER_USER; i++) {
       b.sendUpdate(unresolvable(s.harness))
       await s.harness.settle()
@@ -322,10 +323,10 @@ describe('completion condition (1): an update that cannot be checked yet is neve
 
   test('when others have filled the room-wide cap, a correct person reconnecting with offline edits is not told to discard (completion condition 1)', async () => {
     const s = await setup({ tuning: { maxHoldsPerRoom: 2 } })
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 0, assignIds(parseMarkdown('# 見出し')))
     await s.harness.settle()
-    const b = await s.harness.connect(s.editor, { rules: EDITOR })
+    const b = await s.harness.connect(s.editor, { rules: DOC_EDITOR_RULES })
     for (let i = 0; i < 2; i++) {
       b.sendUpdate(unresolvable(s.harness))
       await s.harness.settle()
@@ -348,8 +349,8 @@ describe('a stage 1 document is converted once when the room loads it', () => {
   test('the same text becomes paragraphs (CRLF, control characters); the version before is kept; old screens must reload', async () => {
     const s = await setup()
     await stage1Doc(s, '一行目\r\n二\u0007行目\n\n四行目')
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
-    expect(a.hello()).toMatchObject({ rulesVersion: EDITOR, rulesOk: true, canEdit: true })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
+    expect(a.hello()).toMatchObject({ rulesVersion: DOC_EDITOR_RULES, rulesOk: true, canEdit: true })
     expect(roomText(s.harness)).toBe('一行目\n二行目\n\n四行目')
     expect(clientText(a)).toBe('一行目\n二行目\n\n四行目')
     expect(legacyText(s.harness.room.document)).toBe('')
@@ -360,25 +361,25 @@ describe('a stage 1 document is converted once when the room loads it', () => {
     const old = new Y.Doc()
     Y.applyUpdate(old, await versionBytes(s, v1!.storageKey))
     expect(old.getText('body').toString()).toBe('一行目\r\n二\u0007行目\n\n四行目')
-    // 古い画面（前の束を開いたままのタブ。版 1 を名乗る）は、編集を始められず、読み直しを促される。
+    // 古い画面（前の束を開いたままのタブ。版 1 を名乗る）は、編集を始められず、読み直しを促される。TE-0 から、部屋は
+    // 中身を送らずに閉じる（部屋より古い決まりの画面。room-gate.test.ts）。
     const stale = await s.harness.connect(s.editor, { rules: ROOM_RULES_VERSION })
-    expect(stale.hello()).toMatchObject({ rulesOk: false, canEdit: false, rulesVersion: EDITOR })
-    stale.text.insert(0, 'old screen')
-    await s.harness.settle()
-    expect(stale.rejections().map((r) => r.reason)).toEqual(['rules-mismatch'])
+    expect(stale.hello()).toMatchObject({ rulesOk: false, canEdit: false, rulesVersion: DOC_EDITOR_RULES })
+    expect(stale.closeCode).not.toBeNull()
+    expect(stale.doc.getText('body').toString()).toBe('')
     expect(legacyText(s.harness.room.document)).toBe('')
   })
 
   test('converting again does nothing: waking the room, more connections, more reads', async () => {
     const s = await setup()
     await stage1Doc(s, 'a\nb')
-    await s.harness.connect(s.owner, { rules: EDITOR })
+    await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     const converted = (s.harness.room as unknown as { store: { kvGet(k: string): string | null } }).store.kvGet(
       'doc:converted-from',
     )
     for (let i = 0; i < 3; i++) {
       s.harness.wake()
-      const c = await s.harness.connect(s.editor, { rules: EDITOR })
+      const c = await s.harness.connect(s.editor, { rules: DOC_EDITOR_RULES })
       expect(clientText(c)).toBe('a\nb')
     }
     // 改訂番号は見ない: 起こし直した部屋に、開いたままの画面が「消した印」を送り直すと、中身が変わらなくても番号が進む
@@ -394,12 +395,12 @@ describe('a stage 1 document is converted once when the room loads it', () => {
     const s = await setup()
     await stage1Doc(s, '途中で落ちる')
     s.harness.control.failProbe = 1 // 変える更新が入らない（版は写した後）
-    const first = await s.harness.connectRaw(s.owner, { rules: EDITOR })
+    const first = await s.harness.connectRaw(s.owner, { rules: DOC_EDITOR_RULES })
     expect(first.res.status).toBe(503)
     expect(await rows(s)).toHaveLength(1)
     expect(docForm(s.harness.room.document)).toBe('plain')
     s.harness.wake()
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     expect(clientText(a)).toBe('途中で落ちる')
     expect(await rows(s)).toHaveLength(1)
     expect(listTabs(s.harness.room.document)).toHaveLength(1)
@@ -409,11 +410,11 @@ describe('a stage 1 document is converted once when the room loads it', () => {
     const s = await setup()
     await stage1Doc(s, '印で見分ける')
     s.harness.control.failProbe = 1
-    expect((await s.harness.connectRaw(s.owner, { rules: EDITOR })).res.status).toBe(503)
+    expect((await s.harness.connectRaw(s.owner, { rules: DOC_EDITOR_RULES })).res.status).toBe(503)
     // 部屋が「写した改訂番号」を覚える前に落ちたまね（印は残る）。
     ;(s.harness.room as unknown as { store: { kvDelete(k: string): void } }).store.kvDelete('snapshot:rev')
     s.harness.wake()
-    await s.harness.connect(s.owner, { rules: EDITOR })
+    await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     expect(await rows(s)).toHaveLength(1)
     expect(roomText(s.harness)).toBe('印で見分ける')
   })
@@ -422,11 +423,11 @@ describe('a stage 1 document is converted once when the room loads it', () => {
     const s = await setup()
     await stage1Doc(s, 'R2 が落ちている')
     s.fail.put = 1
-    expect((await s.harness.connectRaw(s.owner, { rules: EDITOR })).res.status).toBe(503)
+    expect((await s.harness.connectRaw(s.owner, { rules: DOC_EDITOR_RULES })).res.status).toBe(503)
     expect(docForm(s.harness.room.document)).toBe('plain')
     expect(await rows(s)).toHaveLength(0)
     s.harness.wake()
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     expect(clientText(a)).toBe('R2 が落ちている')
     expect(await rows(s)).toHaveLength(1)
   })
@@ -442,7 +443,7 @@ describe('a stage 1 document is converted once when the room loads it', () => {
     })
     s.tuning.docRulesTarget = EDITOR
     s.harness.wake()
-    await s.harness.connect(s.owner, { rules: EDITOR })
+    await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     expect(await rows(s)).toHaveLength(1)
     expect(roomText(s.harness)).toBe('版はもうある')
   })
@@ -489,7 +490,7 @@ describe('a stage 1 document is converted once when the room loads it', () => {
     await s.harness.close(a)
     s.tuning.docRulesTarget = EDITOR
     s.harness.wake()
-    await s.harness.connect(s.owner, { rules: EDITOR })
+    await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     expect(readDocContent(s.harness.room.document).tabs[0]!.nodes.map((n) => n.type)).toEqual(['paragraph'])
   })
 })
@@ -498,7 +499,7 @@ describe('old-form versions go through the same conversion: restore, copy, publi
   test('restoring the version from before the conversion: the text comes back once, as paragraphs (not empty, not doubled)', async () => {
     const s = await setup()
     await stage1Doc(s, '元の一行目\n元の二行目')
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 0, assignIds(parseMarkdown('# 後から足した')))
     await s.harness.settle()
     expect(await ask(s.harness, s.doc, { trigger: 'manual', actor: actorOf(session(s.owner)) })).toMatchObject({
@@ -515,7 +516,7 @@ describe('old-form versions go through the same conversion: restore, copy, publi
     expect(listTabs(s.harness.room.document)).toHaveLength(1)
     expect(legacyText(s.harness.room.document)).toBe('')
     // 戻した後の版はエディターの形。戻した先から、さらに版2（エディターの形）へも戻れる。
-    expect((await rows(s))[2]!.contentFormat).toBe('yjs-update-v1;rules=2')
+    expect((await rows(s))[2]!.contentFormat).toBe(snapshotContentFormat(DOC_EDITOR_RULES))
     expect(
       await ask(s.harness, s.doc, { trigger: 'restore', actor: actorOf(session(s.owner)), restoredFrom: 2 }),
     ).toMatchObject({ ok: true })
@@ -539,7 +540,7 @@ describe('old-form versions go through the same conversion: restore, copy, publi
       .where(eq(artifacts.id, target))
     s.tuning.docRulesTarget = EDITOR
     const copy = s.open(target)
-    const c = await copy.connect(s.owner, { rules: EDITOR })
+    const c = await copy.connect(s.owner, { rules: DOC_EDITOR_RULES })
     expect(clientText(c)).toBe('写される文\n二行目')
     expect(docForm(copy.room.document)).toBe('editor')
     copy.control.now = NOW + SNAPSHOT_IDLE_MS
@@ -556,7 +557,7 @@ describe('old-form versions go through the same conversion: restore, copy, publi
   test('the public content of the version before and the version after the conversion both show the text', async () => {
     const s = await setup()
     await stage1Doc(s, '公開の一行目\n二行目')
-    await s.harness.connect(s.owner, { rules: EDITOR })
+    await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     expect(await ask(s.harness, s.doc, { trigger: 'manual', actor: actorOf(session(s.owner)) })).toMatchObject({
       versionNo: 2,
     })
@@ -571,14 +572,21 @@ describe('old-form versions go through the same conversion: restore, copy, publi
 describe('the read port (current revision and content)', () => {
   test('answers people with a role (with the room revision); never answers someone without access; 503 when access cannot be checked', async () => {
     const s = await setup()
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 1, assignIds(parseMarkdown('読む口')))
     await s.harness.settle()
     const rev = (await s.harness.room.look()).store.rev
     for (const user of [s.owner, s.editor, s.viewer, s.commenter]) {
       const r = await read(s.harness, s.doc, user)
       expect(r.status).toBe(200)
-      expect(r.body).toMatchObject({ ok: true, kind: 'doc', rev, rulesVersion: EDITOR, form: 'editor', frozen: false })
+      expect(r.body).toMatchObject({
+        ok: true,
+        kind: 'doc',
+        rev,
+        rulesVersion: DOC_EDITOR_RULES,
+        form: 'editor',
+        frozen: false,
+      })
       expect(nodesToPlainText((r.body.tabs as { nodes: never[] }[])[0]!.nodes)).toBe('\n読む口')
     }
     const outsider = await read(s.harness, s.doc, s.outsider)
@@ -600,12 +608,12 @@ describe('the read port (current revision and content)', () => {
     const s = await setup()
     await stage1Doc(s, 'エージェントが先に読む')
     const r = await read(s.harness, s.doc, s.editor)
-    expect(r.body).toMatchObject({ ok: true, form: 'editor', rulesVersion: EDITOR })
+    expect(r.body).toMatchObject({ ok: true, form: 'editor', rulesVersion: DOC_EDITOR_RULES })
     expect(nodesToPlainText((r.body.tabs as { nodes: never[] }[])[0]!.nodes)).toBe('エージェントが先に読む')
     expect(await rows(s)).toHaveLength(1)
     // そのあと人が開いても、二重に変えない。
     s.harness.wake()
-    const c = await s.harness.connect(s.owner, { rules: EDITOR })
+    const c = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     expect(clientText(c)).toBe('エージェントが先に読む')
     expect(await rows(s)).toHaveLength(1)
   })
@@ -629,7 +637,7 @@ describe('the room keeps the stage 1 rules while the target is the plain form (p
     expect(s.harness.room.document.getText('body').toString()).toBe('まだ素の文字')
     expect(docForm(s.harness.room.document)).toBe('plain')
     // エディターの形を名乗る画面は、まだ書けない。
-    const next = await s.harness.connect(s.editor, { rules: EDITOR })
+    const next = await s.harness.connect(s.editor, { rules: DOC_EDITOR_RULES })
     expect(next.hello()).toMatchObject({ rulesOk: false, canEdit: false })
     expect(SYSTEM_ACTOR.actorVia).toBe('system')
   })
@@ -641,7 +649,7 @@ describe('T2b-17: a document near or at the struct limit can be continued by cop
   test('near and full are told; a full write is refused; a fresh copy starts small, has the same content, and takes writes', async () => {
     const LIMIT = 400
     const s = await setup({ tuning: { maxStructs: LIMIT } })
-    const a = await s.harness.connect(s.owner, { rules: EDITOR })
+    const a = await s.harness.connect(s.owner, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 0, assignIds(parseMarkdown('# 題\n\n書式を何度も付け外しする段落')))
     await s.harness.settle()
     expect(a.rejections()).toEqual([])
@@ -671,7 +679,7 @@ describe('T2b-17: a document near or at the struct limit can be continued by cop
       .set({ currentVersion: 1, copiedFromArtifactId: s.doc, copiedFromVersion: 1 })
       .where(eq(artifacts.id, target))
     const copy = s.open(target)
-    const c = await copy.connect(s.owner, { rules: EDITOR })
+    const c = await copy.connect(s.owner, { rules: DOC_EDITOR_RULES })
     expect(c.hello()).toMatchObject({ canEdit: true })
     // 構造の数が減っている（今の中身だけ）。中身は同じ。知らせは来ない（8 割より下）。
     const copyStructs = countStructs(copy.room.document)
@@ -686,7 +694,7 @@ describe('T2b-17: a document near or at the struct limit can be continued by cop
     // 起き直しても、版から始め直さない（書いた分が残る）。
     await copy.close(c)
     copy.wake()
-    const again = await copy.connect(s.owner, { rules: EDITOR })
+    const again = await copy.connect(s.owner, { rules: DOC_EDITOR_RULES })
     expect(clientText(again)).toContain('写しで続ける')
     // 元の文書は変わらない。
     expect(readDocContent(s.harness.room.document)).toEqual(sourceContent)

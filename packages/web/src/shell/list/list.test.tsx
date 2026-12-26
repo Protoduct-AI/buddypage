@@ -8,9 +8,11 @@ beforeEach(() => {
   setLocale('ja')
 })
 
+// 左のメニューのスター（50件まで）の読みは除く。ホームの「スター」のタブは 24 件ずつ読むので、こちらに入る。
+const isNavStars = (path: string) => path.includes('filter=starred') && path.includes('limit=50')
 const listCalls = (server: ReturnType<typeof fakeServer>) =>
   server.calls.filter(
-    (call) => call.method === 'GET' && call.path.startsWith('/api/artifacts?') && !call.path.includes('filter=pinned'),
+    (call) => call.method === 'GET' && call.path.startsWith('/api/artifacts?') && !isNavStars(call.path),
   )
 
 async function openMenu(title: string) {
@@ -42,7 +44,7 @@ describe('一覧の画面（C1: 型のタイルから作る、一覧）', () => 
 
   test('絵だけのボタンにも全部名前がある（読み上げの名前と、乗せたときの名前が同じ）', async () => {
     const server = fakeServer({
-      items: [artifact({ title: '報告', pinned: true, sharing: 'link' })],
+      items: [artifact({ title: '報告', starred: true, sharing: 'link' })],
       folders: [{ id: 'f1', orgId: 'org', name: '社内', parentId: null }],
     })
     await renderShell(server)
@@ -55,12 +57,13 @@ describe('一覧の画面（C1: 型のタイルから作る、一覧）', () => 
       '報告 のメニュー',
       'メニューを閉じる',
       'フォルダを作る',
+      '知らせを閉じる',
     ]) {
       const button = screen.getAllByRole('button', { name })[0]
       expect(button.getAttribute('title')).toBe(name)
     }
     expect(screen.getByRole('img', { name: '見られる人: リンクを知っている人' })).toBeTruthy()
-    expect(screen.getAllByRole('img', { name: 'ピン留め' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('img', { name: 'スター付き' }).length).toBeGreaterThan(0)
     // リスト表示に替えても同じ。
     await press(() => fireEvent.click(screen.getByRole('button', { name: 'リスト表示' })))
     expect(await screen.findByRole('table')).toBeTruthy()
@@ -175,6 +178,30 @@ describe('一覧の画面（C1: 型のタイルから作る、一覧）', () => 
     expect(post?.idempotencyKey).toBeTruthy()
   })
 
+  test('種類の色（2026-12-06）: 札の地と絵、一覧の行の絵、メニューの絵が、どこでも同じ種類で同じ色。エージェントは灰のまま', async () => {
+    const server = fakeServer({ items: [artifact({ id: 'b1', kind: 'board', title: 'ふりかえり' })] })
+    await renderShell(server)
+    await screen.findByRole('link', { name: 'ふりかえり' })
+    const face = (name: string) =>
+      screen.getByRole('button', { name: new RegExp(`^${name}`) }).querySelector('[data-slot="new-tile-face"]')
+        ?.className ?? ''
+    expect(face('文書')).toContain('bg-(--color-kind-doc-wash)')
+    expect(face('文書')).toContain('text-(--color-kind-doc)')
+    expect(face('ホワイトボード')).toContain('bg-(--color-kind-board-wash)')
+    expect(face('ホワイトボード')).toContain('text-(--color-kind-board)')
+    // 種類ではない「エージェントから作る」は、今までの灰の地。
+    expect(face('エージェントから作る')).toContain('bg-(--color-bg-sunken)')
+    expect(face('エージェントから作る')).not.toContain('--color-kind-')
+    // 一覧の行の種類の絵も、同じ色。名前（読み上げ）は今どおり。
+    const icons = screen.getAllByRole('img', { name: 'ホワイトボード' })
+    expect(icons.some((icon) => icon.className.includes('text-(--color-kind-board)'))).toBe(true)
+    // 「新しく作る」のメニューの絵も、同じ色。
+    await press(() => fireEvent.keyDown(screen.getByRole('button', { name: '新しく作る' }), { key: 'Enter' }))
+    const menu = await screen.findByRole('menu')
+    const item = within(menu).getByRole('menuitem', { name: 'ホワイトボード' })
+    expect(item.querySelector('svg')?.getAttribute('class') ?? '').toContain('text-(--color-kind-board)')
+  })
+
   test('「新しく作る」のメニューからホワイトボードを作れる', async () => {
     const server = fakeServer()
     const { router } = await renderShell(server)
@@ -216,9 +243,53 @@ describe('一覧の画面（C1: 型のタイルから作る、一覧）', () => 
     expect(all.getAttribute('tabindex')).toBe('-1')
     await waitFor(() => expect(screen.queryByRole('link', { name: '共有の' })).toBeNull())
     expect(listCalls(server).at(-1)?.path).toContain('filter=mine')
-    await press(() => fireEvent.keyDown(mine, { key: 'End' }))
+    await press(() => fireEvent.keyDown(mine, { key: 'ArrowRight' }))
     await screen.findByRole('link', { name: '共有の' })
     expect(listCalls(server).at(-1)?.path).toContain('filter=shared')
+    // いちばん右は「スター」（SPEC_projects T1）。End で動く。
+    const shared = screen.getByRole('tab', { name: '共有されたもの' })
+    await press(() => fireEvent.keyDown(shared, { key: 'End' }))
+    expect(screen.getByRole('tab', { name: 'スター' }).getAttribute('aria-selected')).toBe('true')
+    await waitFor(() => expect(listCalls(server).at(-1)?.path).toContain('filter=starred'))
+  })
+
+  test('「スター」のタブ: スターを付けたものだけを出す（SPEC_projects T1）', async () => {
+    const server = fakeServer({ items: [artifact({ title: '印あり', starred: true }), artifact({ title: '印なし' })] })
+    await renderShell(server)
+    await screen.findByRole('link', { name: '印なし' })
+    await press(() => fireEvent.click(screen.getByRole('tab', { name: 'スター' })))
+    await waitFor(() => expect(screen.queryByRole('link', { name: '印なし' })).toBeNull())
+    const results = document.getElementById('results') as HTMLElement
+    expect(within(results).getByRole('link', { name: '印あり' })).toBeTruthy()
+    expect(listCalls(server).at(-1)?.path).toContain('filter=starred')
+    // 決まった並びは「スターを付けた順」（SPEC_projects 4.4）。並びを送らず、口の決まった並びにまかせる。
+    expect(listCalls(server).at(-1)?.path).not.toContain('sort=')
+    await press(() => fireEvent.keyDown(screen.getByRole('button', { name: '絞る・並べ替え' }), { key: 'Enter' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByRole('menuitemradio', { name: 'スターを付けた順' }).getAttribute('aria-checked')).toBe(
+      'true',
+    )
+    // ほかの並びを選んだら、「新しく直した順」でも送る（送らないと、スターを付けた順になる）。
+    await press(() => fireEvent.click(within(menu).getByRole('menuitemradio', { name: '新しく直した順' })))
+    await waitFor(() => expect(listCalls(server).at(-1)?.path).toContain('sort=updated'))
+    expect(screen.getByRole('button', { name: '絞る・並べ替え（変えてあります）' })).toBeTruthy()
+    // ほかのタブへ移ると、並びはそのタブの決まった並びに戻り、「スターを付けた順」は出ない。
+    await press(() => fireEvent.click(screen.getByRole('tab', { name: 'すべて' })))
+    await waitFor(() => expect(listCalls(server).at(-1)?.path).not.toContain('filter=starred'))
+    expect(listCalls(server).at(-1)?.path).not.toContain('sort=')
+    await press(() => fireEvent.keyDown(screen.getByRole('button', { name: '絞る・並べ替え' }), { key: 'Enter' }))
+    expect(
+      within(await screen.findByRole('menu')).queryByRole('menuitemradio', { name: 'スターを付けた順' }),
+    ).toBeNull()
+  })
+
+  test('「スター」のタブが空なら「星を付けると、ここに出ます。」（SPEC_projects 4.3）', async () => {
+    const server = fakeServer({ items: [artifact({ title: '印なし' })] })
+    await renderShell(server)
+    await screen.findByRole('link', { name: '印なし' })
+    await press(() => fireEvent.click(screen.getByRole('tab', { name: 'スター' })))
+    expect(await screen.findByText('星を付けると、ここに出ます。')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: '印なし' })).toBeNull()
   })
 
   test('探す: Enter ですぐ探す。0件なら「見つかりませんでした」と、絞り込みを外すボタン', async () => {
@@ -282,8 +353,15 @@ describe('一覧の画面（C1: 型のタイルから作る、一覧）', () => 
     await renderShell(fakeServer())
     expect(await screen.findByRole('heading', { name: 'まだ何もありません' })).toBeTruthy()
     expect(screen.getByText(/作ったものは、共有するまで自分だけが見られます。/)).toBeTruthy()
+    // TA-1: 手順1は URL を足すこと（鍵を作れとは言わない）。URL には写すボタン。キーは下に小さく。
+    const steps = screen.getAllByRole('listitem').map((item) => item.textContent ?? '')
+    const first = steps.find((text) => text.includes('MCP の接続先')) ?? ''
+    expect(first).toContain('次の URL を足す')
+    expect(first).not.toContain('鍵')
     expect(screen.getByText(`${location.origin}/mcp`)).toBeTruthy()
-    expect(screen.getByRole('link', { name: '設定を開く' }).getAttribute('href')).toBe('/settings')
+    expect(screen.getByRole('button', { name: '写す' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '設定を開く' }).getAttribute('href')).toBe('/settings#settings-agents')
+    expect(screen.getByRole('link', { name: 'API キー（設定）' }).getAttribute('href')).toBe('/settings#settings-keys')
   })
 
   test('読めなかったら「一覧を読めませんでした」と「つなぎ直す」。押すと読み直す', async () => {
@@ -311,7 +389,7 @@ describe('一覧の画面（C1: 型のタイルから作る、一覧）', () => 
 })
 
 describe('カードのメニュー（C2・C8）', () => {
-  test('持ち主には、開く・リンクのコピー・複製・移動・ピン留め・ごみ箱へ が出る', async () => {
+  test('持ち主には、開く・リンクのコピー・複製・移動・スター・ごみ箱へ が出る', async () => {
     await renderShell(fakeServer({ items: [artifact({ title: '報告' })] }))
     await screen.findByRole('link', { name: '報告' })
     const menu = await openMenu('報告')
@@ -319,7 +397,7 @@ describe('カードのメニュー（C2・C8）', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['開く', 'リンクをコピー', '複製する', 'フォルダへ移す', 'ピン留めする', 'ごみ箱へ'])
+    ).toEqual(['開く', 'リンクをコピー', '複製する', 'フォルダへ移す', 'スターを付ける', 'ごみ箱へ'])
   })
 
   test('閲覧の人には、移動とごみ箱へ を出さない（できない操作を見せない）', async () => {
@@ -333,7 +411,7 @@ describe('カードのメニュー（C2・C8）', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['開く', 'リンクをコピー', '複製する', 'ピン留めする'])
+    ).toEqual(['開く', 'リンクをコピー', '複製する', 'スターを付ける'])
   })
 
   test('複製すると、元を記録した写しが一覧に出る（C8）', async () => {
@@ -350,40 +428,56 @@ describe('カードのメニュー（C2・C8）', () => {
     expect(server.store.items[0].copiedFrom).toEqual({ artifactId: 'src', version: 1 })
   })
 
-  test('ピン留めすると、カードと左のメニューに出る（C2）', async () => {
+  test('スターを付けると、カードと左のメニューに出る（C2。SPEC_projects T1 で、ピン留めから名前替え）', async () => {
     const server = fakeServer({ items: [artifact({ id: 'p', title: '留める' })] })
     await renderShell(server)
     await screen.findByRole('link', { name: '留める' })
-    expect(screen.queryByRole('heading', { name: 'ピン留め' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'スター' })).toBeNull()
     const menu = await openMenu('留める')
-    await press(() => fireEvent.click(within(menu).getByRole('menuitem', { name: 'ピン留めする' })))
-    expect(await screen.findByRole('heading', { name: 'ピン留め' })).toBeTruthy()
+    await press(() => fireEvent.click(within(menu).getByRole('menuitem', { name: 'スターを付ける' })))
+    expect(await screen.findByText('スターを付けました')).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'スター' })).toBeTruthy()
     const nav = screen.getAllByRole('navigation', { name: 'メニュー' })[0]
     expect(
       within(nav)
         .getByRole('link', { name: /留める/ })
         .getAttribute('href'),
     ).toBe('/d/p')
-    expect(server.calls.some((call) => call.method === 'PUT' && call.path === '/api/artifacts/p/pin')).toBe(true)
+    expect(server.calls.some((call) => call.method === 'PUT' && call.path === '/api/artifacts/p/star')).toBe(true)
   })
 
   // 直し H（止め置きの台帳の (イ)。Glance の stars.test.ts「starring POSTs and unstarring DELETEs the same path」の
   // 外す側）: 外すのは、同じ道への DELETE が1回だけ。左のメニューからも消える。
-  test('ピン留めを外すと、同じ道への DELETE が1回だけ出て、左のメニューから消える（C2）', async () => {
-    const server = fakeServer({ items: [artifact({ id: 'p', title: '外す', pinned: true })] })
+  test('スターを外すと、同じ道への DELETE が1回だけ出て、左のメニューから消える（C2）', async () => {
+    const server = fakeServer({ items: [artifact({ id: 'p', title: '外す', starred: true })] })
     await renderShell(server)
     const nav = () => screen.getAllByRole('navigation', { name: 'メニュー' })[0]
-    expect(await within(nav()).findByRole('heading', { name: 'ピン留め' })).toBeTruthy()
+    expect(await within(nav()).findByRole('heading', { name: 'スター' })).toBeTruthy()
     expect(within(nav()).getByRole('link', { name: /外す/ }).getAttribute('href')).toBe('/d/p')
     const menu = await openMenu('外す')
-    expect(within(menu).queryByRole('menuitem', { name: 'ピン留めする' })).toBeNull()
-    await press(() => fireEvent.click(within(menu).getByRole('menuitem', { name: 'ピン留めを外す' })))
-    expect(await screen.findByText('ピン留めを外しました')).toBeTruthy()
-    await waitFor(() => expect(within(nav()).queryByRole('heading', { name: 'ピン留め' })).toBeNull())
+    expect(within(menu).queryByRole('menuitem', { name: 'スターを付ける' })).toBeNull()
+    await press(() => fireEvent.click(within(menu).getByRole('menuitem', { name: 'スターを外す' })))
+    expect(await screen.findByText('スターを外しました')).toBeTruthy()
+    await waitFor(() => expect(within(nav()).queryByRole('heading', { name: 'スター' })).toBeNull())
     expect(within(nav()).queryByRole('link', { name: /外す/ })).toBeNull()
-    const pinCalls = server.calls.filter((call) => call.path === '/api/artifacts/p/pin')
-    expect(pinCalls.map((call) => call.method)).toEqual(['DELETE'])
-    expect(pinCalls[0].idempotencyKey).toBeTruthy()
+    const starCalls = server.calls.filter((call) => call.path === '/api/artifacts/p/star')
+    expect(starCalls.map((call) => call.method)).toEqual(['DELETE'])
+    expect(starCalls[0].idempotencyKey).toBeTruthy()
+  })
+
+  test('名前替えの知らせ: 左の「スター」の所に1回だけ出て、閉じると次からは出ない（SPEC_projects 4.4）', async () => {
+    const server = fakeServer({ items: [artifact({ id: 's', title: '星', starred: true })] })
+    const notice = 'ピン留めは「スター」に名前が変わりました。'
+    const first = await renderShell(server)
+    const nav = () => screen.getAllByRole('navigation', { name: 'メニュー' })[0]
+    expect(await within(nav()).findByText(notice)).toBeTruthy()
+    await press(() => fireEvent.click(within(nav()).getByRole('button', { name: '知らせを閉じる' })))
+    expect(within(nav()).queryByText(notice)).toBeNull()
+    first.view.unmount()
+    // 開き直しても、もう出ない（閉じたことはこのブラウザーに覚える）。
+    await renderShell(server)
+    expect(await within(nav()).findByRole('heading', { name: 'スター' })).toBeTruthy()
+    expect(within(nav()).queryByText(notice)).toBeNull()
   })
 
   test('フォルダへ移す: 窓で選んで移す。番号（metaRev）を添える（C2）', async () => {

@@ -9,7 +9,7 @@
 // どれも、**読んでから書く、をしない**。断る条件は、書く文の中に持つ（1つの batch＝D1 では1つの取引）。
 // 「してよい人か」は、先に権限の判定（../authz）で確かめる。ここは、行の決まりを守る側。
 
-import { type SQL, and, eq, sql } from 'drizzle-orm'
+import { type SQL, type SQLWrapper, and, eq, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { inviteDomainOkSql, userEmailDomainSql } from '../authz/org-settings'
@@ -520,7 +520,13 @@ export async function changeMembership(
   const hasMembership = sql`EXISTS (
       SELECT 1 FROM "org_members" gm WHERE gm."org_id" = ${orgId} AND gm."user_id" = ${userId}
     )`
-  const isLastOwner = sql`(${liveMember(userId, sql`'owner'`)} AND NOT EXISTS (
+  // 最後の owner の守り（SPEC_open_abuse_v01 の TU-2b）: 相手が owner なら、無効にされていても（運営が無効にした owner を、
+  // 管理者が下げて owner の居ない組織にしないように）、ほかに生きている owner が居ないときは断る。退会の完全削除は、
+  // この関数を通らない（lib/account-deletion.ts が所属を直に消す）。
+  const isLastOwner = sql`(EXISTS (
+      SELECT 1 FROM "org_members" gm WHERE gm."org_id" = ${orgId} AND gm."user_id" = ${userId}
+        AND gm."removed_at" IS NULL AND gm."role" = 'owner'
+    ) AND NOT EXISTS (
       SELECT 1 FROM "org_members" gm JOIN "users" gu ON gu."id" = gm."user_id"
       WHERE gm."org_id" = ${orgId} AND gm."user_id" <> ${userId} AND gm."removed_at" IS NULL
         AND gm."role" = 'owner' AND gu."is_active" = 1
@@ -677,4 +683,21 @@ export function liveMemberSql(orgId: string, userId: string): SQL {
     WHERE lm."org_id" = ${orgId} AND lm."user_id" = ${userId} AND lm."removed_at" IS NULL
       AND lm."role" IN ('member', 'admin', 'owner') AND lu."is_active" = 1
   )`
+}
+
+/**
+ * 共有のプロジェクト `projectId` の、外されていない、今も組織に居る（ゲストも）メンバーの数（SPEC_projects 6章の一覧の「人数」）。
+ * 見せてよいかは、呼ぶ側が先に `decideFolder` で決める（数えるだけ）。列を渡せば、一覧の行ごとに数える。
+ */
+export function projectMemberCountSql(projectId: SQLWrapper | string, orgId: SQLWrapper | string): SQL {
+  return sql`(SELECT COUNT(*) FROM "project_members" cm
+    JOIN "org_members" co ON co."org_id" = ${orgId} AND co."user_id" = cm."user_id" AND co."removed_at" IS NULL
+    WHERE cm."project_id" = ${projectId} AND cm."removed_at" IS NULL)`
+}
+
+/** 共有のプロジェクト `projectId` のメンバーに、組織の外の人（ゲスト）が居るか（一覧の印 `hasGuests`。数えるだけ）。 */
+export function projectHasGuestsSql(projectId: SQLWrapper | string, orgId: SQLWrapper | string): SQL {
+  return sql`EXISTS (SELECT 1 FROM "project_members" gm
+    JOIN "org_members" go ON go."org_id" = ${orgId} AND go."user_id" = gm."user_id" AND go."removed_at" IS NULL
+    WHERE gm."project_id" = ${projectId} AND gm."removed_at" IS NULL AND go."role" = 'guest')`
 }

@@ -2,7 +2,7 @@
 // で移る（移ると中央の1枚も替わる）。直せる人は、Alt＋上下で並べ替え、Delete（Backspace）で消し、Ctrl/⌘＋D で複製し、
 // Ctrl/⌘＋Z で取り消す。Enter で、そのスライドの最初の欄へ。マウスでは、つかんで動かせる（HTML の drag and drop）。
 // 各スライドには、そこに居る人（名前は部屋が入れたもの。色だけで伝えない: 頭の字と、読み上げの名前）と、隠れた欄の印。
-import type { SlideView } from '@app/slides'
+import type { AnySlideView, SlideView } from '@app/slides'
 import { EyeOff } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
@@ -11,11 +11,16 @@ import type { Peer } from '@/doc/presence'
 import { AGENT_TONE, toneOf } from '@/doc/tones'
 import { cn } from '@/lib/utils'
 import { SlideThumb } from './canvas'
+import type { SlideImageSource } from './html/images'
+import type { DeckLook } from './html/look'
+import { HtmlSlideView } from './html/view'
 import { layoutName } from './toolbar'
 
 export interface RailItem {
-  slide: SlideView
+  slide: AnySlideView
   title: string
+  /** HTML のスライドのソース（並びでは、見えている間だけ本物の枠で描く）。 */
+  html?: string
   hidden: boolean
   peers: Peer[]
 }
@@ -28,6 +33,12 @@ export interface RailProps {
   canEdit: boolean
   /** 描き直しの合図。 */
   tick: number
+  /** デッキの見た目（HTML のスライドの縮んだ絵の地と文字の色）。 */
+  look: DeckLook
+  /** HTML のスライドの画像の読み方。 */
+  imageSrc: SlideImageSource
+  /** 本物の枠で描くか（見せる画面の間は止める）。 */
+  live: boolean
   onSelect(id: string): void
   onOpen(id: string): void
   onMove(id: string, after: string | null): void
@@ -41,6 +52,69 @@ export interface RailProps {
 }
 
 const THUMB = 168
+
+/** 描いたものを待つ時間（ms）。直している間の並びは、ゆっくり追いかける。 */
+const RAIL_DELAY_MS = 1500
+/** 見えなくなった並びの枠を外すまでの待ち（ms）。 */
+const RAIL_KEEP_MS = 2000
+
+/**
+ * 並びの HTML のスライド1枚。見えている間だけ本物の枠で描く（見えなくなったら外す。枠の数を抑える）。
+ * 枠は飾り: 焦点もマウスも受けない（選ぶ・つかんで動かすのは、項目のほう）。読み上げの名前も項目が持つ。
+ */
+function RailHtml({
+  html,
+  look,
+  imageSrc,
+  live,
+}: {
+  html: string
+  look: DeckLook
+  imageSrc: SlideImageSource
+  live: boolean
+}) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    // 見えているか分からない所（試験の場など）は、本物の枠を立てない（文字だけの縮んだ絵）。
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    // 少し手前から立て、見えなくなっても少し待ってから外す（並びを動かすたびに枠を読み直さない）。
+    let off: ReturnType<typeof setTimeout> | undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          clearTimeout(off)
+          if (e.isIntersecting) setSeen(true)
+          else off = setTimeout(() => setSeen(false), RAIL_KEEP_MS)
+        }
+      },
+      // 並びは自分で流れる箱。その箱を基準に、少し手前から立てる。
+      { root: el.closest('[data-testid="slides-rail"]'), rootMargin: '200px 0px' },
+    )
+    observer.observe(el)
+    return () => {
+      clearTimeout(off)
+      observer.disconnect()
+    }
+  }, [])
+  return (
+    <span ref={ref} className="pointer-events-none block" style={{ background: look.bg }} aria-hidden="true" inert>
+      <HtmlSlideView
+        html={html}
+        look={look}
+        imageSrc={imageSrc}
+        width={THUMB}
+        label=""
+        live={live && seen}
+        delayMs={RAIL_DELAY_MS}
+        quiet
+        plain
+        testId="slide-rail-html"
+      />
+    </span>
+  )
+}
 
 const initial = (name: string | null) => Array.from(name?.trim() || '?')[0] ?? '?'
 
@@ -211,7 +285,16 @@ export function SlideRail(props: RailProps) {
                 {item.slide.number}
               </span>
               <span className="relative block flex-none overflow-hidden rounded-(--radius-thumb) shadow-(--shadow-raise)">
-                <SlideThumb doc={props.doc} slide={item.slide} artifactId={props.artifactId} width={THUMB} />
+                {item.html !== undefined ? (
+                  <RailHtml html={item.html} look={props.look} imageSrc={props.imageSrc} live={props.live} />
+                ) : (
+                  <SlideThumb
+                    doc={props.doc}
+                    slide={item.slide as Pick<SlideView, 'id' | 'layout'>}
+                    artifactId={props.artifactId}
+                    width={THUMB}
+                  />
+                )}
                 {item.hidden ? (
                   <span
                     aria-hidden="true"

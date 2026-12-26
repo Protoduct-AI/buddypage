@@ -44,13 +44,16 @@ import {
   mailState,
   notifications,
   orgMembers,
+  projectInvitations,
   users,
 } from '../db/schema'
 import { type LoginEnv, checkPublicOrigin } from '../auth/config'
 import { emailCheckIsStale, syncVerifiedEmail } from '../auth/verified-email'
 import { b64urlEncode } from '../lib/hmac'
+import { projectsMode } from '../lib/projects'
 import { type MailEnv, isEmailShape, readMailConfig } from './config'
 import { DAY_MS, MAIL_LIMITS, emailHash, emailKey, isBlocked, readMailState } from './outbox'
+import { type MailLocale, mailLocaleOf } from './locale'
 import { type MailArtifactKind, type MailTemplate, isMailTemplate, renderMail } from './templates'
 import { type MailTransport, type SendFailure, classifySendError, transportFor } from './transport'
 
@@ -66,6 +69,8 @@ export const DELIVER = {
   maxAttempts: 3,
   /** 短い間の上限の後の待ち。 */
   rateWaitMs: 60_000,
+  /** プロジェクトの切り替えが `off` の間の、プロジェクトへの招待のメールの待ち（数は増やさない。SPEC_projects 10章）。 */
+  projectsOffWaitMs: 30 * 60_000,
 } as const
 
 export interface DeliverReport {
@@ -110,11 +115,11 @@ export function nextDayUtc(now: number): number {
 const makeToken = () => b64urlEncode(crypto.getRandomValues(new Uint8Array(32)).buffer as ArrayBuffer)
 
 /** 止めるページの URL（印つき）。 */
-export const unsubscribeUrl = (origin: string, id: string, token: string) =>
-  `${origin}/mail/unsubscribe?m=${encodeURIComponent(id)}&t=${encodeURIComponent(token)}`
+export const unsubscribeUrl = (origin: string, id: string, token: string, locale: MailLocale = 'en') =>
+  `${origin}/mail/unsubscribe?m=${encodeURIComponent(id)}&t=${encodeURIComponent(token)}&l=${encodeURIComponent(locale)}`
 
 export async function deliverMail(
-  env: MailEnv & LoginEnv & { DB: D1Database; PUBLIC_ORIGIN?: string; WRITE_FREEZE?: string },
+  env: MailEnv & LoginEnv & { DB: D1Database; PUBLIC_ORIGIN?: string; WRITE_FREEZE?: string; PROJECTS_MODE?: string },
   now: number,
   deps: DeliverDeps = {},
 ) {
@@ -198,8 +203,10 @@ export async function deliverMail(
 
     const prepared = await prepare(env, db, row, origin.origin, now)
     if (!prepared.ok && prepared.retry) {
-      // 宛先のメールを、ログインの提供元に聞き直せなかった（TM-4）。送らずに、次の回へ（数は増やさない。通知は 24 時間で古くなる）。
-      await finish(row.id, { status: 'pending', lastError: prepared.reason, nextAttemptAt: now + DELIVER.backoffMs[0] })
+      // 宛先のメールを、ログインの提供元に聞き直せなかった（TM-4）か、プロジェクトの切り替えが `off` の間のプロジェクトへの
+      // 招待（SPEC_projects 10章）。送らずに、次の回へ（数は増やさない。通知は 24 時間で古くなる。招待は期限で閉じる）。
+      const wait = prepared.reason === 'projects_off' ? DELIVER.projectsOffWaitMs : DELIVER.backoffMs[0]
+      await finish(row.id, { status: 'pending', lastError: prepared.reason, nextAttemptAt: now + wait })
       report.deferred++
       continue
     }
@@ -215,7 +222,8 @@ export async function deliverMail(
       .update(mailOutbox)
       .set({ unsubscribeHash: await sha256Hex(unsubscribe) })
       .where(and(eq(mailOutbox.id, row.id), mine))
-    const url = unsubscribeUrl(origin.origin, row.id, unsubscribe)
+    // 言語の印は、止めるページの表示にだけ使う（SPEC_i18n_v01 4.5 M5）。
+    const url = unsubscribeUrl(origin.origin, row.id, unsubscribe, prepared.input.locale)
     const rendered = renderMail({ ...prepared.input, unsubscribeUrl: url })
     const headers: Record<string, string> = { 'Auto-Submitted': 'auto-generated' }
     // 資料: List-Unsubscribe は https の URI だけ。List-Unsubscribe-Post は、その https の URI があるときだけ。
@@ -306,6 +314,7 @@ type Prepared =
 /** 送る前の確かめ（宛先、止めた宛先、権限）と、ひな形に入れる値。 */
 /** 招待のメールの印（`invite:<招待の ID>`）が指す招待が、まだ受けられるか（TM-2）。ほかの形の印は、招待の表を見ない。 */
 async function inviteStillOpen(db: DrizzleD1Database, dedupeKey: string, now: number): Promise<boolean> {
+  if (dedupeKey.startsWith('pinvite:')) return projectInviteStillOpen(db, dedupeKey.slice('pinvite:'.length), now)
   if (!dedupeKey.startsWith('invite:')) return true
   const [row] = await db
     .select({ id: invitations.id })
@@ -331,8 +340,29 @@ async function inviteStillOpen(db: DrizzleD1Database, dedupeKey: string, now: nu
   return row !== undefined
 }
 
+/**
+ * プロジェクトへの招待のメールの印（`pinvite:<招待の ID>`。SPEC_projects 5.6。T3b）が指す招待が、まだ受けられるか。
+ * 招待が生きていて、プロジェクトが共有のままで、招いた人が今も外されていない管理の役割（組織にも居る、有効な利用者）で、
+ * 招ける相手のドメインに合うこと。共有が止まっている間は送る（受けるときに 409 `project_paused` で断る。招待は取り消さない。仮）。
+ */
+async function projectInviteStillOpen(db: DrizzleD1Database, id: string, now: number): Promise<boolean> {
+  const rows = await db.all<{ ok: number }>(sql`
+    SELECT 1 AS "ok" FROM "project_invitations" pi
+    JOIN "projects" pp ON pp."folder_id" = pi."project_id" AND pp."shared_at" IS NOT NULL
+    JOIN "folders" pf ON pf."id" = pi."project_id" AND pf."org_id" = pi."org_id" AND pf."parent_id" IS NULL
+    JOIN "project_members" pm ON pm."project_id" = pi."project_id" AND pm."user_id" = pi."invited_by"
+      AND pm."removed_at" IS NULL AND pm."role" = 'manager'
+    JOIN "org_members" om ON om."org_id" = pi."org_id" AND om."user_id" = pi."invited_by" AND om."removed_at" IS NULL
+      AND om."role" IN ('member', 'admin', 'owner')
+    JOIN "users" iu ON iu."id" = pi."invited_by" AND iu."is_active" = 1
+    WHERE pi."id" = ${id} AND pi."revoked_at" IS NULL AND pi."accepted_at" IS NULL AND pi."expires_at" > ${now}
+      AND ${inviteDomainOkSql(sql`pi."org_id"`, emailDomainSql(sql`pi."email"`))}
+    LIMIT 1`)
+  return rows.length > 0
+}
+
 async function prepare(
-  env: LoginEnv & { WRITE_FREEZE?: string },
+  env: LoginEnv & { WRITE_FREEZE?: string; PROJECTS_MODE?: string },
   db: DrizzleD1Database,
   row: Row,
   origin: string,
@@ -344,6 +374,10 @@ async function prepare(
   // 招待は、その招待が今も生きているときだけ（取り消した・受けた・期限の過ぎた招待のメールは送らない。TM-2）。
   if (row.purpose === 'invite' && !(await inviteStillOpen(db, row.dedupeKey, now)))
     return { ok: false, reason: 'invite_closed' }
+  // プロジェクトへの招待は、切り替えが `on` の間だけ送る（`off` の間は、招待を無いものとして扱う。SPEC_projects 10章）。
+  // 生きている招待は、やめずに待たせる（`on` に戻って、まだ生きていれば送る）。閉じた招待は、上で `on` の間と同じくやめる。
+  if (row.purpose === 'invite' && row.dedupeKey.startsWith('pinvite:') && projectsMode(env) !== 'on')
+    return { ok: false, reason: 'projects_off', retry: true }
 
   // 宛先。利用者あては、今のメールを読む（メールを変えた人に、前のメールで送らない）。
   // 印にメールが無いログイン（クラウド版）で、行のメールが聞き直す時を過ぎていれば、送る前に聞き直す（TM-4 レビュー1。
@@ -430,7 +464,8 @@ async function prepare(
     emailHash: hash,
     input: {
       template: row.template as MailTemplate,
-      locale: row.locale,
+      // 新しい列が正。空なら古い列（移行の前の行・前の版のコードが入れた行）。知らない値は英語（記録に1行）。
+      locale: mailLocaleOf(row.localeV2 ?? row.locale, 'deliver'),
       actorName,
       // 通知で、したことの主が空なのはエージェント（mail/notify.ts が、エージェントのしたことを空で入れる）。
       actorIsAgent: row.purpose === 'notify' && row.actorUserId === null,
@@ -532,7 +567,13 @@ async function markUndeliverable(db: DrizzleD1Database, row: Row, hash: string, 
   }
 }
 
-/** 片づけ（1日1回）: 宛先のメールを消す、古い行を消す、期限の過ぎた「届かない」を消す、待ちを解く。 */
+/**
+ * 受けられなかった招待の行（宛先のメールを持つ）を、期限の後これだけ残してから消す（日）。受けた招待の行は消さない
+ * （受けた人は利用者になっている）。取り消した招待も、期限（14 日）の後に数える。プライバシーポリシーの 11.（招待された人の情報）と同じ数。
+ */
+export const INVITE_KEEP_AFTER_EXPIRY_DAYS = 30
+
+/** 片づけ（1日1回）: 宛先のメールを消す、古い行を消す、期限の過ぎた「届かない」を消す、待ちを解く、受けられなかった招待を消す。 */
 export async function purgeMail(db: DrizzleD1Database, now: number): Promise<void> {
   // 終えた招待の行に、印つきのリンクが残っていれば消す（送っている最中に時間が過ぎた行など。TM-2）。
   await db
@@ -564,4 +605,23 @@ export async function purgeMail(db: DrizzleD1Database, now: number): Promise<voi
       ),
     )
   await db.delete(mailBlocks).where(sql`${mailBlocks.expiresAt} IS NOT NULL AND ${mailBlocks.expiresAt} < ${now}`)
+  // 受けられなかった招待（期限切れ・取り消し）は、期限の 30 日後に行ごと消す（宛先のメールとその印を残さない）。
+  // ほかの表から招待の行への参照は無い（監査の記録は ID を文字で持つだけ）。
+  await db
+    .delete(invitations)
+    .where(
+      and(
+        sql`${invitations.acceptedAt} IS NULL`,
+        sql`${invitations.expiresAt} < ${now - INVITE_KEEP_AFTER_EXPIRY_DAYS * DAY_MS}`,
+      ),
+    )
+  // プロジェクトへの招待（SPEC_projects 5.6）も同じ決まりで消す。
+  await db
+    .delete(projectInvitations)
+    .where(
+      and(
+        sql`${projectInvitations.acceptedAt} IS NULL`,
+        sql`${projectInvitations.expiresAt} < ${now - INVITE_KEEP_AFTER_EXPIRY_DAYS * DAY_MS}`,
+      ),
+    )
 }

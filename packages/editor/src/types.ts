@@ -30,6 +30,9 @@ export type BlockKind =
   | 'table'
   | 'divider'
   | 'image'
+  | 'callout'
+  | 'gallery'
+  | 'file'
 
 /** ブロックの中の単位の種類（単位は自分の ID を持ち、指せる）。 */
 export type UnitKind = 'list_item' | 'check_item' | 'table_cell' | 'table_header'

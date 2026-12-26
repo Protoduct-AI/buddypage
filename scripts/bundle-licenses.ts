@@ -112,14 +112,17 @@ export const BANNED = [
   // Mermaid の取り込みは段3b（SPEC v06 2.4）。Excalidraw の Mermaid の部品は、空の部品（stubs/@excalidraw/mermaid-to-excalidraw）に
   // 差し替えてある。本物の Mermaid が束に入ったら止める（T3a-5）。
   'mermaid',
+  // PDF を描く pdf.js は、中身のオリジンの閉じた枠の中だけで動かす（SPEC_files_v02 8.3。TD-3）。本体の束には入れない。
+  'pdfjs-dist',
 ]
 
 /**
- * 中身の Worker の束（packages/content。ページの枠の中、中身のオリジンだけで動く。SPEC v07 4.1）にだけ入れてよいもの。
+ * 中身の Worker の束（packages/content。ページの枠・PDF の枠の中、中身のオリジンだけで動く。SPEC v07 4.1、
+ * SPEC_files_v02 8.3）にだけ入れてよいもの。
  * 本体の Worker と画面の束では、BANNED のまま（本体のオリジンで Mermaid を動かさない。v08 の T2b-12）。ELK（elkjs）は、
  * どこにも入れない（v07 4.8 の P6。stubs/elkjs に差し替え、束ねでも抜く）。
  */
-export const CONTENT_ONLY = ['mermaid']
+export const CONTENT_ONLY = ['mermaid', 'pdfjs-dist']
 
 export type Where = 'worker' | 'web' | 'content' | 'calc'
 

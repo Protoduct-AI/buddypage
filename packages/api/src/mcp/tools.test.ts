@@ -272,6 +272,40 @@ describe('what the answers contain', () => {
     expect((await w.callTool(k, 'list_artifacts', { limit: 101 })).isError).toBe(true)
   })
 
+  test('set_star と list_artifacts の starred（SPEC_projects T1）: 付けた本人にだけ印。pinned は starred と同じ意味', async () => {
+    const w = await makeMcpWorld(mock.module)
+    await w.person('u-a')
+    await w.person('u-b')
+    const org = instanceOrg(w)
+    const a = await seedArtifact(w.db, { orgId: org, ownerId: 'u-a', title: 'A', updatedAt: 1_000 })
+    const b = await seedArtifact(w.db, { orgId: org, ownerId: 'u-a', title: 'B', updatedAt: 2_000 })
+    const k = await w.key('u-a', ['artifacts:read', 'artifacts:write'])
+    const readOnly = await w.key('u-a', ['artifacts:read'])
+    expect((await w.callTool(readOnly, 'set_star', { id: a, starred: true })).isError).toBe(true)
+    expect((await w.callTool(k, 'set_star', { id: a, starred: true })).data).toEqual({ id: a, starred: true })
+    // 二度付けても同じ答え。
+    expect((await w.callTool(k, 'set_star', { id: a, starred: true })).data).toEqual({ id: a, starred: true })
+    const starred = await w.callTool(k, 'list_artifacts', { filter: 'starred' })
+    expect(ids(starred.data)).toEqual([a])
+    expect(ids((await w.callTool(k, 'list_artifacts', { filter: 'pinned' })).data)).toEqual([a])
+    const all = (await w.callTool(k, 'list_artifacts')).data?.items as { id: string; starred: boolean }[]
+    expect(all.map((x) => [x.id, x.starred])).toEqual([
+      [b, false],
+      [a, true],
+    ])
+    // 見えない人には、無いものと同じ not_found。
+    const other = await w.key('u-b', ['artifacts:read', 'artifacts:write'])
+    expect((await w.callTool(other, 'set_star', { id: a, starred: true })).error).toMatchObject({
+      error: 'not_found',
+    })
+    expect((await w.callTool(k, 'set_star', { id: a, starred: false })).data).toEqual({ id: a, starred: false })
+    expect(ids((await w.callTool(k, 'list_artifacts', { filter: 'starred' })).data)).toEqual([])
+    // 引数の名前はほかの1件の道具と同じ `id`。`artifactId` は入力の誤りとして断る（SPEC_projects v05 成功の条件 22）。
+    const wrongName = await w.callTool(k, 'set_star', { artifactId: a, starred: true })
+    expect(wrongName.isError).toBe(true)
+    expect(ids((await w.callTool(k, 'list_artifacts', { filter: 'starred' })).data)).toEqual([])
+  })
+
   test('list_versions: newest first, who/when/why, and paging with nextBefore', async () => {
     const w = await makeMcpWorld(mock.module)
     await w.person('u-a', { name: 'Ann' })

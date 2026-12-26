@@ -6,7 +6,7 @@
 // なることが無い（タブの ID を乱数で作ってマップに書く形だと、マップの勝ち負けで片方のタブが宙に浮く）。
 
 import { isTabId } from '@app/editor'
-import { isSlotName, type SlotName } from './layouts'
+import { isTabSlot, type TabSlot } from './layouts'
 
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 /** 頭の `l` の後ろの乱数の字数。62^10 ≒ 8.4×10^17。 */
@@ -33,17 +33,17 @@ export function isSlideId(v: unknown): v is string {
   return typeof v === 'string' && SLIDE_ID_RE.test(v)
 }
 
-/** 欄のタブの ID。 */
-export function slotTabId(slideId: string, slot: SlotName): string {
+/** 欄のタブの ID（型の欄とノート。ノートは `<スライドの ID>-notes`。TQ-10）。 */
+export function slotTabId(slideId: string, slot: TabSlot): string {
   return `${slideId}-${slot}`
 }
 
 /** 欄のタブの ID を分ける。形が違えば null（部屋が「マップが指していないタブ」を断るときに使う）。 */
-export function parseSlotTabId(tabId: unknown): { slideId: string; slot: SlotName } | null {
+export function parseSlotTabId(tabId: unknown): { slideId: string; slot: TabSlot } | null {
   if (!isTabId(tabId)) return null
   const i = tabId.indexOf('-')
   if (i < 0) return null
   const slideId = tabId.slice(0, i)
   const slot = tabId.slice(i + 1)
-  return isSlideId(slideId) && isSlotName(slot) ? { slideId, slot } : null
+  return isSlideId(slideId) && isTabSlot(slot) ? { slideId, slot } : null
 }

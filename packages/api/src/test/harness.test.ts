@@ -157,6 +157,50 @@ describe('T0.1 makeR2 byte model', () => {
   })
 })
 
+describe('TD-1 makeR2 multipart part-size rules (the same as R2: equal parts of 5 MiB or more but the last, last not bigger)', () => {
+  const MIB = 1024 * 1024
+  /** Uploads parts of these sizes, then completes. Returns what complete did (the stored size, or the error). */
+  async function upload(sizes: number[]) {
+    const r2 = makeR2()
+    const mpu = await r2.createMultipartUpload('sha256/k')
+    const parts = []
+    for (const [i, n] of sizes.entries()) parts.push(await mpu.uploadPart(i + 1, new Uint8Array(n).fill(i + 1)))
+    const outcome = await mpu.complete(parts).then(
+      (o) => ({ ok: true as const, size: o.size }),
+      (e: Error) => ({ ok: false as const, message: e.message }),
+    )
+    return { r2, outcome }
+  }
+
+  test('a middle part of a different size is refused; nothing is stored, the upload stays open', async () => {
+    const { r2, outcome } = await upload([8 * MIB, 6 * MIB, 1000])
+    expect(outcome).toEqual({ ok: false, message: expect.stringContaining('(10048)') })
+    expect(r2.store.has('sha256/k')).toBe(false)
+    expect(r2.multipart()).toMatchObject({ completed: 0, open: 1 })
+  })
+
+  test('a last part bigger than the others is refused', async () => {
+    const { r2, outcome } = await upload([5 * MIB, 5 * MIB, 5 * MIB + 1])
+    expect(outcome.ok).toBe(false)
+    expect(r2.store.has('sha256/k')).toBe(false)
+  })
+
+  test('middle parts under 5 MiB are refused, even when they are all the same size', async () => {
+    const { r2, outcome } = await upload([5 * MIB - 1, 5 * MIB - 1, 10])
+    expect(outcome.ok).toBe(false)
+    expect(r2.store.has('sha256/k')).toBe(false)
+  })
+
+  test('the rules hold: equal parts of 5 MiB or more and a smaller or equal last one; a single part of any size', async () => {
+    for (const sizes of [[8 * MIB, 8 * MIB, 7 * MIB], [5 * MIB, 5 * MIB], [8 * MIB, 1], [1000]]) {
+      const { r2, outcome } = await upload(sizes)
+      expect(outcome).toEqual({ ok: true, size: sizes.reduce((a, b) => a + b, 0) })
+      expect(r2.store.get('sha256/k')?.body.length).toBe(sizes.reduce((a, b) => a + b, 0))
+      expect(r2.multipart()).toEqual({ created: 1, completed: 1, aborted: 0, open: 0 })
+    }
+  })
+})
+
 describe('T0.2 makeCaches Cache-API mock', () => {
   test('put stores a clone (caller body stays readable) and match serves a fresh Response every time', async () => {
     const caches = makeCaches()

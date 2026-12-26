@@ -2,7 +2,7 @@
 // 本物の外枠（上の帯）と本物の文書の画面（エディターは本物の Tiptap）を描き、部屋だけを偽物にする（testing.tsx）。
 // 打つのは、エディターの取引（insertText）で行う。本物のキー入力・日本語入力は e2e（doc-editor・doc-ime）。
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { LIMITS } from '@app/shared'
+import { DOC_EDITOR_RULES, LIMITS } from '@app/shared'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { setLocale } from '@/i18n'
 import { frameServer, info, ME, unnamedButtons, withRole } from '@/shell/topbar/testing'
@@ -20,7 +20,7 @@ describe('loading and connection', () => {
     const rooms = fakeRooms()
     await renderArtifact(frameServer(), rooms.factory)
     expect(rooms.last.artifactId).toBe('d1')
-    expect(rooms.last.options.rulesVersion).toBe(2)
+    expect(rooms.last.options.rulesVersion).toBe(DOC_EDITOR_RULES)
     expect(screen.getByRole('heading', { level: 1, name: '在庫しらべの報告' })).toBeTruthy()
     expect(screen.getByText('読み込み中…')).toBeTruthy()
     expect(bodyField()).toBeNull()

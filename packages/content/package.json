@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "mermaid": "12.4.0",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sucrase": "3.35.1"
@@ -23,6 +24,7 @@
     "wrangler": "4.167.0"
   },
   "exports": {
-    "./protocol": "./src/protocol.ts"
+    "./protocol": "./src/protocol.ts",
+    "./slide/protocol": "./src/slide/protocol.ts"
   }
 }

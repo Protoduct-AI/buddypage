@@ -220,7 +220,7 @@ export function HistoryPanel({
           ref={heading}
           tabIndex={-1}
           data-panel-heading="history"
-          className="rounded-(--radius-btn) text-ui font-semibold outline-none focus-visible:outline-3 focus-visible:outline-solid focus-visible:outline-(--color-focus)"
+          className="rounded-(--radius-focus) text-ui font-semibold outline-none focus-visible:outline-3 focus-visible:outline-solid focus-visible:outline-(--color-focus)"
         >
           {t('history.title')}
         </h2>

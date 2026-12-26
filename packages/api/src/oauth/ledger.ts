@@ -16,7 +16,14 @@
 //   - 1回きりのもの（同意の画面、コード、更新券）は、1文の条件つきの UPDATE・DELETE で決める。
 
 import { type OAuthScope, isOAuthScope } from '@app/shared'
-import { CODE_TTL_MS, CONSENT_TTL_MS, KEEP_ENDED_GRANTS_MS, KEEP_USED_CODES_MS, REFRESH_TAKEOVER_MS } from './constants'
+import {
+  CODE_TTL_MS,
+  CONSENT_TTL_MS,
+  KEEP_ENDED_GRANTS_MS,
+  KEEP_USED_CODES_MS,
+  KEEP_USED_REFRESH_TOKENS_MS,
+  REFRESH_TAKEOVER_MS,
+} from './constants'
 import type { Sql, Statement } from './sql'
 import { isLoginProvider } from '../login-providers'
 import type { LoginProvider } from '../types'
@@ -40,6 +47,11 @@ export type RefreshClaim =
   | { kind: 'grace' }
   | { kind: 'reused' }
   | { kind: 'revoked' }
+  /**
+   * 許可は生きているが、利用者が無効（退会の猶予の間、運営が止めた）。SPEC v08 2g.10 の D4: 券を出さず、期限も
+   * 延ばさず、許可は止めない（予約もしない）。戻れば、期限の内なら、また更新できる。
+   */
+  | { kind: 'inactive' }
   | { kind: 'unknown' }
 
 /**
@@ -78,6 +90,9 @@ export interface GrantListItem {
 
 /** 許可が生きている条件（`g` は oauth_grants）。`?N` は今の時刻。 */
 const liveGrant = (now: string) => `g.revoked_at IS NULL AND g.expires_at >= ${now}`
+
+/** 許可の持ち主が有効か（`g` は oauth_grants。`/mcp` の liveAccess と同じ `users.is_active`）。 */
+const activeOwner = `EXISTS (SELECT 1 FROM users u WHERE u.id = g.user_id AND u.is_active = 1)`
 
 /** CIMD のクライアント（ID が URL）。1つのアプリの、全部の入れ物が同じ ID を使う。 */
 const isCimdClient = (clientId: string) => clientId.startsWith('https://')
@@ -321,7 +336,8 @@ export function ledger(sql: Sql) {
 
     /**
      * 更新券を使い始める（予約する）。1つの UPDATE: 生きている許可の、そのクライアントの、今の券（か、引き継ぎ
-     * の時間を過ぎて放っておかれた予約）だけ。予約の番号を返す。だめなら理由を返す。
+     * の時間を過ぎて放っておかれた予約）だけ。**持ち主が有効なときだけ**（SPEC v08 2g.10 の D4）。予約の番号を
+     * 返す。だめなら理由を返す。使用済みの券の再利用は、持ち主が無効でも、今までどおり見分ける（D3）。
      */
     async claimRefresh(tokenHash: string, grantId: string, clientId: string, now: number): Promise<RefreshClaim> {
       const reservationId = crypto.randomUUID()
@@ -329,7 +345,8 @@ export function ledger(sql: Sql) {
         `UPDATE oauth_refresh_tokens SET state = 'pending', reservation_id = ?4, claimed_at = ?5
          WHERE token_hash = ?1 AND grant_id = ?2
            AND (state = 'current' OR (state = 'pending' AND claimed_at <= ?6))
-           AND EXISTS (SELECT 1 FROM oauth_grants g WHERE g.id = ?2 AND g.client_id = ?3 AND ${liveGrant('?5')})
+           AND EXISTS (SELECT 1 FROM oauth_grants g
+                       WHERE g.id = ?2 AND g.client_id = ?3 AND ${liveGrant('?5')} AND ${activeOwner})
          RETURNING token_hash`,
         tokenHash,
         grantId,
@@ -340,8 +357,9 @@ export function ledger(sql: Sql) {
       )
       if (claimed.length === 1) return { kind: 'claimed', reservationId }
       const row = (
-        await sql.all<{ state: unknown; live: unknown; grace: unknown }>(
-          `SELECT r.state, (g.client_id = ?3 AND ${liveGrant('?4')}) AS live, ${REFRESH_GRACE_SQL('r', '?4', '?5')} AS grace
+        await sql.all<{ state: unknown; live: unknown; grace: unknown; active: unknown }>(
+          `SELECT r.state, (g.client_id = ?3 AND ${liveGrant('?4')}) AS live, ${REFRESH_GRACE_SQL('r', '?4', '?5')} AS grace,
+                  ${activeOwner} AS active
            FROM oauth_refresh_tokens r JOIN oauth_grants g ON g.id = r.grant_id
            WHERE r.token_hash = ?1 AND r.grant_id = ?2`,
           tokenHash,
@@ -354,6 +372,7 @@ export function ledger(sql: Sql) {
       if (!row) return { kind: 'unknown' }
       if (!row.live) return { kind: 'revoked' }
       if (row.state === 'used') return Number(row.grace) === 1 ? { kind: 'grace' } : { kind: 'reused' }
+      if (Number(row.active) !== 1) return { kind: 'inactive' }
       return { kind: 'busy' }
     },
 
@@ -372,8 +391,10 @@ export function ledger(sql: Sql) {
     },
 
     /**
-     * ライブラリが後継を出した: 古い券を使用済みに、新しい券を今の券に、新しいアクセス券を記録、を1つの取引で。
-     * **自分の予約の番号のままで、許可が生きているときだけ**。だめなら何も書かず false（券は渡さない）。
+     * ライブラリが後継を出した: 古い券を使用済みに、新しい券を今の券に、新しいアクセス券を記録、**許可の期限を
+     * `grantExpiresAt` に延ばす**（SPEC v08 2g.10 の D2。ライブラリの `refreshTokenIdleTTL` と同じ「今から」）、を
+     * 1つの取引で。**自分の予約の番号のままで、許可が生きていて、持ち主が有効なときだけ**。だめなら何も書かず
+     * false（券は渡さない。期限も変わらない）。期限は縮めない（遅れて来た要求が、先の延長を戻さないため）。
      */
     async completeRefresh(t: {
       oldHash: string
@@ -381,6 +402,7 @@ export function ledger(sql: Sql) {
       newRefreshHash: string
       accessHash: string
       accessExpiresAt: number
+      grantExpiresAt: number
       now: number
     }): Promise<boolean> {
       const mine = `token_hash = ?1 AND state = 'rotating' AND reservation_id = ?2`
@@ -388,9 +410,16 @@ export function ledger(sql: Sql) {
         {
           sql: `UPDATE oauth_refresh_tokens SET state = 'rotating'
                 WHERE token_hash = ?1 AND state = 'pending' AND reservation_id = ?2
-                  AND EXISTS (SELECT 1 FROM oauth_grants g WHERE g.id = oauth_refresh_tokens.grant_id AND ${liveGrant('?3')})
+                  AND EXISTS (SELECT 1 FROM oauth_grants g
+                              WHERE g.id = oauth_refresh_tokens.grant_id AND ${liveGrant('?3')} AND ${activeOwner})
                 RETURNING token_hash`,
           params: [t.oldHash, t.reservationId, t.now],
+        },
+        {
+          sql: `UPDATE oauth_grants SET expires_at = MAX(expires_at, ?3)
+                WHERE revoked_at IS NULL AND id IN (SELECT grant_id FROM oauth_refresh_tokens WHERE ${mine})
+                RETURNING id`,
+          params: [t.oldHash, t.reservationId, t.grantExpiresAt],
         },
         {
           sql: `INSERT INTO oauth_refresh_tokens (token_hash, grant_id, generation, state, created_at)
@@ -591,15 +620,21 @@ export function ledger(sql: Sql) {
     /**
      * もう意味の無い行を消す（1時間ごと。SPEC 7.3）。許可は、終わって（取り消し・期限切れ）から30日後。
      * 使っている許可は、コードの期限が過ぎても消さない。許可を消すと、そのコードと券も消える（外部キーの CASCADE）。
+     * 使用済みの更新券は、使ってから30日で消す（SPEC v08 2g.10 の D5）。今の券・予約中の券は消さない。
      */
     async purge(now: number) {
-      const [consents, codes, access, grants] = await sql.batch([
+      const [consents, codes, access, usedRefresh, grants] = await sql.batch([
         { sql: 'DELETE FROM oauth_consents WHERE expires_at < ?1 RETURNING handle_hash', params: [now] },
         {
           sql: 'DELETE FROM oauth_auth_codes WHERE expires_at < ?1 RETURNING code_hash',
           params: [now - KEEP_USED_CODES_MS],
         },
         { sql: 'DELETE FROM oauth_access_tokens WHERE expires_at < ?1 RETURNING token_hash', params: [now] },
+        {
+          sql: `DELETE FROM oauth_refresh_tokens WHERE state = 'used' AND used_at IS NOT NULL AND used_at < ?1
+                RETURNING token_hash`,
+          params: [now - KEEP_USED_REFRESH_TOKENS_MS],
+        },
         {
           sql: `DELETE FROM oauth_grants WHERE (revoked_at IS NOT NULL AND revoked_at < ?1) OR expires_at < ?1
                 RETURNING id`,
@@ -610,6 +645,7 @@ export function ledger(sql: Sql) {
         consents: consents?.length ?? 0,
         codes: codes?.length ?? 0,
         accessTokens: access?.length ?? 0,
+        usedRefreshTokens: usedRefresh?.length ?? 0,
         grants: grants?.length ?? 0,
       }
     },

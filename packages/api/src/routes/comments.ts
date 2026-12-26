@@ -156,7 +156,11 @@ async function boardPosition(
   if (!read.ok) {
     if (read.status === API_STATUS.notFound) return notFound(c)
     return c.json(
-      apiError('room_unavailable', 'The board could not be opened right now. Nothing was written.', 'Try again in a moment.'),
+      apiError(
+        'room_unavailable',
+        'The board could not be opened right now. Nothing was written.',
+        'Try again in a moment.',
+      ),
       API_STATUS.unavailable,
     )
   }
@@ -847,12 +851,7 @@ comments.patch('/threads/:threadId', noStore, writeLimit, async (c) => {
   const person = c.get('person')
   const [thread] = await threadByIdStmt(db, c.req.param('threadId'))
   // 門は `comment.answer`（解決は返信だけの範囲でも通る。T2b-2）。開き直すは、体を読んだ後で `comment.write` を見る。
-  const gate = await gateThreadFor(
-    c,
-    thread,
-    'comment.answer',
-    authorNameStmt(db, person.userId),
-  )
+  const gate = await gateThreadFor(c, thread, 'comment.answer', authorNameStmt(db, person.userId))
   if (gate instanceof Response) return gate
   if (person.via !== 'session') {
     if (!agentMayAnswer(person, gate.thread)) return agentNotInvited(c)

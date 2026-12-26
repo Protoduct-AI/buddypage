@@ -1,0 +1,28 @@
+// 文書の図とグラフ（doc/diagram。T2b-12）の言葉。英語は ../en/ の同じ名前のファイル。index.ts が広げて読み込む。キーは `diagram.` で始める。
+
+export const diagramJa = {
+  'diagram.kind.mermaid': '図',
+  'diagram.kind.chart': 'グラフ',
+  'diagram.loading': '図を描いています…',
+  'diagram.showSource': '文を見る',
+  'diagram.hideSource': '文を閉じる',
+  'diagram.retry': 'もう一度描く',
+  'diagram.empty': '下の欄に、図の文を書くと、ここに描きます。',
+  'diagram.off': 'この配置では、図を描く場所（中身のオリジン）が設定されていないので、文のまま出しています。',
+  'diagram.failed': '図を描けませんでした: {reason}',
+  'diagram.timeout': '図を描くのに時間がかかりすぎたので、止めました。文を短くするか、もう一度描いてください。',
+  'diagram.moved': '図の枠が別の場所へ移動しようとしたので、止めました。',
+  'diagram.noPicture': '図の絵が返ってきませんでした。',
+  'diagram.unknown': '理由は分かりません。',
+  'diagram.alt.mermaid': '図（{type}）',
+  'diagram.chart.bar': '棒グラフ',
+  'diagram.chart.line': '折れ線グラフ',
+  'diagram.chart.pie': '円グラフ',
+  'diagram.chart.noValue': '（値なし）',
+  'diagram.chart.skipped': '数でないセルを {count} 個、飛ばしました。',
+  'diagram.chart.dropped': '上限（100 行・8 系列）を越えた {count} 行・列は描いていません。',
+  'diagram.chart.empty': 'グラフの表がありません。1行目に見出し、2行目から「項目 | 数 | 数…」の形で書いてください。',
+  'diagram.chart.no_numbers': '描ける数がありません。2列目から後に、数を入れてください。',
+  'diagram.chart.too_large': '文が長すぎます（10 万字まで）。',
+  'diagram.chart.unknown_type': '種類は bar（棒）・line（折れ線）・pie（円）のどれかにしてください。',
+}

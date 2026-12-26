@@ -42,13 +42,19 @@ import {
   type ByeReason,
   CAPACITY_NEAR_SHARE,
   CLOSE_CODES,
+  RATE_CLOSE_CODE,
+  RATE_RETRY_MAX_MS,
   DOC_RULES,
+  DOC_EDITOR_RULES,
   DOC_RULES_TARGET,
   type DocRulesVersion,
   LIMITS,
   ROOM_RULES_VERSION,
   type RoomCapacityLevel,
+  SLIDES_RULES,
   SLIDES_RULES_TARGET,
+  htmlSlidesEnabled,
+  slidesHtmlOnly,
   PAGE_RULES_TARGET,
   PAGE_LIMITS,
   type RoomMessage,
@@ -72,7 +78,13 @@ import { BOARD_LIMITS, type BoardElement, boardKv } from '@app/board'
 import { boardRules, decodeBoardHold } from '../board/rules'
 import { boardFreshStartUpdate, capacityOf, readBoardState } from '../board/content'
 import { SLIDES_LIMITS } from '../slides/check'
-import { KV_SLIDES_REV, readSlidesState, SlidesRevWatch, slidesFreshStartUpdate } from '../slides/content'
+import {
+  KV_SLIDES_DECK_REV,
+  KV_SLIDES_REV,
+  readSlidesState,
+  SlidesRevWatch,
+  slidesFreshStartUpdate,
+} from '../slides/content'
 import { slidesRules } from '../slides/rules'
 import { pageRules } from '../page/rules'
 import {
@@ -100,7 +112,7 @@ import {
   staleSheetUnits,
 } from '../sheet/ops/plan'
 import { sheetRules } from '../sheet/rules'
-import { boundSlideRevs, planSlidesEdit, type SlidesPlan, staleSlides } from '../slides/ops/plan'
+import { boundSlideRevs, DECK_BOUND_ID, planSlidesEdit, type SlidesPlan, staleSlides } from '../slides/ops/plan'
 import { BOARD_CHANGED, BOARD_EVENT_MAX_IDS, boardEventPayload } from '../board/ops/events'
 import { SLIDES_CHANGED, SLIDES_EVENT_MAX_IDS, slidesEventPayload } from '../slides/ops/events'
 import { type BoardPlan, boardWriteUpdate, boundRevs, planBoardEdit, staleBound } from '../board/ops/plan'
@@ -140,7 +152,14 @@ import { sha256Hex } from '../db/hash'
 import { editorStartUpdate } from '../doc/convert/build'
 import { docFreshStartUpdate } from '../doc/convert/fresh'
 import { plainTextToNodes } from '../doc/convert/plain'
-import { type ConversionBlocked, reportConversionBlocked } from '../doc/convert/report'
+import {
+  type ConversionBlocked,
+  reportConversionBlocked,
+  reportSlidesConverted,
+  SLIDES_CONVERT_FAILED_REASON,
+  type SlidesConverted,
+} from '../doc/convert/report'
+import { CONVERT_HTML_LIMITS, hasLayoutSlides, slidesHtmlUpdate } from '../slides/convert'
 import { docForm, legacyText, rulesVersionOf, withVersionDoc } from '../doc/read/form'
 import { readDocContent } from '../doc/read/tabs'
 import { appendEvent } from '../db/comments'
@@ -149,6 +168,7 @@ import { decodeHold } from '../doc/check/rules'
 import { type DocEditRequest, type Step, TAB_OPS, makeScratch } from '../doc/ops/engine'
 import { previewOf, tabPreview } from '../doc/ops/preview'
 import { changesNothing } from '../doc/ops/noop'
+import { WRITE_RATE, WriteRate } from './rate'
 import {
   MAX_PENDING_BYTES_PER_ROOM,
   MAX_PENDING_BYTES_PER_USER,
@@ -163,6 +183,9 @@ import { DocSession } from '../doc/ops/session'
 import { RescueStore, type SyncSql } from '../doc/rescue/store'
 import type { Bindings } from '../types'
 import { KV_LAST_EDIT_WAKE, LAST_EDIT_SAME_MS, LAST_EDIT_SWITCH_MS, LastEditRecorder } from './last-edit'
+import { KV_PREVIEW_WAKE, PreviewWake } from './preview-wake'
+import { buildPreview, previewJson } from '../lib/preview'
+import { previewUpsert } from '../lib/preview/store'
 import { type RoomNotice, isRoomNotice } from './notify'
 import { isRepairRequest, repairRoomLog, reportDamage, reportStartedFromVersion } from './repair'
 import {
@@ -183,12 +206,17 @@ import {
   SNAPSHOT_MARK_PREFIX,
   SNAPSHOT_WAKE_SLACK_MS,
   type SnapshotContext,
+  AGENT_DONE_QUIET_MS,
+  afterAgentWrite,
+  beforeAgentWrite,
   noteStartedFromVersion,
+  onAgentAlarm,
   readCurrentVersion,
   type SnapshotRequest,
   onContentChanged,
   onRoomReopened,
   onSnapshotAlarm,
+  savedVersionOfCurrent,
   takeSnapshot,
   versionImageRefs,
 } from './snapshot'
@@ -227,6 +255,21 @@ export interface ConnState {
   checkedAt?: number
   /** 画面の決まりの版が、部屋と同じか。違えば、本文の更新を受けない。 */
   rulesOk?: boolean
+  /**
+   * 画面が名乗った決まりの版（ヘッダーの値のまま。名乗らなければ空）。TE-0: 接続がデプロイをまたいで残ったとき
+   * （部屋の版が上がったとき）にも、メッセージごとに部屋の版と照らして、古い画面を閉じるため。
+   */
+  rulesClaim?: string
+  /**
+   * 画面が「自分の更新をまとめて送る」と名乗った接続（TY-1 の S9。券に入っていたもの）。TY-1 では持つだけ。TY-2 が、回数の
+   * 上限の段を選ぶのに使う。偽れるので、守りには使わない。
+   */
+  batches?: boolean
+  /**
+   * 画面が「回数の上限の断り（`rate`）を知る」と名乗った接続（TY-2。券に入っていたもの）。越えたとき、名乗った接続は `rate` で
+   * 断り（切らない）、名乗らない接続は閉じる（古い画面は `rate` を読み捨てるので、断るだけだと続きを送り続ける）。
+   */
+  knowsRate?: boolean
   /** 部屋が閉じると決めた接続。閉じ終わる前でも、配らず、受けない。 */
   closing?: boolean
   /** 中身の検査などで更新を断った接続。つなぎ直すまで、本文の更新を受けない（続きの更新は、断った分に頼るため）。 */
@@ -261,6 +304,16 @@ export interface RoomTuning {
    * 既定は `DOC_RULES_TARGET`（画面のエディター T2a-5 が入るまで素の文字）。
    */
   docRulesTarget: DocRulesVersion
+  /**
+   * エディターの形の文書の決まりの版（TE-0。既定は `DOC_EDITOR_RULES`）。部屋は、エディターの形の文書の版として、この数を
+   * 画面に言う。テストは、ここを進めて「部屋より古い決まりの画面」を作る。
+   */
+  docEditorRules: number
+  /**
+   * スライドの決まりの版（TG-1。既定は `SLIDES_RULES_TARGET`）。部屋はスライドの版として、この数を画面に言う。文書の門
+   * （TE-0）と同じく、これより古い版を名乗る画面は、中身を受けずに閉じる。テストは、ここを進めて古い画面を作る。
+   */
+  slidesRules: number
   /** 確かめが済んでいない保留の数の上限（部屋全体）。T2a-2。 */
   maxHoldsPerRoom: number
   /** 確かめが済んでいない保留の数の上限（人ごと）。T2a-2。 */
@@ -285,6 +338,11 @@ export interface RoomTuning {
   lastEditSameMs: number
   /** 直した人が替わったとき、前に送ってから空ける間（ミリ秒）。T2a-11。 */
   lastEditSwitchMs: number
+  /**
+   * 一覧のカードの下見を作る（TH-2）。既定は作る。人ごとの設定 `preferences.listPreviews`（一覧で下見を見るか）とは別の物。版の写しの時刻だけを見るテスト（アラームの時刻が写しの予定と同じことを
+   * 確かめるもの）が切る。
+   */
+  previewWake: boolean
   /** ボードの、消していない要素の数の上限（T3a-2。既定は `@app/board` の `BOARD_LIMITS.elements`）。 */
   maxBoardElements: number
   /**
@@ -315,7 +373,24 @@ export interface RoomTuning {
    * 部屋で、軽くし続けないため）。
    */
   compactRegrowShare: number
+  /** エージェントの書き込みが落ち着いたとみなす時間（ミリ秒。TV-1）。この後に `agent_done` の版を写す。 */
+  agentDoneQuietMs: number
+  /**
+   * 画面が自分の更新をまとめて送る間（ミリ秒。TY-1。SPEC_room_writes_v02 6章）。hello で画面に言う。0 なら、画面は今までどおり
+   * 1通ずつ送る。部屋の受け方は変えない（届いた1通は、その場で1つの取引で保存する）。250 より短くするときは、TY-2 の回数の
+   * 上限も見直す。
+   */
+  sendWindowMs: number
+  /**
+   * 人の更新の、利用者ごとの回数の上限（TY-2。SPEC_room_writes_v02 9.1）。`windowMs` の間に保存してよい通の数。`batched` は、
+   * まとめると名乗った接続で、部屋の W（`sendWindowMs`）が 0 より大きいとき（シートの部屋は当たらない）。`single` はそのほか。
+   * W を 250 より短くするときは、`batched` も見直す。
+   */
+  writeRate: { windowMs: number; batched: number; single: number }
 }
+
+/** 画面が自分の更新をまとめて送る間の既定（ミリ秒。TY-1。SPEC_room_writes_v02 の W。仮の決め）。 */
+export const SEND_WINDOW_MS = 500
 
 /** 落とす用意の途中で鳴ったアラームを、かけ直すまでの間（ミリ秒。直し G のレビューの軽い点）。 */
 export const DROP_REARM_MS = 200
@@ -340,6 +415,8 @@ export const DEFAULT_TUNING: RoomTuning = {
   maxStructs: LIMITS.docStructs,
   maxCursorBytes: LIMITS.cursorStateBytes,
   docRulesTarget: DOC_RULES_TARGET,
+  docEditorRules: DOC_EDITOR_RULES,
+  slidesRules: SLIDES_RULES_TARGET,
   maxHoldsPerRoom: MAX_HOLDS_PER_ROOM,
   maxHoldsPerUser: MAX_HOLDS_PER_USER,
   maxPendingBytesPerUser: MAX_PENDING_BYTES_PER_USER,
@@ -352,6 +429,7 @@ export const DEFAULT_TUNING: RoomTuning = {
   holdMaxAgeMs: 60 * 60_000,
   lastEditSameMs: LAST_EDIT_SAME_MS,
   lastEditSwitchMs: LAST_EDIT_SWITCH_MS,
+  previewWake: true,
   maxBoardElements: BOARD_LIMITS.elements,
   boardAgentLingerMs: 2500,
   maxSlides: SLIDES_LIMITS.slides,
@@ -363,6 +441,9 @@ export const DEFAULT_TUNING: RoomTuning = {
   compactMinIntervalMs: 120_000,
   compactRetryMs: 60 * 60_000,
   compactRegrowShare: 0.1,
+  agentDoneQuietMs: AGENT_DONE_QUIET_MS,
+  sendWindowMs: SEND_WINDOW_MS,
+  writeRate: WRITE_RATE,
 }
 
 /** 部屋が作った更新の印（Yjs の origin）。 */
@@ -386,6 +467,8 @@ const KV_STARTED_FROM = 'started-from-version'
 /** 版から始めたことを D1 に残す知らせの、出し損ね（出せたら消す）。 */
 const KV_START_NOTICE = 'started-from-version:pending'
 const KV_SNAPSHOT_WAKE = 'alarm:snapshot'
+/** エージェントの作業の版を写す時刻（TV-1。snapshot.ts の `onAgentAlarm`）。 */
+const KV_AGENT_WAKE = 'alarm:agent-done'
 const KV_HOLD = 'hold:'
 const KV_SNAPSHOT_PREFIX = 'snapshot:'
 /** 段1の文書を変えられなかった（上限を越える）印。あれば、読むだけで開く（T2a-2。形を変える決まりの 4）。 */
@@ -394,6 +477,15 @@ const KV_CONVERT_BLOCKED = 'doc:convert-blocked'
 const KV_CONVERT_NOTICE = 'doc:convert-blocked:pending'
 /** 段1の文書を変えた記録（どの改訂番号から。記録だけ）。 */
 const KV_CONVERTED = 'doc:converted-from'
+/**
+ * 型のスライドを HTML へ移し替えられなかった印（TJ-10。版 5）。あれば、読むだけで開く。開くたびに、もう1度移し替えを試す
+ * （通れば消える）。知らせは、印が無かったときに1度だけ（`KV_CONVERT_NOTICE` で出す。出し損ねは次に読み込んだときに）。
+ */
+const KV_SLIDES_CONVERT_BLOCKED = 'slides:convert-blocked'
+/** 型のスライドを HTML へ移し替えた記録（どの改訂番号から・何枚。記録だけ。TJ-10）。 */
+const KV_SLIDES_CONVERTED = 'slides:converted-from'
+/** 移し替えを監査に残す知らせの、出し損ね（出せたら消す。TJ-10）。 */
+const KV_SLIDES_CONVERTED_NOTICE = 'slides:converted-from:pending'
 /** 文書の出来事（text.rescued など）の送り口（D1 の events に送れたら消す）。T2a-3。 */
 const KV_DOC_EVENT = 'doc-event:'
 const KV_DOC_EVENT_SEQ = 'doc-event-seq'
@@ -447,7 +539,12 @@ type CommitSource = { by: 'person'; conn: Connection<ConnState> } | { by: 'room'
 type CommitOutcome =
   /** `unchanged`: 当てても文書が変わらない更新だった（保存も配りもせず、番号も進めていない。T2a-3）。 */
   | { ok: true; rev: number; unchanged?: boolean }
-  | { ok: false; kind: 'rejected'; reason: Exclude<WriteRejectReason, 'read-only' | 'rules-mismatch'>; detail?: string }
+  | {
+      ok: false
+      kind: 'rejected'
+      reason: Exclude<WriteRejectReason, 'read-only' | 'rules-mismatch' | 'rate'>
+      detail?: string
+    }
   | { ok: false; kind: 'save-failed' }
   | { ok: false; kind: 'resetting' }
   /** 形は読めるが、当てられない（写しで試して失敗した）。何も保存していない。 */
@@ -497,6 +594,8 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
   /** 当てられるかを試す、文書の写し。最初の書き込みで作り、汚れたら捨てる（次の書き込みで作り直す）。 */
   #probe: Doc | null = null
   #rejectedWrites = 0
+  /** 人の更新の回数（TY-2）。部屋のメモリーだけ（休眠・起き直しで 0 から）。 */
+  readonly #writeRate = new WriteRate()
   #accessQueries = 0
   /** 進行中の聞き直し（同時に何度も聞かない）。 */
   #recheck: Promise<{ closed: number; roleChanged: number }> | null = null
@@ -521,6 +620,11 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
   #rulesOverride: DocRulesVersion | null = null
   /** 段1の文書を変えられず、読むだけで開いている（読み込みで決める。T2a-2）。 */
   #convertBlocked = false
+  /**
+   * 版 5 の部屋が、版から始める間だけ、型のスライドを入れさせる（TJ-10）。入れた直後に `#ensureSlidesHtml` が移し替える
+   * （移し替えられなければ、読むだけで開く）。
+   */
+  #slidesLegacyStart = false
   /** エージェントの書き込みの土台（T2a-3）。エディターの形の文書で、最初の書き込みの前に作る。休眠で消えてよい。 */
   #session: DocSession | null = null
   #rescueStore: RescueStore | null = null
@@ -529,6 +633,7 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
   #eventsSending = false
   /** 最後に直した人の記録（T2a-11。room/last-edit.ts）。休眠で消えてよい（待っている記録は保存に置く）。 */
   #lastEditRecorder: LastEditRecorder | null = null
+  #previewWake: PreviewWake | null = null
   /** ボードの検査（要素の数の上限ごとに作る。T3a-2）。 */
   #boardRules: { limit: number; rules: ContentRules } | null = null
   /**
@@ -601,9 +706,22 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
     }
     if (kind === 'slides') {
       const t = this.tuning()
-      const key = `${t.maxSlides}:${t.maxSlotChars}`
+      // M2: HTML のスライド・テーマ・共通の CSS を書けるかは、部屋の版から（`htmlSlidesEnabled`。版 4 から）。
+      const htmlEnabled = htmlSlidesEnabled(t.slidesRules)
+      // TJ-10: 版 5 から、型のスライドを閉じる（型の名前の `:l` と、ノート以外の欄への書き込みを断る）。版から始める間だけ開く。
+      const htmlOnly = slidesHtmlOnly(t.slidesRules) && !this.#slidesLegacyStart
+      const key = `${t.maxSlides}:${t.maxSlotChars}:${t.slidesRules}:${htmlOnly}`
       if (this.#slidesRules?.key !== key)
-        this.#slidesRules = { key, rules: slidesRules({ slides: t.maxSlides, slotChars: t.maxSlotChars }) }
+        this.#slidesRules = {
+          key,
+          rules: slidesRules({
+            slides: t.maxSlides,
+            slotChars: t.maxSlotChars,
+            notesChars: SLIDES_LIMITS.notesChars,
+            htmlEnabled,
+            htmlOnly,
+          }),
+        }
       return this.#slidesRules.rules
     }
     if (kind === 'page') {
@@ -627,9 +745,12 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
 
   /** 部屋の決まりの版（画面が名乗った版と照らす）。文書は形の版。ボードは `BOARD_RULES_TARGET`（T3a-2）。 */
   #roomRulesVersion(): number {
-    if (this.kind === 'doc') return this.#docRules()
+    if (this.kind === 'doc') {
+      const form = this.#docRules()
+      return form === DOC_RULES.editor ? this.tuning().docEditorRules : form
+    }
     if (this.kind === 'board') return BOARD_RULES_TARGET
-    if (this.kind === 'slides') return SLIDES_RULES_TARGET
+    if (this.kind === 'slides') return this.tuning().slidesRules
     if (this.kind === 'page') return PAGE_RULES_TARGET
     if (this.kind === 'sheet') return SHEET_RULES_TARGET
     return ROOM_RULES_VERSION
@@ -683,6 +804,11 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
 
   /** 最後に直した人を書く、D1（T2a-11）。テストが差し替える。 */
   protected lastEditDb(): DrizzleD1Database {
+    return primaryDb(this.env.DB)
+  }
+
+  /** 一覧のカードの下見を書く、D1（TH-2）。テストが差し替える。 */
+  protected previewDb(): DrizzleD1Database {
     return primaryDb(this.env.DB)
   }
 
@@ -748,8 +874,9 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
     // 版から始めた知らせを出し損ねていたら、出し直す（直し L）。
     if (store.kvGet(KV_START_NOTICE) !== null) this.ctx.waitUntil(this.#sendStartNotice())
     // 段1の文書を変えられなかった印と、その知らせの出し損ね（T2a-2）。
-    this.#convertBlocked = store.kvGet(KV_CONVERT_BLOCKED) !== null
+    this.#convertBlocked = store.kvGet(KV_CONVERT_BLOCKED) !== null || store.kvGet(KV_SLIDES_CONVERT_BLOCKED) !== null
     if (store.kvGet(KV_CONVERT_NOTICE) !== null) this.ctx.waitUntil(this.#sendConvertNotice())
+    if (store.kvGet(KV_SLIDES_CONVERTED_NOTICE) !== null) this.ctx.waitUntil(this.#sendSlidesConvertedNotice())
     // 直し L: 保存が空の部屋（複製でできた写しが、初めて開かれた）は、D1 の「今の版」から始める。
     // 読めなければ例外のまま（空で始めて、空に近い中身を版にしないため。次に開くときに、もう1度読む）。
     // 版から始めて、中身が空のまま（生きた要素の無いボードの複製。T3a-2 R14）の部屋は、もう1度始めない（印は部屋の保存に
@@ -759,6 +886,8 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
     // T2a-2: 段1の素の文字の文書を、エディターの形へ1度だけ変える（行き先がエディターの形のときだけ）。新しい文書も、
     // ここでエディターの形で始める。人が開いたときも、エージェントの読む口・版の写しの頼みで初めて開いたときも、同じ道。
     await this.#ensureDocForm()
+    // TJ-10: 版 5 の部屋は、型のスライドを HTML のスライドへ1度だけ移し替える（開くたび。型のスライドが無ければ何もしない）。
+    await this.#ensureSlidesHtml()
     // TS-5: 書式と列の幅の入れ物が無いシート（前の決まりで作ったもの）に、部屋が入れ物を足す。
     this.#ensureSheetContainers()
     // 立て直したあとに記録が溜まっていたら、ここでまとめる。
@@ -825,9 +954,17 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       return fresh === null ? { ok: true, rev: this.store.rev } : this.commitRoomUpdate(fresh)
     }
     // スライド（TL-2）: 複製したばかりなら、生きたスライドだけから始める（消したスライドの印と欄の根を引き継がない）。
-    if (this.kind === 'slides' && freshCopy) {
-      const fresh = slidesFreshStartUpdate(bytes)
-      return fresh === null ? { ok: true, rev: this.store.rev } : this.commitRoomUpdate(fresh)
+    if (this.kind === 'slides') {
+      // TJ-10: 版 5 でも、版の型のスライドはそのまま入れる（入れた直後に `#ensureSlidesHtml` が移し替える）。
+      this.#slidesLegacyStart = true
+      try {
+        if (!freshCopy) return this.commitRoomUpdate(bytes)
+        // 複製したばかりなら、生きたスライドだけから始める（消したスライドの印と欄の根を引き継がない。TL-2）。
+        const fresh = slidesFreshStartUpdate(bytes)
+        return fresh === null ? { ok: true, rev: this.store.rev } : this.commitRoomUpdate(fresh)
+      } finally {
+        this.#slidesLegacyStart = false
+      }
     }
     // ページ（TP-2）: 複製したばかりなら、今のソースと形だけから始める（消した文字の跡を引き継がない）。
     if (this.kind === 'page' && freshCopy) {
@@ -912,6 +1049,107 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       throw new Error(`room: converting the document was refused (${result.reason})`)
     }
     store.kvSet(KV_CONVERTED, JSON.stringify({ fromRev, rev: result.rev, at: this.now() }))
+  }
+
+  /**
+   * TJ-10: 版 5（`slidesHtmlOnly`）の部屋で、型のスライドを HTML のスライドへ移し替える（SPEC_slides_ext_v03 5.5）。
+   *   1. スライドで、版 5 のときだけ。版 4 以下では何もしない（前に付けた移し替えられない印は消す。版を戻した部屋を開ける）。
+   *      壊れた記録・書き込み止め・段1の文書の印があれば何もしない。型のスライド（消したものも）が無ければ、印を消して終わり。
+   *   2. 写しで移し替え、1枚ずつ文字・グラフ・画像を比べ、大きさ（1枚・CSS・合計）と部屋の上限（構造の数・保存の大きさ）を
+   *      見る。通らなければ変えない。読むだけで開き、管理者に知らせる（印が無かったときだけ。開くたびに試し直す）。
+   *   3. 変える前に版を写す（`onlyIfChanged`。頼みの印は改訂番号から決めた値なので、2度開いても版は1つ）。写せなければ 2 と同じ。
+   *   4. 移し替える更新を、部屋の1つの取引で入れる（`:l` がすべて `html` になることが「移した」の印）。断られたら 2 と同じ。
+   * 開いたままの部屋は移し替えない（読み込みの時だけ。コードを替えると部屋は起き直すので、次に読み込んだときに移す）。
+   */
+  async #ensureSlidesHtml(): Promise<void> {
+    const store = this.store
+    if (this.kind !== 'slides') return
+    const blockedBefore = store.kvGet(KV_SLIDES_CONVERT_BLOCKED) !== null
+    const unblock = () => {
+      if (!blockedBefore) return
+      store.kvDelete(KV_SLIDES_CONVERT_BLOCKED)
+      this.#convertBlocked = store.kvGet(KV_CONVERT_BLOCKED) !== null
+    }
+    const t = this.tuning()
+    if (!slidesHtmlOnly(t.slidesRules)) return unblock()
+    if (store.damaged || this.env.WRITE_FREEZE === '1' || store.kvGet(KV_CONVERT_BLOCKED) !== null) return
+    if (!hasLayoutSlides(this.document)) return unblock()
+    const fromRev = store.rev
+    const built = slidesHtmlUpdate(this.document, {
+      ...CONVERT_HTML_LIMITS,
+      structs: t.maxStructs,
+      storedBytes: t.maxDocBytes,
+    })
+    const block = (info: Omit<ConversionBlocked, 'rev' | 'reason'>) =>
+      this.#blockSlidesConversion({ rev: fromRev, reason: SLIDES_CONVERT_FAILED_REASON, ...info }, blockedBefore)
+    if (!built.ok) {
+      return block({ structs: 0, bytes: 0, cause: built.cause, slides: built.slides, count: built.layoutSlides })
+    }
+    const sizes = { structs: built.structs, bytes: built.storedBytes, count: built.converted }
+    let versionNo: number | null = null
+    if (fromRev > 0) {
+      const mark = await sha256Hex(`convert-slides:${this.artifactId}:${fromRev}`)
+      let saved: Awaited<ReturnType<typeof takeSnapshot>> | null = null
+      try {
+        saved = await takeSnapshot(this.#snapshotContext(), {
+          trigger: 'manual',
+          actor: SYSTEM_ACTOR,
+          onlyIfChanged: true,
+          mark,
+        })
+      } catch {
+        saved = null
+      }
+      if (!saved?.ok) {
+        console.error(`room: the version before moving slides to HTML could not be saved (${saved?.reason ?? 'error'})`)
+        return block({ ...sizes, cause: 'snapshot' })
+      }
+      // 待つ間に中身が動いた（読み込みの間は、ほかの書き込みは待たされるので、起きないはず）。次に開くときにやり直す。
+      if (store.rev !== fromRev) throw new Error('room: the deck changed while moving slides to HTML')
+      versionNo = 'unchanged' in saved ? savedVersionOfCurrent(this.#snapshotContext()) : saved.versionNo
+    }
+    // 前に付けた印で止めていた書き込みを、移し替えの間だけ開ける（部屋の更新も、止めている部屋には入らない）。
+    this.#convertBlocked = store.kvGet(KV_CONVERT_BLOCKED) !== null
+    const result = this.commitRoomUpdate(built.update)
+    if (!result.ok) {
+      console.error(
+        `room: moving slides to HTML was refused (${result.reason}${'detail' in result && result.detail ? ` ${result.detail}` : ''})`,
+      )
+      return block({ ...sizes, cause: 'refused' })
+    }
+    unblock()
+    const record: SlidesConverted = {
+      versionNo,
+      fromRev,
+      rev: result.rev,
+      converted: built.converted,
+      deleted: built.deleted,
+    }
+    store.kvSet(KV_SLIDES_CONVERTED, JSON.stringify({ ...record, at: this.now() }))
+    store.kvSet(KV_SLIDES_CONVERTED_NOTICE, JSON.stringify(record))
+    this.ctx.waitUntil(this.#sendSlidesConvertedNotice())
+  }
+
+  /** 移し替えを監査に残す（TJ-10）。出し損ねたら、次に読み込んだときに出し直す。 */
+  async #sendSlidesConvertedNotice(): Promise<void> {
+    const pending = this.store.kvGet(KV_SLIDES_CONVERTED_NOTICE)
+    if (pending === null) return
+    try {
+      await reportSlidesConverted(this.adminDb(), this.artifactId, JSON.parse(pending) as SlidesConverted, this.now())
+      this.store.kvDelete(KV_SLIDES_CONVERTED_NOTICE)
+    } catch {
+      console.error('room: recording the move of slides to HTML failed; it will be sent again')
+    }
+  }
+
+  /** 移し替えられなかった（TJ-10）。読むだけで開く。知らせは、前に印が無かったときだけ（同じデッキで知らせ直さない）。 */
+  #blockSlidesConversion(info: ConversionBlocked, blockedBefore: boolean): void {
+    console.error(`room: the slides could not be moved to HTML (${info.cause ?? 'unknown'}); the deck opens read-only`)
+    this.store.kvSet(KV_SLIDES_CONVERT_BLOCKED, JSON.stringify(info))
+    this.#convertBlocked = true
+    if (blockedBefore) return
+    this.store.kvSet(KV_CONVERT_NOTICE, JSON.stringify(info))
+    this.ctx.waitUntil(this.#sendConvertNotice())
   }
 
   /** 変えられなかった（上限を越える）。読むだけで開き、管理者に知らせる（出せなければ、次に読み込んだときに出し直す）。 */
@@ -1172,7 +1410,8 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       client >= 0 &&
       userId !== null &&
       this.store.kvGet(`${KV_CLIENT_OWNER}${client}`) === userId
-    const received = claimed === gen - 1 && owned ? receivedOf(this.store.kvGet(KV_GENERATION_SV), claimed, client) : null
+    const received =
+      claimed === gen - 1 && owned ? receivedOf(this.store.kvGet(KV_GENERATION_SV), claimed, client) : null
     return { verdict: 'stale', received }
   }
 
@@ -1224,7 +1463,7 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       role: access.role,
     }
     if (request.headers.get(ROOM_HEADER.want) === 'images') {
-      // T2b-5: 今の中身が指す画像の添付の ID だけ（版の写しと同じ関数）。ボード・シートは、画像を持たないので空。
+      // T2b-5: 今の中身が指す添付（画像とファイル）の ID だけ（版の写しと同じ関数）。ボード・シートは、添付を持たないので空。
       const images =
         base.kind === 'doc' || base.kind === 'slides' ? versionImageRefs({ kind: base.kind, doc: this.document }) : []
       return json({ ...base, images })
@@ -1239,10 +1478,15 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
     if (base.kind === 'slides') {
       // スライド（TL-2）: 生きたスライド（並びの順）、型が見せている欄の中身、隠れていて中身のある欄の名前、スライドごと・
       // 欄ごとの最後の改訂番号。隠れた欄の中身と、消したスライドの中身は返さない（L3・L4）。構造の数の印はボードと同じ。
-      const slides = readSlidesState(this.document, (id) => {
-        const v = Number(this.store.kvGet(`${KV_SLIDES_REV}${id}`))
+      const revAt = (key: string) => {
+        const v = Number(this.store.kvGet(key))
         return Number.isSafeInteger(v) && v > 0 ? v : null
-      })
+      }
+      const slides = readSlidesState(
+        this.document,
+        (id) => revAt(`${KV_SLIDES_REV}${id}`),
+        () => revAt(KV_SLIDES_DECK_REV),
+      )
       const capacity = capacityOf(countStructs(this.document), this.tuning().maxStructs)
       return json({ ...base, ...slides, capacity })
     }
@@ -1299,8 +1543,14 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       expiresAt: expires ? Number(expires) : null,
       checkedAt: this.now(),
       rulesOk: header(ROOM_INTERNAL_HEADER.rulesOk) === '1',
+      rulesClaim: header(ROOM_HEADER.rules) ?? '',
+      batches: header(ROOM_HEADER.batches) === '1',
+      knowsRate: header(ROOM_HEADER.knowsRate) === '1',
     }
     conn.setState((prev) => ({ ...prev, ...state }))
+    // 名乗らない（まとめない）編集の接続の記録（TY-2。SPEC 9.1「緩い段を外す時」）。14 日続けて 0 なら、段を 60 にそろえる。
+    // 中身・利用者は出さない。
+    if (!state.batches && this.#roleCanEdit(state)) console.log('room: an editing connection that does not batch')
     // 世代が古い（TC-2）: 同期を始めずに（部屋の中身も送らず、画面の差分も受けずに）知らせて閉じる。新しい画面は、手元を
     // 新しい世代に取り替えて当て直す。前の版の画面（世代を名乗らない）には、決まりの版が違う hello を送る（読み込み直しを促す）。
     const verdict = header(ROOM_INTERNAL_HEADER.generation)
@@ -1327,6 +1577,14 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       }
       return
     }
+    // 決まりの版の門（TE-0。SPEC_doc_rich_v01 6.1）: 部屋より古い決まりの画面（前の束を開いたままのタブ）には、文書の
+    // 中身を送らない。古い画面は、知らない部品を共有の文書から消すため（packages/editor/test/schema-gate.test.ts）。
+    // 書き込みは `rulesOk` で断っているが、画面の手元の文書から部品が消えて見えるのも防ぐ。hello（版と rulesOk: false）
+    // だけを送って閉じる。画面は、hello の版が自分より新しいので「読み直してください」になる（前の束も同じ動き）。
+    if (this.#olderRules(state.rulesClaim ?? null)) {
+      this.#closeOlderRules(conn)
+      return
+    }
     if (state.role) {
       const hello = this.#hello(state.role, state.rulesOk === true)
       this.#tell(conn, hello)
@@ -1338,6 +1596,35 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
     // 手元の変更を送ることになる（SPEC 6.2「つなぎ直しの順番」）。
     super.onConnect(conn, ctx)
     await this.#scheduleAlarm()
+  }
+
+  /**
+   * 画面が名乗った決まりの版が、部屋のエディターの形の版より古いか（TE-0）。文書だけ。名乗りが無い・読めない画面は、
+   * 門より前の束として、版 2（`DOC_RULES.editor`）として扱う。部屋の文書が段1の形なら、門は掛けない（新しい画面が
+   * 読むだけでつながる道。T2a-2）。
+   * スライドも同じ門を掛ける（TG-1。SPEC_slides_ext_v01 5.5）。名乗りが無い・読めない画面は、デッキの版 2
+   * （`SLIDES_RULES.deck`）として扱う。
+   */
+  #olderRules(claim: string | null): boolean {
+    if (this.kind === 'slides') {
+      const n = claim !== null && /^\d+$/.test(claim) ? Number(claim) : SLIDES_RULES.deck
+      return n < this.tuning().slidesRules
+    }
+    if (this.kind !== 'doc' || this.#docRules() !== DOC_RULES.editor) return false
+    const n = claim !== null && /^\d+$/.test(claim) ? Number(claim) : DOC_RULES.editor
+    return n < this.tuning().docEditorRules
+  }
+
+  /** 部屋より古い決まりの画面に、版を言う hello（rulesOk: false）だけを送って閉じる（TE-0）。中身は送らない。 */
+  #closeOlderRules(conn: Connection<ConnState>): void {
+    const role = conn.state?.role
+    conn.setState((prev) => ({ ...prev, role: null, closing: true }))
+    if (role) this.#tell(conn, this.#hello(role, false))
+    try {
+      conn.close(1000, 'rules')
+    } catch {
+      // もう閉じている。
+    }
   }
 
   #hello(role: ArtifactRole, rulesOk: boolean): RoomMessage {
@@ -1360,7 +1647,16 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       frozen,
       rev: this.store.rev,
       generation: this.generation,
+      sendWindowMs: this.#sendWindowMs(),
     }
+  }
+
+  /**
+   * 画面に言う、まとめる間（TY-1）。シートは 0（1通ずつ）: シートは Enter ごとに1通で、まとめても行は減らない（TY-0 の測りで
+   * 100%）。まとめると、続けて打ったセルが相手に出るまで最大 W 遅れ、シートの成功の条件（相手の画面に 100 ms）を越える。
+   */
+  #sendWindowMs(): number {
+    return this.kind === 'sheet' ? 0 : this.tuning().sendWindowMs
   }
 
   /** 今の構造の数の段（T3a-6）。数えるのは、利用者ごとの構造の並びの長さの合計（利用者の数だけの手間）。 */
@@ -1482,7 +1778,14 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       // 画面からの文字のメッセージは、段1では使わない（心拍の "ping" は、自動応答が部屋を起こさずに返す）。
       if (typeof message === 'string') return
       if (this.#resetting) return
-      if (!this.#live(conn)) return
+      const live = this.#live(conn)
+      if (!live) return
+      // TE-0: 部屋の版が、つないだ後に上がった（接続がデプロイをまたいで残った）。古い画面には、何も返さず閉じる。
+      // つないだときの名乗りが残っていない接続（門より前の部屋でつないだ接続）は、版 2 として扱う。
+      if (this.#olderRules(live.rulesClaim ?? null)) {
+        this.#closeOlderRules(conn)
+        return
+      }
       const bytes = toBytes(message)
       const t = this.tuning()
       if (bytes.byteLength > t.maxDocBytes + 1024) {
@@ -1567,8 +1870,25 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       return
     }
 
+    // 回数の上限（TY-2）。上限に当たっているときだけ、当てても変わらない更新か（つなぎ直しの決まった差分など。保存しないので
+    // 数えない）を先に見る。
+    const t = this.tuning()
+    const user = state.userId ?? ''
+    const at = this.now()
+    const limit = this.#writeLimit(state, t)
+    const wait = this.#writeRate.waitFor(user, limit, t.writeRate.windowMs, at)
+    if (wait > 0 && this.#changesSomething(update)) {
+      this.#overRate(conn, state, wait)
+      return
+    }
+
     const outcome = this.#commit(update, { by: 'person', conn })
-    if (outcome.ok) return
+    if (outcome.ok) {
+      if (outcome.unchanged !== true) {
+        this.#writeRate.record(user, at, Math.max(t.writeRate.batched, t.writeRate.single))
+      }
+      return
+    }
     switch (outcome.kind) {
       case 'rejected':
         // 続きの更新は、断った分に頼る。つなぎ直すまで、この接続からの本文の更新は受けない。
@@ -1595,6 +1915,35 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
         return
       }
     }
+  }
+
+  /** この接続の段の上限（TY-2。SPEC 9.1）: 名乗った接続で、部屋の W が 0 より大きければ `batched`、そのほかは `single`。 */
+  #writeLimit(state: Readonly<ConnState>, t: RoomTuning): number {
+    return state.batches === true && this.#sendWindowMs() > 0 ? t.writeRate.batched : t.writeRate.single
+  }
+
+  /** 当てると文書が変わる更新か（読めない更新は、変わる側に数える。断るのは `#commit`）。 */
+  #changesSomething(update: Uint8Array): boolean {
+    try {
+      return !changesNothing(this.document, decodeUpdate(update) as never)
+    } catch {
+      return true
+    }
+  }
+
+  /**
+   * 回数の上限を越えた人の更新（TY-2）。保存しない・当てない・配らない。`rate` を知る接続には、次に送ってよいまでの時間を
+   * 添えて断る（切らない。画面は手元を捨てず、待ってから受け取られていない分をまとめて送り直す）。知らない接続（古い画面）は、
+   * 「手元を捨てずに、間を空けてつなぎ直す」コードで閉じる（つなぎ直しで、受け取られていない分を先に送り直す）。
+   */
+  #overRate(conn: Connection<ConnState>, state: Readonly<ConnState>, waitMs: number): void {
+    this.#rejectedWrites++
+    if (state.knowsRate === true) {
+      this.#tell(conn, { type: 'write-rejected', reason: 'rate', retryAfterMs: Math.min(waitMs, RATE_RETRY_MAX_MS) })
+      return
+    }
+    console.warn('room: a connection that does not know the rate refusal went over the write rate; closing it')
+    this.#close(conn, RATE_CLOSE_CODE, 'rate')
   }
 
   /**
@@ -1771,6 +2120,7 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
         // 部屋の保存の kv に置く。
         if (slidesWatch && applied.length > 0) {
           for (const id of slidesWatch.changed) tx.kvSet(`${KV_SLIDES_REV}${id}`, String(tx.rev))
+          if (slidesWatch.deck) tx.kvSet(KV_SLIDES_DECK_REV, String(tx.rev))
         }
         if (pageWatch && applied.length > 0 && pageWatch.changed) {
           tx.kvSet(KV_PAGE_REV, String(tx.rev))
@@ -1880,7 +2230,7 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       if (session) this.#settleDocSession(session)
       // 文書が変わったときだけ（変わらない更新で、同じ中身の自動の版を作らない。T2a-3）。ボードの重なりの片づけだけの差分は
       // 数えない（見える中身が変わらない。R16 の 3）。
-      if (saved.advanced || extras.length > tidyExtras) this.#noteContentChanged()
+      if (saved.advanced || extras.length > tidyExtras) this.#noteContentChanged(source.by === 'person')
       // 最後に直した人（T2a-11）: 人の更新で、文書が実際に変わったときだけ（サーバーの手当ては数えない）。
       const editorId = source.by === 'person' ? source.conn.state?.userId : undefined
       if (saved.advanced && editorId) {
@@ -2480,7 +2830,9 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
     const streamed = stream ? plan.steps.length : 0
     const held: Uint8Array[] | null = stream ? [] : null
     // 印は、この書き込みの保存と同じ取引で覚える（結果の改訂番号は、その取引の番号）。
-    const outcome = this.#commit(merged, { by: 'room' }, 0, held, (tx) => keepMark(answerAt(tx.rev, streamed))(tx))
+    const outcome = this.#agentCommit(editor, () =>
+      this.#commit(merged, { by: 'room' }, 0, held, (tx) => keepMark(answerAt(tx.rev, streamed))(tx)),
+    )
     if (!outcome.ok) return this.#editFailure(outcome)
     if (editor && !outcome.unchanged) this.#noteLastEdit(editor, true)
     // 当てても文書が変わらなかった（保存もしていない）ときは、取引が無いので、ここで覚える。
@@ -2787,7 +3139,9 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       return this.#boardEditFailure({ ok: false, kind: 'invalid' })
     }
     // 印は、この書き込みの保存と同じ取引で覚える（結果の改訂番号は、その取引の番号）。
-    const outcome = this.#commit(update, { by: 'room' }, 0, null, (tx) => keepMark(answerAt(tx.rev))(tx))
+    const outcome = this.#agentCommit(o.editor, () =>
+      this.#commit(update, { by: 'room' }, 0, null, (tx) => keepMark(answerAt(tx.rev))(tx)),
+    )
     if (!outcome.ok) return this.#boardEditFailure(outcome)
     if (outcome.unchanged) {
       if (o.idem) this.#keepEditMark(keepMark(answerAt(this.store.rev)))
@@ -2893,8 +3247,9 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       expectSlides: [string, number][] | null
     },
   ): Response {
+    // デッキ（テーマ・共通の CSS）の番号は `DECK_BOUND_ID` で引く（TG-3。set_css の照らしと、承認の結びつけ）。
     const revOf = (id: string) => {
-      const v = Number(this.store.kvGet(`${KV_SLIDES_REV}${id}`))
+      const v = Number(this.store.kvGet(id === DECK_BOUND_ID ? KV_SLIDES_DECK_REV : `${KV_SLIDES_REV}${id}`))
       return Number.isSafeInteger(v) && v > 0 ? v : null
     }
     const refuse = (plan: Extract<SlidesPlan, { ok: false }>) =>
@@ -2922,6 +3277,7 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
         revOf,
         session,
         ignoreBusy: true,
+        html: htmlSlidesEnabled(this.tuning().slidesRules),
       })
       if (!plan.ok) return refuse(plan)
       return json({
@@ -2932,6 +3288,7 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
         changes: plan.changes,
         summary: plan.summary,
         warnings: plan.warnings,
+        ...(plan.deck ? { deck: plan.deck } : {}),
         slide_revs: boundSlideRevs(plan.bound, revOf),
       })
     }
@@ -2965,7 +3322,12 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
         )
       }
     }
-    const plan = planSlidesEdit(this.document, body, { version: this.store.rev, revOf, session })
+    const plan = planSlidesEdit(this.document, body, {
+      version: this.store.rev,
+      revOf,
+      session,
+      html: htmlSlidesEnabled(this.tuning().slidesRules),
+    })
     if (!plan.ok) {
       this.#settleDocSession(session)
       return refuse(plan)
@@ -2988,7 +3350,10 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       if (o.idem) this.#keepEditMark(keepMark(result))
       return json(result)
     }
-    const outcome = this.#commit(plan.update, { by: 'room' }, 0, null, (tx) => keepMark(answerAt(tx.rev))(tx))
+    const planned = plan.update
+    const outcome = this.#agentCommit(o.editor, () =>
+      this.#commit(planned, { by: 'room' }, 0, null, (tx) => keepMark(answerAt(tx.rev))(tx)),
+    )
     if (!outcome.ok) return this.#slidesEditFailure(outcome)
     if (outcome.unchanged) {
       if (o.idem) this.#keepEditMark(keepMark(answerAt(this.store.rev)))
@@ -3003,6 +3368,8 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
           summary: plan.summary,
           slides: ids.slice(0, SLIDES_EVENT_MAX_IDS),
           ...(ids.length > SLIDES_EVENT_MAX_IDS ? { more: ids.length - SLIDES_EVENT_MAX_IDS } : {}),
+          // テーマ・共通の CSS が変わった印（中身は入れない。数が全部 0 でも、何が変わったか読めるように。TG-3 の勧め）。
+          ...(plan.deck ? { deck: true } : {}),
           ...(o.editor ? { actor: o.editor } : {}),
         },
       ])
@@ -3098,7 +3465,10 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       if (o.idem) this.#keepEditMark(keepMark(result))
       return json(result)
     }
-    const outcome = this.#commit(plan.update, { by: 'room' }, 0, null, (tx) => keepMark(answerAt(tx.rev))(tx))
+    const planned = plan.update
+    const outcome = this.#agentCommit(o.editor, () =>
+      this.#commit(planned, { by: 'room' }, 0, null, (tx) => keepMark(answerAt(tx.rev))(tx)),
+    )
     if (!outcome.ok) return this.#sheetEditFailure(outcome)
     if (outcome.unchanged) {
       if (o.idem) this.#keepEditMark(keepMark(answerAt(this.store.rev)))
@@ -3324,7 +3694,10 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       if (o.idem) this.#keepEditMark(keepMark(result))
       return json(result)
     }
-    const outcome = this.#commit(plan.update, { by: 'room' }, 0, null, (tx) => keepMark(answerAt(tx.rev))(tx))
+    const planned = plan.update
+    const outcome = this.#agentCommit(o.editor, () =>
+      this.#commit(planned, { by: 'room' }, 0, null, (tx) => keepMark(answerAt(tx.rev))(tx)),
+    )
     if (!outcome.ok) return this.#pageEditFailure(outcome)
     if (outcome.unchanged) {
       if (o.idem) this.#keepEditMark(keepMark(answerAt(this.store.rev)))
@@ -4040,6 +4413,30 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
     }
   }
 
+  // ---- 一覧のカードの下見（TH-2。room/preview-wake.ts） -----------------------------------------------
+
+  #preview(): PreviewWake {
+    this.#previewWake ??= new PreviewWake({
+      now: () => this.now(),
+      build: () => {
+        const kind = this.kind
+        return { rev: this.store.rev, json: kind ? previewJson(buildPreview(kind, this.document)) : null }
+      },
+      write: async (w) => {
+        await previewUpsert(this.previewDb(), { artifactId: this.artifactId, ...w, from: 'room' })
+      },
+      kv: {
+        get: (key) => this.store.kvGet(key),
+        set: (key, value) => this.store.kvSet(key, value),
+        delete: (key) => this.store.kvDelete(key),
+      },
+      rearm: () => this.ctx.waitUntil(this.#scheduleAlarm().catch(() => undefined)),
+      writable: () => !this.#resetting && this.#drop === null,
+      frozen: () => this.frozen,
+    })
+    return this.#previewWake
+  }
+
   // ---- 版を写すきっかけ（差し込み口の4。中身は snapshot.ts ＝ T1-7a） -----------------------------
 
   #snapshotContext(): SnapshotContext {
@@ -4053,6 +4450,7 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
       currentRev: () => store.rev,
       damaged: store.damaged,
       rulesVersion: this.#roomRulesVersion(),
+      agentQuietMs: this.tuning().agentDoneQuietMs,
       doc: this.document,
       // 版には、当たらない待ちを入れない（TC-10）。
       encodeState: () => encodeWithoutPending(this.document),
@@ -4065,14 +4463,42 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
     }
   }
 
-  /** 本文が変わった。版の写しに、次に起こしてほしい時刻を聞く。 */
-  #noteContentChanged(): void {
+  /**
+   * エージェントの書き込みを当てる（TV-1）。当てる前に R1・R4 の中身を取り、本文が変わったら作業を開く・進める。
+   * 版の写しの都合で、書き込みを止めない（失敗は記録だけ）。人の書き込み（主体がセッション）では何もしない。
+   */
+  #agentCommit(editor: EditorActor | null, commit: () => CommitOutcome): CommitOutcome {
+    let prep: ReturnType<typeof beforeAgentWrite> = null
     try {
-      this.#setSnapshotWake(onContentChanged(this.#snapshotContext()), { lazy: true })
+      if (editor && !this.#resetting) prep = beforeAgentWrite(this.#snapshotContext(), editor)
+    } catch {
+      console.error('room: preparing the agent version failed')
+    }
+    const outcome = commit()
+    if (!editor || !outcome.ok || outcome.unchanged || this.#resetting) return outcome
+    try {
+      const after = afterAgentWrite(this.#snapshotContext(), editor, prep)
+      if (after) {
+        if (after.work) this.ctx.waitUntil(after.work)
+        if (after.snapshotWake !== null) this.store.kvSet(KV_SNAPSHOT_WAKE, String(Math.floor(after.snapshotWake)))
+        this.store.kvSet(KV_AGENT_WAKE, String(Math.floor(after.wake)))
+        this.ctx.waitUntil(this.#scheduleAlarm().catch(() => undefined))
+      }
+    } catch {
+      console.error('room: noting the agent work failed')
+    }
+    return outcome
+  }
+
+  /** 本文が変わった。版の写しに、次に起こしてほしい時刻を聞く。一覧の下見の予定も置く（TH-2）。 */
+  #noteContentChanged(byPerson = false): void {
+    try {
+      this.#setSnapshotWake(onContentChanged(this.#snapshotContext(), byPerson), { lazy: true })
     } catch {
       // 版の写しの都合で、編集を止めない（SPEC 9.4）。
       console.error('room: the snapshot trigger failed')
     }
+    if (!this.#resetting && this.tuning().previewWake) this.#preview().noteChanged()
   }
 
   /**
@@ -4525,6 +4951,10 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
     if (Number.isFinite(lastEditWake) && lastEditWake > 0 && lastEditWake < earliest) earliest = lastEditWake
     const compactWake = Number(this.store.kvGet(KV_COMPACT_WAKE))
     if (Number.isFinite(compactWake) && compactWake > 0 && compactWake < earliest) earliest = compactWake
+    const previewWake = Number(this.store.kvGet(KV_PREVIEW_WAKE))
+    if (Number.isFinite(previewWake) && previewWake > 0 && previewWake < earliest) earliest = previewWake
+    const agentWake = Number(this.store.kvGet(KV_AGENT_WAKE))
+    if (Number.isFinite(agentWake) && agentWake > 0 && agentWake < earliest) earliest = agentWake
     if (earliest === Number.POSITIVE_INFINITY) {
       await this.ctx.storage.deleteAlarm()
     } else {
@@ -4602,13 +5032,34 @@ export class ArtifactRoom extends withYjs(Server<Bindings>) {
     // 最後に直した人の、後追い・送れなかった記録（T2a-11）。時刻が来ていれば送る。
     await this.#lastEdit().onAlarm()
     if (this.#resetting) return
+    // 一覧のカードの下見（TH-2）。時刻が来ていれば作って書く。下見の都合で、ほかの用事を止めない。
+    try {
+      await this.#preview().onAlarm()
+    } catch {
+      console.error('room: the list preview alarm failed')
+    }
+    if (this.#resetting) return
     // 自動の「軽くする」（TC-2）。軽くしたら、部屋は落ちる（次の予定は、開き直した部屋が決め直す）。
     const compactWake = Number(this.store.kvGet(KV_COMPACT_WAKE))
     if (Number.isFinite(compactWake) && compactWake > 0 && compactWake <= this.now()) {
       await this.#compactAlarm()
       if (this.#resetting) return
     }
-    // 2. 版の写し。
+    // 2. エージェントの作業の版（TV-1）。自動の写しより先に（同じ時に来たら、エージェントの札の版にする）。
+    const agentWake = Number(this.store.kvGet(KV_AGENT_WAKE))
+    if (Number.isFinite(agentWake) && agentWake > 0 && agentWake <= this.now()) {
+      let next: number | null
+      try {
+        next = await onAgentAlarm(this.#snapshotContext())
+      } catch {
+        console.error('room: the agent version alarm failed; it will run again')
+        next = this.now() + SNAPSHOT_RETRY_MS
+      }
+      if (this.#resetting) return
+      if (next === null) this.store.kvDelete(KV_AGENT_WAKE)
+      else this.store.kvSet(KV_AGENT_WAKE, String(Math.floor(next)))
+    }
+    // 3. 版の写し。
     const wake = Number(this.store.kvGet(KV_SNAPSHOT_WAKE))
     if (Number.isFinite(wake) && wake > 0 && wake <= this.now()) {
       let next: number | null

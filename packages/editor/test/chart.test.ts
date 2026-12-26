@@ -32,7 +32,9 @@ describe('parseNumber', () => {
 
 describe('parseChart', () => {
   test('Markdown の表。type と title。1行目は見出し、1列目は項目', () => {
-    const c = ok('type: line\ntitle: 売上\n| 月 | 東京 | 大阪 |\n|---|---:|---|\n| 1月 | 120 | 80 |\n| 2月 | 130 | 90 |')
+    const c = ok(
+      'type: line\ntitle: 売上\n| 月 | 東京 | 大阪 |\n|---|---:|---|\n| 1月 | 120 | 80 |\n| 2月 | 130 | 90 |',
+    )
     expect(c.type).toBe('line')
     expect(c.title).toBe('売上')
     expect(c.categoryLabel).toBe('月')
@@ -88,7 +90,9 @@ describe('chartSvg', () => {
   const evil = '<script>alert(1)</script>"\' onload="x" &amp; <foreignObject><iframe src=//e>'
   for (const type of ['bar', 'line', 'pie'] as const) {
     test(`${type}: 悪意の名前・題も、文字として逃がす（要素や属性にならない）`, () => {
-      const c = ok(`type: ${type}\ntitle: ${evil}\n| ${evil} | ${evil} | b |\n|---|---|---|\n| ${evil} | 3 | 4 |\n| y | 5 | 6 |`)
+      const c = ok(
+        `type: ${type}\ntitle: ${evil}\n| ${evil} | ${evil} | b |\n|---|---|---|\n| ${evil} | 3 | 4 |\n| y | 5 | 6 |`,
+      )
       const { svg } = chartSvg(c, 'light')
       expect(svg).not.toContain('<script')
       expect(svg).not.toContain('<foreignObject')
@@ -129,7 +133,13 @@ describe('chartSvg', () => {
     const c = ok('type: bar\ntitle: T\n| 月 | A |\n|---|---|\n| 1 | 10 |\n| 2 | x |')
     const pic = chartSvg(c, 'dark', { typeName: () => '棒グラフ', noValue: '（値なし）' })
     expect(pic.alt).toBe('棒グラフ: T (A). 2: 1, 2')
-    expect(pic.table).toEqual({ head: ['月', 'A'], rows: [['1', '10'], ['2', '（値なし）']] })
+    expect(pic.table).toEqual({
+      head: ['月', 'A'],
+      rows: [
+        ['1', '10'],
+        ['2', '（値なし）'],
+      ],
+    })
     expect(pic.svg).toContain(`<title>${esc(pic.alt)}</title>`)
     expect(chartAlt(c).startsWith('Bar chart: T')).toBe(true)
   })
@@ -154,5 +164,114 @@ describe('Markdown の囲みで書ける（文書の決まりは、ただのコ�
     expect(diagramKind('Chart')).toBe('chart')
     expect(diagramKind('js')).toBeNull()
     expect(diagramKind(null)).toBeNull()
+  })
+})
+
+// TJ-3: 描き方の指定（第4引数）を足した。書かない時は、足す前と1字も変わらない（文書・型のスライドのグラフの絵）。
+describe('chartSvg: 第4引数を書かない時の絵は変わらない（TJ-3）', () => {
+  // 足す前（main 12e5a53a）の chartSvg の出力（JSON）の sha256 の頭 32 字。
+  const BEFORE: [string, 'light' | 'dark', string][] = [
+    [
+      'type: bar\ntitle: 月別売上（万円）\n| 月 | 売上 |\n|---|---|\n| 10月 | 1,420 |\n| 11月 | 1,610 |\n| 12月 | 1,820 |',
+      'light',
+      '98ebc7be3469ee1b7df7a43a592662a9',
+    ],
+    [
+      'type: bar\n| 月 | 東京 | 大阪 | 名古屋 |\n|---|---|---|---|\n| 1月 | 120 | 80 | 40 |\n| 2月 | -30 | 95 | 60 |',
+      'dark',
+      '23fec76d8de7150c6edf58082a09b0d0',
+    ],
+    ['type: line\ntitle: Trend\nk,a,b\nQ1,1,2\nQ2,,3\nQ3,4,1\nQ4,2.5,0.3', 'light', 'a96cc430054833621d4b3ed259cc5e4a'],
+    [
+      'type: pie\ntitle: シェア\nk,v\nりんご,3\nみかん,1\nぶどう,0.2\nなし,-1',
+      'light',
+      'd5d85c48c8d141a53a5519a950b5aaf7',
+    ],
+    ['type: pie\nk,v\nonly,5', 'dark', '96bab00e4e1992b19b87a42c107cf3f2'],
+    [
+      'k,v\nとても長い項目の名前ですね本当に,10\nもう一つの長い長い項目の名前,20\nc,30\nd,40\ne,50\nf,60',
+      'light',
+      '18cd9c2c7b46ee89e8e08aff91247634',
+    ],
+    ['k,v\na,3\nb,3', 'light', 'b520533320b4b22493145fe29c90a4a9'],
+    [
+      'type: line\nk,s1,s2,s3,s4,s5,s6,s7,s8,s9\na,1,2,3,4,5,6,7,8,9\nb,9,8,7,6,5,4,3,2,1',
+      'dark',
+      'c3a152b0fc47f592468c2c17b86e4f26',
+    ],
+    ['title: <script>&"\'\nk,v\n<b>x</b>,0.004\ny,0.5', 'light', '0330e0164bf5f453bd18e8ddbf7f1ea0'],
+  ]
+  test.each(BEFORE)('%#', (src, theme, hash) => {
+    const out = JSON.stringify(chartSvg(ok(src), theme))
+    const h = new Bun.CryptoHasher('sha256').update(out).digest('hex').slice(0, 32)
+    expect(h).toBe(hash)
+    // 空の指定も同じ。
+    expect(JSON.stringify(chartSvg(ok(src), theme, undefined, {}))).toBe(out)
+  })
+})
+
+describe('chartSvg: 描き方の指定（TJ-3）', () => {
+  const bar = ok('k,v\nA,10\nB,20\nC,-5')
+  const multi = ok('k,x,y\nA,1,2\nB,3,4')
+  const line = ok('type: line\nk,v\nA,1\nB,3')
+  const pie = ok('type: pie\nk,v\nA,1\nB,3\nC,2')
+
+  test('大きさ: 外の大きさは指定どおり、中は仮の大きさで描く', () => {
+    const p = chartSvg(bar, 'light', undefined, { size: { width: 960, height: 540 } })
+    expect(p.width).toBe(960)
+    expect(p.height).toBe(540)
+    expect(p.svg).toContain('width="960" height="540" viewBox="0 0 480 270"')
+    expect(p.svg).toContain('style="display:block"')
+    for (const c of [pie, line, multi]) {
+      const q = chartSvg(c, 'light', undefined, { size: { width: 400, height: 200 } })
+      expect(q.svg).toMatch(/^<svg [^>]*width="400" height="200"/)
+    }
+  })
+
+  test('大きさ: 範囲の外は範囲に寄せる', () => {
+    const p = chartSvg(bar, 'light', undefined, { size: { width: 5, height: 99999 } })
+    expect([p.width, p.height]).toEqual([80, 720])
+    const q = chartSvg(bar, 'light', undefined, { size: { width: Number.NaN, height: 300 } })
+    expect(q.width).toBe(80)
+  })
+
+  test('色: 形の合う色だけを使う（var() や url() は使わない）', () => {
+    const p = chartSvg(bar, 'light', undefined, { ink: { muted: '#112233', text: 'var(--x)', bg: 'url(x)' } })
+    expect(p.svg).toContain('#112233')
+    expect(p.svg).not.toContain('var(')
+    expect(p.svg).not.toContain('url(x)')
+  })
+
+  test('強調: 1系列の棒は強調の色、ほかは薄い色。名前は太字', () => {
+    const p = chartSvg(bar, 'light', undefined, { highlight: 'B', ink: { accent: '#ff0000', muted: '#999999' } })
+    expect(p.svg).toContain('fill="#ff0000" stroke="#ff0000"')
+    expect(p.svg).toContain('fill="#999999" stroke="#999999"')
+    expect(p.svg).toMatch(/font-weight="700">B</)
+  })
+
+  test('強調: 複数系列・線は帯、円は切れを外へ', () => {
+    expect(chartSvg(multi, 'light', undefined, { highlight: 'A' }).svg).toContain('fill-opacity="0.5"')
+    expect(chartSvg(line, 'light', undefined, { highlight: 'B' }).svg).toContain('fill-opacity="0.5"')
+    const pp = chartSvg(pie, 'light', undefined, { highlight: 'B' }).svg
+    expect(pp).not.toBe(chartSvg(pie).svg)
+    expect(pp).toMatch(/font-weight="700">B/)
+  })
+
+  test('強調: 合う項目が無ければ何もしない', () => {
+    expect(chartSvg(bar, 'light', undefined, { highlight: 'Z' }).svg).toBe(chartSvg(bar).svg)
+  })
+
+  test('値のラベル: 棒・点の上（負は下）に出す', () => {
+    const p = chartSvg(bar, 'light', undefined, { values: true }).svg
+    for (const v of ['10', '20', '-5']) expect(p).toContain(`font-size="11">${v}</text>`)
+    expect(chartSvg(line, 'light', undefined, { values: true }).svg).toContain('font-size="11">3</text>')
+  })
+
+  test('模様の ID の頭: 埋め込んでも ID がぶつからない。形の合わない頭は使わない', () => {
+    const p = chartSvg(multi, 'light', undefined, { idPrefix: 'c1-' }).svg
+    expect(p).toContain('id="c1-p0"')
+    expect(p).toContain('url(#c1-p1)')
+    expect(p).not.toContain('url(#p0)')
+    expect(chartSvg(multi, 'light', undefined, { idPrefix: '"><x' }).svg).toBe(chartSvg(multi).svg)
   })
 })

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { type OrgAllowance, orgKindRules } from '@app/shared'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { setLocale } from '@/i18n'
 import { login } from '@/lib/login'
@@ -10,6 +11,30 @@ beforeEach(() => {
 })
 
 const nav = () => screen.getAllByRole('navigation', { name: 'メニュー' })[0]
+
+const MIB = 1024 * 1024
+const ORGS = {
+  orgs: [{ id: 'org', name: '自分', kind: 'personal' as const, role: 'owner' as const }],
+  currentOrgId: 'org',
+}
+
+function allowance(fields: Partial<OrgAllowance> = {}, bytes = { used: 12 * MIB, max: (100 * MIB) as number | null }) {
+  return {
+    orgId: 'org',
+    source: 'plan',
+    plan: 'free',
+    items: {
+      artifacts: { used: 1, max: 30, remaining: 29 },
+      attachmentBytes: { ...bytes, remaining: bytes.max === null ? null : bytes.max - bytes.used },
+      publicLinks: { used: 0, max: 3, remaining: 3 },
+      members: { used: 1, max: 1, remaining: 0 },
+    },
+    fileMaxBytes: 25 * MIB,
+    kinds: { ...orgKindRules({ create: true, publicLink: true }), page: { create: true, publicLink: false } },
+    problems: [],
+    ...fields,
+  } as OrgAllowance
+}
 
 describe('左のメニュー', () => {
   test('一覧、エージェントとつなぐ、フォルダ、ごみ箱、設定、自分 が並び、今いる所は aria-current', async () => {
@@ -120,11 +145,120 @@ describe('左のメニュー', () => {
     }
   })
 
+  test('最近使ったもの: 開いたものだけを、新しく開いた順に、スターと同じ形で出す', async () => {
+    const server = fakeServer({
+      items: [
+        artifact({ id: 'old', title: '先週の議事録', openedAt: '2026-12-01T00:00:00.000Z' }),
+        artifact({ id: 'never', title: '開いていない文書' }),
+        artifact({ id: 'new', kind: 'board', title: '新しいボード', openedAt: '2026-12-10T00:00:00.000Z' }),
+      ],
+    })
+    await renderShell(server)
+    const menu = nav()
+    const heading = await within(menu).findByRole('heading', { level: 2, name: '最近使ったもの' })
+    const list = heading.nextElementSibling as HTMLElement
+    const links = within(list).getAllByRole('link')
+    expect(links.map((link) => link.textContent)).toEqual(['新しいボード', '先週の議事録'])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/b/new', '/d/old'])
+    expect(within(menu).queryByRole('link', { name: '開いていない文書' })).toBeNull()
+    const asked = server.calls.find((call) => call.path.startsWith('/api/artifacts?filter=recent'))
+    expect(asked?.path).toContain('limit=5')
+    expect(unnamedButtons(menu)).toEqual([])
+  })
+
+  test('最近使ったものが無いときは、見出しごと出さない', async () => {
+    await renderShell(fakeServer({ items: [artifact({ title: 'まだ開いていない' })] }))
+    await screen.findByRole('link', { name: 'まだ開いていない' })
+    expect(within(nav()).queryByRole('heading', { name: '最近使ったもの' })).toBeNull()
+  })
+
+  test('保存容量: 量を文字で出し、目盛りに名前と値があり、押すと設定の使用量へ。ごみ箱も残る', async () => {
+    const server = fakeServer({ orgs: ORGS })
+    server.store.limits = allowance()
+    await renderShell(server)
+    const menu = nav()
+    const link = await within(menu).findByRole('link', { name: /^保存容量/ })
+    expect(link.textContent).toContain('12 MiB / 100 MiB')
+    expect(link.getAttribute('href')).toBe('/settings#usage')
+    // 量は目盛りが読み上げる。リンクの名前には入れない（2度読まない）。
+    expect(within(menu).getByRole('link', { name: '保存容量' })).toBe(link)
+    const meter = within(menu).getByRole('meter', { name: '保存容量' })
+    expect(meter.getAttribute('aria-valuenow')).toBe(String(12 * MIB))
+    expect(meter.getAttribute('aria-valuemin')).toBe('0')
+    expect(meter.getAttribute('aria-valuemax')).toBe(String(100 * MIB))
+    expect(meter.getAttribute('aria-valuetext')).toBe('12 MiB / 100 MiB')
+    expect(server.calls.some((call) => call.path === '/api/org/limits?orgId=org')).toBe(true)
+    expect(within(menu).getByRole('link', { name: 'ごみ箱' }).getAttribute('href')).toBe('/trash')
+  })
+
+  test('保存容量: 上限の無い項目は使った量だけ（目盛りは出さない）', async () => {
+    const server = fakeServer({ orgs: ORGS })
+    server.store.limits = allowance({}, { used: 3 * MIB, max: null })
+    await renderShell(server)
+    const link = await within(nav()).findByRole('link', { name: /^保存容量/ })
+    expect(link.textContent).toContain('3 MiB 使用中')
+    // 目盛りが無いときは、量をリンクの名前で読む。
+    expect(within(nav()).getByRole('link', { name: /^保存容量.*3 MiB 使用中/ })).toBe(link)
+    expect(within(nav()).queryByRole('meter')).toBeNull()
+  })
+
+  test('保存容量: 上限の無いサーバー（source: none）・口の無いサーバーでは、黙って出さない', async () => {
+    const none = fakeServer({ orgs: ORGS })
+    none.store.limits = allowance({ source: 'none', plan: null })
+    const first = await renderShell(none)
+    await waitFor(() => expect(none.calls.some((call) => call.path.startsWith('/api/org/limits'))).toBe(true))
+    await press(() => {}) // 答えを描き終えるまで待つ
+    expect(within(nav()).queryByRole('link', { name: /^保存容量/ })).toBeNull()
+    expect(within(nav()).queryByRole('meter')).toBeNull()
+    first.view.unmount()
+
+    const missing = fakeServer({ orgs: ORGS })
+    await renderShell(missing)
+    await waitFor(() => expect(missing.calls.some((call) => call.path.startsWith('/api/org/limits'))).toBe(true))
+    await press(() => {})
+    expect(within(nav()).queryByRole('link', { name: /^保存容量/ })).toBeNull()
+    expect(within(nav()).queryByRole('alert')).toBeNull()
+  })
+
   test('中身へ飛ぶ隠しリンクが、いちばん先にある', async () => {
     await renderShell(fakeServer())
     const links = screen.getAllByRole('link')
     expect(links[0].textContent).toBe('中身へ飛ぶ')
     expect(links[0].getAttribute('href')).toBe('#main')
     expect(document.getElementById('main')).toBeTruthy()
+  })
+})
+
+describe('名前が替わった知らせ（SPEC_projects T1）', () => {
+  const starredServer = () => fakeServer({ items: [artifact({ title: '星の文書', starred: true })] })
+
+  test('1回出て、閉じると焦点はスターの見出しへ移り、このブラウザーに覚えて二度と出ない', async () => {
+    const first = await renderShell(starredServer())
+    const notice = await within(nav()).findByTestId('star-rename-notice')
+    expect(notice.textContent).toContain('ピン留めは「スター」に名前が変わりました。')
+    await press(() => fireEvent.click(within(notice).getByRole('button', { name: '知らせを閉じる' })))
+    expect(within(nav()).queryByTestId('star-rename-notice')).toBeNull()
+    expect(document.activeElement).toBe(within(nav()).getByTestId('nav-starred-heading'))
+    expect(localStorage.length).toBeGreaterThan(0)
+    first.view.unmount()
+
+    await renderShell(starredServer())
+    expect(await within(nav()).findByText('星の文書')).toBeTruthy()
+    expect(within(nav()).queryByTestId('star-rename-notice')).toBeNull()
+  })
+
+  test('localStorage が使えなくても閉じられ、焦点は見出しへ移る', async () => {
+    const setItem = spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    try {
+      await renderShell(starredServer())
+      const notice = await within(nav()).findByTestId('star-rename-notice')
+      await press(() => fireEvent.click(within(notice).getByRole('button', { name: '知らせを閉じる' })))
+      expect(within(nav()).queryByTestId('star-rename-notice')).toBeNull()
+      expect(document.activeElement).toBe(within(nav()).getByTestId('nav-starred-heading'))
+    } finally {
+      setItem.mockRestore()
+    }
   })
 })

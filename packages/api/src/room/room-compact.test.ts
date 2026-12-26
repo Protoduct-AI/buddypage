@@ -91,7 +91,10 @@ async function setup(kind: Kind, tuning: Partial<RoomTuning> = {}) {
     call(ROOM_PATH.edit, {
       method: 'POST',
       user: cast.editor,
-      body: { ...body, actor: actorOf({ via: 'api_key', userId: cast.editor, credentialId: 'k', scopes: [] } as never) },
+      body: {
+        ...body,
+        actor: actorOf({ via: 'api_key', userId: cast.editor, credentialId: 'k', scopes: [] } as never),
+      },
     })
   const read = () => call(ROOM_PATH.read, { method: 'GET', user: cast.owner })
   const snapshot = (body: unknown) =>
@@ -375,7 +378,9 @@ describe('automatic compaction (8 割 and nobody typing)', () => {
       s.harness.control.now = t += 100
       await s.harness.settle()
     }
-    const wake = Number(s.harness.state.storage.sql.exec('SELECT value FROM room_kv WHERE key = ?', KV_COMPACT_WAKE).toArray()[0]?.value)
+    const wake = Number(
+      s.harness.state.storage.sql.exec('SELECT value FROM room_kv WHERE key = ?', KV_COMPACT_WAKE).toArray()[0]?.value,
+    )
     expect(wake).toBeGreaterThan(t)
     // 打ち続ける間（3秒に満たない間）は、鳴っても入れ替えない。
     s.harness.control.now = t = wake
@@ -433,7 +438,8 @@ describe('automatic compaction (8 割 and nobody typing)', () => {
     await s.reopen()
     const c = await s.connect(s.owner, { generation: 1 })
     const d = await s.connect(s.editor, { generation: 1 })
-    const wake = () => s.harness.state.storage.sql.exec('SELECT value FROM room_kv WHERE key = ?', KV_COMPACT_WAKE).toArray()
+    const wake = () =>
+      s.harness.state.storage.sql.exec('SELECT value FROM room_kv WHERE key = ?', KV_COMPACT_WAKE).toArray()
     // 8 割（160）を越えても、前の後（数個）から上限の 9 割（180）増えるまでは置かない。
     await add(170, c, d)
     expect(countStructs(s.harness.room.document)).toBeGreaterThanOrEqual(160)
@@ -448,7 +454,9 @@ describe('compacting a board (要素) and slides (空の根の掃除)', () => {
     const s = await setup('board')
     const a = await s.connect(s.owner)
     const b = await s.connect(s.editor)
-    boardKv(a.doc).setMany([note('el_000a', 0, 'keep'), note('el_000b', 200), note('el_000c', 400)].map((e) => [e.id, e] as const))
+    boardKv(a.doc).setMany(
+      [note('el_000a', 0, 'keep'), note('el_000b', 200), note('el_000c', 400)].map((e) => [e.id, e] as const),
+    )
     await s.harness.settle()
     await churnBoard(s.harness, a, b, 'el_000a', 400)
     const gone = boardKv(a.doc).get('el_000c') as BoardElement
@@ -470,7 +478,8 @@ describe('compacting a board (要素) and slides (空の根の掃除)', () => {
       restoredFrom: res.body.versionNo,
     })
     expect(restored.body.ok).toBe(true)
-    const look = (list: BoardElement[]) => list.map(({ id, x, y, width, height, type }) => ({ id, x, y, width, height, type }))
+    const look = (list: BoardElement[]) =>
+      list.map(({ id, x, y, width, height, type }) => ({ id, x, y, width, height, type }))
     expect(look(readElements(s.harness.room.document))).toEqual(look(live))
   })
 
@@ -483,7 +492,9 @@ describe('compacting a board (要素) and slides (空の根の掃除)', () => {
       await s.harness.settle()
     }
     for (const id of ids)
-      setSlotNodes(a.doc, id, 'title', [{ type: 'paragraph', attrs: { id: `b_${id}` }, content: [{ type: 'text', text: `t${id}` }] }] as never)
+      setSlotNodes(a.doc, id, 'title', [
+        { type: 'paragraph', attrs: { id: `b_${id}` }, content: [{ type: 'text', text: `t${id}` }] },
+      ] as never)
     await s.harness.settle()
     // 10枚を消す（消した印と、欄の根が残る）。
     for (const id of ids.slice(2)) deleteSlide(a.doc, id)

@@ -289,7 +289,7 @@ test('(3) the list table moves with the arrows; Shift+F10 opens the row menu; me
     .click()
   const table = page.getByRole('table')
   await expect(table).toBeVisible()
-  // 並びは画面の順（ピン留めが先など）で読む。
+  // 並びは画面の順（スターが先など）で読む。
   await expect(table.locator('tbody tr')).toHaveCount(sampleItems().length)
   const titles = await table.locator('tbody tr th a').allTextContents()
   const link = (title: string) => table.getByRole('link', { name: title, exact: true })

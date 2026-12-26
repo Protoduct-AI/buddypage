@@ -217,11 +217,17 @@ describe('blocks and units', () => {
     expect(h!.getAttribute('level') as unknown).toBe(3)
     expect(docModel.patchShell(h!, { type: 'paragraph' })).toBe(false)
     expect(docModel.patchDeep(doc, h!, docModel.parseMarkdown('段落')[0]!)).toBe(false)
+    // An empty block is made with one empty Y.XmlText (patches/tiptap-y-tiptap-3.3.1.patch): textOf finds it.
     const empty = makeDoc('<br>')
     const block = docModel.blocks(empty.root)[0]!
-    expect(docModel.textOf(block, false)).toBeNull()
-    empty.doc.transact(() => docModel.textOf(block, true)!.insert(0, 'x'))
-    expect(textOfEl(block)).toBe('x')
+    expect(block.toArray().map((c) => c instanceof Y.XmlText && c.length === 0)).toEqual([true])
+    expect(docModel.textOf(block, false)).toBe(block.get(0) as Y.XmlText)
+    // An empty block stored before the patch (no Y.XmlText): textOf makes one only when asked.
+    empty.doc.transact(() => empty.root.insert(1, [new Y.XmlElement('paragraph')]))
+    const legacy = docModel.blocks(empty.root)[1]!
+    expect(docModel.textOf(legacy, false)).toBeNull()
+    empty.doc.transact(() => docModel.textOf(legacy, true)!.insert(0, 'x'))
+    expect(textOfEl(legacy)).toBe('x')
   })
 })
 

@@ -9,6 +9,7 @@
 // - 道具の答えの中身は JSON の中の base64 なので、元より約3分の1大きい。**道具で上げられるのは元の大きさで
 //   `MCP_IMAGE_MAX_BYTES`（5 MiB。R10 の仮の値）まで**。それより大きい画像は、人が画面から上げる（画面の上限
 //   `ATTACHMENT_MAX_BYTES` は変えない）。入口の1通の上限は mcp/server.ts の `MCP_REQUEST_MAX_BYTES`。
+//   TD-6 から、大きな画像（10 MiB まで）は `upload_file` の券の道で上げられる（説明の文だけを足した。決まりは変えない）。
 // - **文書とスライドのデッキ**（仕様設計の答え。SPEC v06 R19: slides_create は画像つきを断り「作ってから上げて
 //   slides_edit で入れる」と答えるので、上げる道具がデッキに使えないと、セルフホストのエージェントには道が無い）。
 //   ボード・シート・ページは断る（ボードは T3b-3）。種類を見せるのは、それを読める人にだけ（読めない人には、無いと同じ答え）。
@@ -21,7 +22,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { authorizeWith } from '../../authz'
 import { artifacts } from '../../db/schema'
-import { ATTACHMENT_NAME_MAX } from '../../lib/attachments'
+import { ATTACHMENT_MAX_BYTES, ATTACHMENT_NAME_MAX } from '../../lib/attachments'
 import { attachmentRoutes } from '../../routes/attachments'
 import type { AppEnv } from '../../types'
 import { type ToolContext, type ToolOutcome, defineTool, denied, fail, invalid, ok } from '../tool'
@@ -66,7 +67,9 @@ export const UPLOAD_IMAGE_DESCRIPTION =
   'Uploads an image to a document or a slide deck, so that you can show it with doc_edit or slides_edit. Send the image bytes as base64 in ' +
   '"data" (only the base64 characters, no "data:" prefix, no spaces or line breaks). PNG, JPEG, GIF, WebP or AVIF; ' +
   'the type is read from the bytes. SVG is not accepted. ' +
-  `Up to ${MCP_IMAGE_MAX_BYTES / 1024 / 1024} MiB per image here (larger images: ask a person to add them in the app). ` +
+  `Up to ${MCP_IMAGE_MAX_BYTES / 1024 / 1024} MiB per image here. For large images (up to ` +
+  `${ATTACHMENT_MAX_BYTES / 1024 / 1024} MiB) use the upload_file ticket path instead: send "sha256" and ` +
+  '"size_bytes" to upload_file and run the returned command. ' +
   'You need to be able to edit it and the "artifacts:write" permission. While it is shared through a public ' +
   'link, images cannot be uploaded to it. Uploading the same bytes again returns the same id.\n' +
   'Then point to the image as ![alt text](attachment:ID) (the answer gives "markdown" to paste): in doc_edit ' +

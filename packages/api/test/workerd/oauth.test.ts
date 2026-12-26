@@ -293,3 +293,64 @@ describe('workerd: OAuth issuer through the real Worker entry', () => {
     expect(await ledger(frozen)).toMatchObject({ consents: 0, grants: 0 })
   })
 })
+
+describe('workerd: the grant lifetime (SPEC v08 2g.10, TA-4)', () => {
+  interface GrantRow {
+    id: string
+    client_id: string
+    expires_at: number
+    revoked_at: number | null
+    kvExpiresAt: number | null
+  }
+  const DAY = 86_400_000
+  const grants = async (s: DevServer) => (await (await fetch(`${s.base}/__t1_8a1/grants`)).json()) as GrantRow[]
+  const grantFor = async (s: DevServer, clientId: string) => {
+    const row = (await grants(s)).find((g) => g.client_id === clientId)
+    if (!row) throw new Error('no grant')
+    return row
+  }
+
+  test('a refresh moves the expiry in D1 and in KV to 30 days from now, and they agree; a stopped person gets 503 and nothing moves', async () => {
+    const clientId = await register(server)
+    const { code, verifier } = await consent(server, clientId, 'artifacts:read offline_access')
+    const ex = await token(server, { grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier })
+    expect(ex.status).toBe(200)
+    let t = (await ex.json()) as { access_token: string; refresh_token: string }
+
+    // 台帳の期限だけを10日縮める（時計を進められないので、つないでから時間がたった許可の代わり）。
+    expect((await fetch(`${server.base}/__t1_8a1/age?ms=${10 * DAY}`, { method: 'POST' })).status).toBe(204)
+    const aged = await grantFor(server, clientId)
+    const before = Date.now()
+    const re = await token(server, { grant_type: 'refresh_token', client_id: clientId, refresh_token: t.refresh_token })
+    expect(re.status).toBe(200)
+    t = (await re.json()) as { access_token: string; refresh_token: string }
+    const after = Date.now()
+    const g = await grantFor(server, clientId)
+    expect(g.expires_at).toBeGreaterThan(aged.expires_at + 9 * DAY)
+    expect(g.expires_at).toBeGreaterThanOrEqual(before + 30 * DAY - 1000)
+    expect(g.expires_at).toBeLessThanOrEqual(after + 30 * DAY + 1000)
+    expect(g.kvExpiresAt).not.toBeNull()
+    expect(Math.abs((g.kvExpiresAt ?? 0) - g.expires_at)).toBeLessThanOrEqual(2000)
+
+    // 利用者を止める: 更新は 503（券なし）。台帳と KV の期限は動かず、許可は止まらない。
+    expect((await fetch(`${server.base}/__t1_8a1/active?value=0`, { method: 'POST' })).status).toBe(204)
+    try {
+      const stopped = await token(server, {
+        grant_type: 'refresh_token',
+        client_id: clientId,
+        refresh_token: t.refresh_token,
+      })
+      expect(stopped.status).toBe(503)
+      expect(await stopped.text()).not.toContain('access_token')
+      const still = await grantFor(server, clientId)
+      expect(still).toEqual(g)
+    } finally {
+      await fetch(`${server.base}/__t1_8a1/active?value=1`, { method: 'POST' })
+    }
+    // 戻れば、同じ券で続けられる。
+    const back = await token(server, { grant_type: 'refresh_token', client_id: clientId, refresh_token: t.refresh_token })
+    expect(back.status).toBe(200)
+    const b = (await back.json()) as { access_token: string }
+    expect((await mcp(server, b.access_token)).status).toBe(200)
+  }, 60_000)
+})

@@ -4,10 +4,13 @@
 // - クライアントが言ってきた名前・ホストは、**文字として**出す（HTML として出さない。サーバーで無害にもしてある）。
 // - 出すもの: クライアントの名前（確かめたドメインがあれば、それも）、許可を送る先のホスト、権限、ログイン中の人。
 // - 「読む」は外せない（`/mcp` は、読む権限の無い券を通さない）。印を消せない形にし、隠した欄で送る。
+// - 「共有を変える」（sharing:write。外の人への共有）は、頼まれても既定で印なし。人が印を付けたときだけ送る
+//   （2026-12-06。サーバーは送られた範囲だけを許す）。ほかの範囲は既定で印あり。
 // - フォームは、ふつうの POST（`/oauth/authorize`）。サーバーが、許可ならクライアントへ、断りならクライアントへ
 //   `access_denied` を付けて、送り返す。
 
 import type { OAuthScope } from '@app/shared'
+import { LanguageFooter } from '@/components/language-footer'
 import { Button } from '@/components/ui/button'
 import { type MessageKey, t } from '@/i18n'
 import { login } from '@/lib/login'
@@ -15,16 +18,18 @@ import type { ConsentView } from './view'
 
 const READ: OAuthScope = 'artifacts:read'
 const WRITE: OAuthScope = 'artifacts:write'
+const SHARE: OAuthScope = 'sharing:write'
 
 function Frame({ children }: { children: React.ReactNode }) {
   return (
     <main
-      className="flex min-h-screen items-start justify-center bg-background px-4 py-12 sm:items-center"
+      className="flex min-h-screen flex-col items-center justify-start bg-background px-4 pt-12 pb-4 sm:justify-center"
       data-slot="consent"
     >
       <section className="flex w-full max-w-md flex-col gap-6 rounded-(--radius-card) bg-card p-8 shadow-(--shadow-card)">
         {children}
       </section>
+      <LanguageFooter className="mt-4" />
     </main>
   )
 }
@@ -61,6 +66,10 @@ export function ConsentScreen({ view, onSignIn = signInHere }: { view: ConsentVi
     )
   }
   if (view.kind === 'error') {
+    // 登録の上限（TU-6）は、起動の画面と同じ文（lib/startup.ts）。
+    if (view.code === 'signup_limited') {
+      return <Message title={t('app.signupLimited.title')} body={t('app.signupLimited.body')} />
+    }
     return <Message title={t('consent.error.title')} body={t(`consent.error.${view.code}` as MessageKey)} />
   }
 
@@ -109,7 +118,7 @@ export function ConsentScreen({ view, onSignIn = signInHere }: { view: ConsentVi
                   type="checkbox"
                   name={required ? undefined : 'scope'}
                   value={scope}
-                  defaultChecked
+                  defaultChecked={scope !== SHARE}
                   disabled={required}
                   className="mt-1 size-4 shrink-0 accent-primary"
                 />

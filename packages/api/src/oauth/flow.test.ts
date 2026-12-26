@@ -11,6 +11,7 @@ import { sha256Hex } from '../db/hash'
 import {
   ORIGIN,
   TEST_NOT_ADMITTED_HEADER,
+  TEST_SIGNUP_LIMITED_HEADER,
   TEST_DELETION_PENDING_HEADER,
   TEST_PERSON_HEADER,
   type World,
@@ -62,6 +63,23 @@ describe('consent page (8.4, 8.14, 9.7)', () => {
     expect(res.status).toBe(403)
     const html = await res.text()
     expect(html).toContain('"code":"signup_closed"')
+    expect(html).not.toContain('"kind":"signin"')
+    await expectNothingChanged(w, before)
+  })
+
+  test('TU-6 a new person over the sign-up cap gets the signup_limited view (429, Retry-After), not the sign-in loop, and nothing is written', async () => {
+    const w = await makeWorld(mock.module)
+    const { client_id } = await w.register()
+    const before = snapshot(w)
+    const { challenge } = await pkce()
+    const res = await w.call(
+      `/oauth/authorize?response_type=code&client_id=${client_id}&redirect_uri=${encodeURIComponent('http://127.0.0.1:7777/callback')}&code_challenge=${challenge}&code_challenge_method=S256&scope=artifacts:read`,
+      { headers: { [TEST_SIGNUP_LIMITED_HEADER]: '1' } },
+    )
+    expect(res.status).toBe(429)
+    expect(res.headers.get('retry-after')).toBe('3600')
+    const html = await res.text()
+    expect(html).toContain('"code":"signup_limited"')
     expect(html).not.toContain('"kind":"signin"')
     await expectNothingChanged(w, before)
   })
@@ -275,7 +293,8 @@ describe('consent page (8.4, 8.14, 9.7)', () => {
   test('8.4 a scope that was not on the page is refused, and nothing is granted', async () => {
     const w = await makeWorld(mock.module)
     await w.person('u-1')
-    const { client_id } = await w.register()
+    // 更新の方式を名乗らないクライアント（offline_access は画面に出ない）。
+    const { client_id } = await w.register({ grant_types: ['authorization_code'] })
     const { challenge } = await pkce()
     const opened = await w.openConsent({ clientId: client_id, userId: 'u-1', challenge, scope: 'artifacts:read' })
     for (const extra of ['artifacts:write', 'artifacts:delete', 'offline_access', 'admin']) {
@@ -303,9 +322,61 @@ describe('consent page (8.4, 8.14, 9.7)', () => {
       challenge,
       scope: 'artifacts:delete artifacts:write',
     })
-    expect(del.data?.scopes).toEqual(['artifacts:read', 'artifacts:write'])
+    // 更新の方式を名乗るクライアントには、頼まれなくても「離れている間も使う」を足して見せる（下の 2026-12-21）。
+    expect(del.data?.scopes).toEqual(['artifacts:read', 'artifacts:write', 'offline_access'])
     const none = await w.openConsent({ clientId: client_id, userId: 'u-1', challenge })
     expect(none.data?.scopes).toEqual(['artifacts:read'])
+  })
+
+  // 2026-12-21: ChatGPT は資源の説明の scopes_supported（offline_access を含まない）だけを頼むので、更新券が出ず、
+  // 1時間で切れていた。更新の方式を名乗るクライアントには、画面で「離れている間も使う」を選べるようにする。
+  test('2026-12-21 a refresh-capable client that did not ask for offline_access is offered it; ticked gives a refresh token, unticked does not', async () => {
+    const w = await makeWorld(mock.module)
+    await w.person('u-1')
+    const asked = 'artifacts:read artifacts:write comments:reply sharing:write'
+    const { challenge } = await pkce()
+    const { client_id } = await w.register()
+    const opened = await w.openConsent({ clientId: client_id, userId: 'u-1', challenge, scope: asked })
+    expect(opened.data?.scopes).toEqual([
+      'artifacts:read',
+      'artifacts:write',
+      'comments:reply',
+      'sharing:write',
+      'offline_access',
+    ])
+    const kept = await w.connect({
+      userId: 'u-1',
+      clientId: client_id,
+      scope: asked,
+      scopes: ['artifacts:write', 'offline_access'],
+    })
+    expect(kept.scope.split(' ').sort()).toEqual(['artifacts:read', 'artifacts:write', 'offline_access'])
+    expect(typeof kept.refresh_token).toBe('string')
+    expect((await w.refresh(client_id, kept.refresh_token ?? '')).status).toBe(200)
+    const session = await w.connect({ userId: 'u-1', clientId: client_id, scope: asked, scopes: ['artifacts:write'] })
+    expect(session.refresh_token).toBeUndefined()
+    expect(session.scope.split(' ').sort()).toEqual(['artifacts:read', 'artifacts:write'])
+  })
+
+  test('2026-12-21 offline_access is not offered to a client without the refresh_token grant, nor when no scope or only unsupported scopes were asked for', async () => {
+    const w = await makeWorld(mock.module)
+    await w.person('u-1')
+    const { challenge } = await pkce()
+    const plain = await w.register({ grant_types: ['authorization_code'] })
+    const a = await w.openConsent({
+      clientId: plain.client_id,
+      userId: 'u-1',
+      challenge,
+      scope: 'artifacts:read artifacts:write',
+    })
+    expect(a.data?.scopes).toEqual(['artifacts:read', 'artifacts:write'])
+    const capable = await w.register()
+    const b = await w.openConsent({ clientId: capable.client_id, userId: 'u-1', challenge })
+    expect(b.data?.scopes).toEqual(['artifacts:read'])
+    // 扱えない範囲だけを頼んだときは、更新の方式を名乗っていても、今までどおり断る（読む権限と更新券の画面を出さない）。
+    const other = await w.openConsent({ clientId: capable.client_id, userId: 'u-1', challenge, scope: 'openid email' })
+    expect(other.res.status).toBe(302)
+    expect(new URL(other.res.headers.get('Location') ?? '').searchParams.get('error')).toBe('invalid_scope')
   })
 
   test('8.4 deny sends access_denied back to the registered redirect URI and grants nothing', async () => {
@@ -660,7 +731,8 @@ describe('refresh tokens (8.5, 9.3–9.6, H2, H3)', () => {
   test('8.5 without offline_access there is no refresh token, and refresh is refused', async () => {
     const w = await makeWorld(mock.module)
     await w.person('u-1')
-    const c = await w.connect({ userId: 'u-1', scope: 'artifacts:read artifacts:write' })
+    const clientId = (await w.register({ grant_types: ['authorization_code'] })).client_id
+    const c = await w.connect({ userId: 'u-1', clientId, scope: 'artifacts:read artifacts:write' })
     expect(c.refresh_token).toBeUndefined()
     expect(w.ledgerRows().refresh).toBe(0)
     // 画面で offline_access の印を外した場合も。

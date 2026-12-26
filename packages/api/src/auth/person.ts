@@ -8,7 +8,7 @@ import { type AccessConfig, type SlotLoginConfig, loginConfig } from './config'
 import { loginConfigurationUnavailable } from './config-error'
 import { hasAuthorizationHeader } from './request'
 import { normalizeEmail } from '../db/bootstrap-owner'
-import { signupGateSlot } from '../slots'
+import { moderationSlot, signupGateSlot } from '../slots'
 import { syncVerifiedEmail } from './verified-email'
 import { pendingDeletionOf } from '../lib/account-deletion'
 
@@ -121,7 +121,16 @@ function admitNewWith(
   return async () => {
     try {
       const env = c.env as unknown as Readonly<Record<string, unknown>>
-      const admit = await gate.admit({ env, db: c.get('db'), email: verifiedEmail, now: Date.now() })
+      const admit = await gate.admit({
+        env,
+        db: c.get('db'),
+        email: verifiedEmail,
+        // Cloudflare が入れる値だけ（送る側が書ける X-Forwarded-For などは見ない）。
+        client: c.req.header('CF-Connecting-IP') ?? null,
+        person: `${config.provider}:${identity.externalId}`,
+        now: Date.now(),
+      })
+      if (admit === 'limited') return { limited: true }
       if (admit !== true) return { admit: false }
       // 門が聞いたメールがあれば、新しい行のメールにする（聞いていなければ、今までどおり後で聞く）。
       return { admit: true, verifiedEmail: asked ? await asked : null }
@@ -187,6 +196,11 @@ export async function currentPerson(c: Context<AppEnv>): Promise<PersonResult> {
       console.warn(`login refused: ${config.provider}:not_admitted`)
       return { ok: false, reason: 'not_admitted' }
     }
+    // 短い間に、同じ所からの登録が多すぎる（TU-6）。
+    if (ensured.reason === 'signup_limited') {
+      console.warn(`login refused: ${config.provider}:signup_limited`)
+      return { ok: false, reason: 'signup_limited' }
+    }
     if (ensured.reason === 'admission_unavailable') return unavailable(`${config.provider}:signup_gate_unavailable`)
     return loginConfigurationUnavailable(c, { setting: 'BOOTSTRAP_OWNER_EMAIL', reason: ensured.detail })
   }
@@ -194,6 +208,25 @@ export async function currentPerson(c: Context<AppEnv>): Promise<PersonResult> {
   // 4. 無効にされた人は、通さない。ただし、退会の猶予の間の人（クラウド版。TK-5）には、そうと分かる答えを返す
   //    （門は、取り消しと状態を読む道だけを通す。app.ts）。
   if (!ensured.user.isActive) {
+    // 運営が無効にした人（TU-2）。止めを先に見る（止めが効いている間は、退会の取り消しの道も通さない）。
+    // 差し込み口の無い配置（Access・OSS 版）は呼ばない（今までどおり）。聞けなければ入れない側（503）。
+    const accountHold = moderationSlot()?.accountHold
+    if (accountHold) {
+      let hold: Awaited<ReturnType<typeof accountHold>>
+      try {
+        hold = await accountHold({
+          env: c.env as unknown as Readonly<Record<string, unknown>>,
+          db: c.get('db'),
+          userId: ensured.user.id,
+        })
+      } catch {
+        return unavailable('suspension_lookup_failed')
+      }
+      if (hold) {
+        console.warn(`login refused: ${config.provider}:account_suspended`)
+        return { ok: false, reason: 'account_suspended', hold: { reason: hold.reason, appeal: hold.appeal } }
+      }
+    }
     if (config.provider !== 'access') {
       let pending: Awaited<ReturnType<typeof pendingDeletionOf>>
       try {
@@ -220,5 +253,15 @@ export async function currentPerson(c: Context<AppEnv>): Promise<PersonResult> {
     if (ensured.emailCheckedAt === null || !later(c, sync)) await sync
   }
 
-  return { ok: true, person: { via: 'session', userId: ensured.user.id, loginProvider: config.provider } }
+  const nameFromLogin = typeof found.identity.name === 'string' && found.identity.name.trim() !== ''
+  return {
+    ok: true,
+    // 名前を渡すログインのときだけ付ける（無ければ、画面で決められる。TV-2）。
+    person: {
+      via: 'session',
+      userId: ensured.user.id,
+      loginProvider: config.provider,
+      ...(nameFromLogin ? { nameFromLogin: true } : {}),
+    },
+  }
 }

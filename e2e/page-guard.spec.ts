@@ -688,14 +688,37 @@ test('4.4-4 枠ごとの移動（location・meta refresh・blob・data・リン�
       expect: 'moved',
     },
   ]
+  // 枠の依頼と、その終わり方（落ちたときだけ使う）。
+  const runnerRequests: string[] = []
+  const watchRunner = (how: string) => (r: { url(): string }) => {
+    if (r.url().includes('/runner.html')) runnerRequests.push(`${how} ${r.url().replace(/#.*/, '')}`)
+  }
+  p.on('request', watchRunner('start'))
+  p.on('requestfinished', watchRunner('done'))
+  p.on('requestfailed', watchRunner('failed'))
   for (const c of cases) {
     sink.reset()
+    runnerRequests.length = 0
     const script = c.immediate ? c.code : `setTimeout(function () { ${c.code} }, 300)`
     const id = await createPage(p, `<p id="probe-ready">移動の試し</p><script>${script}</script>`)
     await p.goto(`${REAL}/p/${id}`)
     await expect(p.getByRole('toolbar', { name: 'ページの道具' })).toBeVisible({ timeout: 20_000 })
     if (c.expect === 'moved') {
-      await expect(p.getByRole('alert'), c.name).toContainText(MOVED, { timeout: 15_000 })
+      try {
+        await expect(p.getByRole('alert'), c.name).toContainText(MOVED, { timeout: 15_000 })
+      } catch (e) {
+        // 全体の回で1度だけ落ちた（2026-12-17）。移動が始まらなかったのか、移動したのに知らせが出ないのかを、ここで残す。
+        note(`4.4-4 ${c.name} failed state`, {
+          stage: await p
+            .locator('.page-stage')
+            .getAttribute('data-state', { timeout: 2_000 })
+            .catch(() => null),
+          alerts: await p.getByRole('alert').allTextContents(),
+          frameUrls: p.frames().map((f) => f.url().replace(/#.*/, '')),
+          runnerRequests,
+        })
+        throw e
+      }
       await expect(p.locator('.page-stage iframe')).toHaveCount(0)
     } else if (c.expect === 'control') {
       await expect
@@ -970,10 +993,14 @@ async function loopCase(p: Page, base: string, label: string, opts: { mayFreezeE
 /** 見張りが捨てた後: ソースを直して「画面を読み込み直す」で、次が描ける。読み直す前に描けるかは記録だけ。 */
 async function recoverAfterLoop(p: Page, id: string, label: string) {
   await expect(p.locator('.page-stage iframe')).toHaveCount(0)
+  // ソースに切り替えて直し、「見る」に戻ってから描き直す（はじめは「見る」だけ。並べる形は無い。2026-12-06）。
+  const pageTools = p.getByRole('toolbar', { name: 'ページの道具' })
+  await pageTools.getByRole('button', { name: 'ソース', exact: true }).click()
   await p.getByRole('textbox', { name: 'ページのソース' }).fill('<p id="ok">直した</p>')
   await expect
     .poll(async () => (await api<{ source: string }>(p, 'GET', `/api/pages/${id}`)).json.source)
     .toBe('<p id="ok">直した</p>')
+  await pageTools.getByRole('button', { name: '見る', exact: true }).click()
   await p
     .getByRole('toolbar', { name: 'ページの道具' })
     .getByRole('button', { name: /^描き直す/ })

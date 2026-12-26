@@ -1,6 +1,7 @@
 // 書き出しの本体（T2b-10）。index.ts が、押したときにだけ読み込む（`docx` と `fflate` は、この束の中だけ）。
 // 部屋の文書を読み、名前と画像を同じオリジンから引き、ブラウザーの中でファイルを作って、手元に保存させる。
 import type * as Y from 'yjs'
+import { isCalloutKind } from '@app/editor'
 import { t } from '@/i18n'
 import { formatChipDate } from '../chips'
 import { loadImages, loadNames, type ToPng } from './assets'
@@ -64,6 +65,7 @@ export async function runExport(input: RunExport): Promise<ExportResult> {
     },
     date: formatChipDate,
     missingImage: (alt) => (alt ? t('export.imageMissing', { alt }) : t('export.imageMissingNoAlt')),
+    callout: (kind) => (isCalloutKind(kind) ? t(`doc.callout.${kind}`) : kind),
   }
   const base = fileBaseName(doc.title, t('export.untitled'))
   const save = input.save ?? saveBlob

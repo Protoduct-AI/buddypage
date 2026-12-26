@@ -9,7 +9,7 @@ T1-3 が持つフォルダ。**表（`schema.ts`）と移行（`../../drizzle/`�
 | `ensure-user.ts`     | 初めて入った人を、利用者と組織に入れる `ensureUser`                                                                                                    | T1-2a                                            |
 | `bootstrap-owner.ts` | セルフホストの owner の設定（`BOOTSTRAP_OWNER_EMAIL`）の確かめ。`checkBootstrapOwnerEmail`、`isPlaceholderValue`、`isBootstrapOwner`、`normalizeEmail` | T1-2a                                            |
 | `repo.ts`            | `getUserById`、`getUserByIdentity`、`listMemberships`（`GET /api/me`）、`isUniqueConstraintError`                                                      | T1-2a ほか                                       |
-| `members.ts` | 指名共有の相手の判定・ゲスト追加、持ち物の件数、所属変更と持ち主の移管 | T1-6a、T1-10 |
+| `members.ts`         | 指名共有の相手の判定・ゲスト追加、持ち物の件数、所属変更と持ち主の移管                                                                                 | T1-6a、T1-10                                     |
 | `actor.ts`           | 「だれがしたか」の4つの列を、`Person` から作る `actorOf(person)`、`SYSTEM_ACTOR`                                                                       | 版・コメント・出来事・承認・監査の記録を書く作業 |
 | `hash.ts`            | `sha256Hex`（API キー、OAuth の券、公開リンクの印を、D1 に入れる前のハッシュ）                                                                         | T1-6a、T1-8a1、T1-8a3                            |
 | `seed.ts`            | テスト用の種まき（`seedUser`、`seedCast` など）。**テストだけが読み込む**                                                                              | 全部（テスト）                                   |

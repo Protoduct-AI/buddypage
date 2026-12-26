@@ -1,13 +1,25 @@
 import { describe, expect, test } from 'bun:test'
 import { NO_ORG_LIMITS } from '../lib/limits'
 import { and, eq, getTableColumns, sql } from 'drizzle-orm'
-import { apiKeys, artifacts, attachments, auditLog, pins, shares, users, versions } from '../db/schema'
+import {
+  apiKeys,
+  artifacts,
+  attachments,
+  auditLog,
+  idempotencyKeys,
+  pins,
+  recentOpens,
+  shares,
+  users,
+  versions,
+} from '../db/schema'
 import { SYSTEM_ACTOR } from '../db/actor'
 import { seedArtifact, seedAttachment, seedLinkShare, seedMember, seedShare, seedVersion } from '../db/seed'
 import { NOT_FOUND_BODY } from '../lib/artifact-input'
 import { contentKey, PURGE_CLAIMED, putContent } from '../lib/storage'
 import { purgeDueArtifacts, TRASH_RETENTION_MS } from '../lib/trash'
 import { batchAll } from '../lib/d1'
+import { RECENT_OPEN_THROTTLE_MS, RECENT_OPENS_KEEP } from '../lib/recent-opens'
 import { insertArtifactStatement } from './artifacts'
 import { NOW, ORIGIN, routeFixture } from './artifacts.fixture.test'
 
@@ -52,8 +64,12 @@ describe('artifact route permissions', () => {
     ['DELETE', '/artifacts/:live', undefined, [403, 403, 403, 200, 404, 404, 403, 403, 200, 403, 403]],
     ['POST', '/artifacts/:gone/restore', undefined, [404, 404, 404, 200, 404, 404, 403, 403, 200, 403, 404]],
     ['POST', '/artifacts/:live/duplicate', undefined, [201, 201, 201, 201, 404, 404, 403, 201, 403, 201, 422]],
+    ['PUT', '/artifacts/:live/star', undefined, [200, 200, 200, 200, 404, 404, 403, 200, 403, 200, 200]],
+    ['DELETE', '/artifacts/:live/star', undefined, [200, 200, 200, 200, 404, 404, 403, 200, 403, 200, 200]],
     ['PUT', '/artifacts/:live/pin', undefined, [200, 200, 200, 200, 404, 404, 403, 200, 403, 200, 200]],
     ['DELETE', '/artifacts/:live/pin', undefined, [200, 200, 200, 200, 404, 404, 403, 200, 403, 200, 200]],
+    // 読める人は 204。書くのはセッションだけ（鍵・OAuth は 204 で、行は増えない）。
+    ['PUT', '/artifacts/:live/opened', undefined, [204, 204, 204, 204, 404, 404, 204, 204, 403, 204, 204]],
     [
       'PUT',
       '/artifacts/:live/page-width',
@@ -143,7 +159,12 @@ describe('artifact list and detail', () => {
       pinned: false,
       url: `${ORIGIN}/d/${t.cast.doc}`,
     })
-    expect(await (await t.request('GET', `/artifacts/${t.cast.doc}`)).json()).toEqual(row)
+    // 一覧の行だけが、下見の番号 `previewRev` と、項目のプロジェクト `project`（T3c）を持つ（1件の読みと MCP には入れない）。
+    // ほかは同じ形。
+    const { previewRev, project, ...rowWithoutPreview } = row
+    expect(previewRev).toBeNull()
+    expect(project).toEqual({ id: t.folder, name: t.folder, shared: false })
+    expect(await (await t.request('GET', `/artifacts/${t.cast.doc}`)).json()).toEqual(rowWithoutPreview)
     const [guest] = await list(await t.request('GET', '/artifacts', undefined, t.cast.guestViewer))
     expect(guest).toMatchObject({ folderId: null, role: 'viewer' })
     expect(guest).not.toHaveProperty('sharing')
@@ -439,6 +460,125 @@ describe('artifact writes', () => {
     for (let i = 0; i < 2; i++) {
       expect(await (await t.request('DELETE', `/artifacts/${older}/pin`)).json()).toEqual({ id: older, pinned: false })
     }
+  })
+
+  test('stars (SPEC_projects T1): a retry whose stored answer still names the old action artifact.pin replays with 200', async () => {
+    const t = await routeFixture()
+    const path = `/artifacts/${t.cast.doc}/pin`
+    const first = await t.request('PUT', path, undefined, t.cast.owner, key)
+    expect(first.status).toBe(200)
+    // 前の版が覚えた答えの形にする（権限の名前が前のまま）。
+    const [row] = await t.db.select().from(idempotencyKeys).where(eq(idempotencyKeys.key, key['Idempotency-Key']))
+    const stored = row.responseBody as { access: { action: string } }
+    expect(stored.access.action).toBe('artifact.star')
+    await t.db
+      .update(idempotencyKeys)
+      .set({ responseBody: { ...stored, access: { ...stored.access, action: 'artifact.pin' } } })
+      .where(eq(idempotencyKeys.key, key['Idempotency-Key']))
+    const again = await t.request('PUT', path, undefined, t.cast.owner, key)
+    expect(again.status).toBe(200)
+    expect(again.headers.get('Idempotent-Replayed')).toBe('true')
+    expect(await again.json()).toEqual(await first.json())
+  })
+
+  test('stars (SPEC_projects T1): /star and the old /pin write the same row; filter=starred and the old filter=pinned list the same, newest star first', async () => {
+    const t = await routeFixture()
+    const older = await seedArtifact(t.db, { orgId: t.cast.orgId, ownerId: t.cast.owner, updatedAt: NOW - 500 })
+    expect(await (await t.request('PUT', `/artifacts/${t.cast.doc}/star`)).json()).toEqual({
+      id: t.cast.doc,
+      starred: true,
+    })
+    t.clock.now += 10
+    // 前の道は、前の答えの言葉のまま。同じ表（pins）の同じ行に書く。
+    expect(await (await t.request('PUT', `/artifacts/${older}/pin`)).json()).toEqual({ id: older, pinned: true })
+    expect(await (await t.request('PUT', `/artifacts/${older}/star`)).json()).toEqual({ id: older, starred: true })
+    expect(await t.db.select().from(pins)).toHaveLength(2)
+    const starred = await list(await t.request('GET', '/artifacts?filter=starred'))
+    expect(starred).toMatchObject([
+      { id: older, starred: true, pinned: true },
+      { id: t.cast.doc, starred: true, pinned: true },
+    ])
+    expect(starred[0].starredAt).toBe(starred[0].pinnedAt)
+    expect((await list(await t.request('GET', '/artifacts?filter=pinned'))).map((item) => item.id)).toEqual(
+      starred.map((item) => item.id),
+    )
+    expect((await list(await t.request('GET', '/artifacts', undefined, t.cast.viewer)))[0].starred).toBe(false)
+    // 外すのも、どちらの道でもよい。
+    expect(await (await t.request('DELETE', `/artifacts/${older}/star`)).json()).toEqual({ id: older, starred: false })
+    expect(await (await t.request('DELETE', `/artifacts/${t.cast.doc}/pin`)).json()).toEqual({
+      id: t.cast.doc,
+      pinned: false,
+    })
+    expect(await t.db.select().from(pins)).toHaveLength(0)
+    expect(await list(await t.request('GET', '/artifacts?filter=starred'))).toEqual([])
+  })
+
+  test('recent opens: newest first, per user and org, throttled, and only for sessions', async () => {
+    const t = await routeFixture()
+    const older = await seedArtifact(t.db, { orgId: t.cast.orgId, ownerId: t.cast.owner })
+    await seedMember(t.db, t.cast.otherOrgId, t.cast.owner)
+    const elsewhere = await seedArtifact(t.db, { orgId: t.cast.otherOrgId, ownerId: t.cast.owner })
+    const recent = async (query = '', as: string = t.cast.owner) =>
+      (await list(await t.request('GET', `/artifacts?filter=recent${query}`, undefined, as))).map(
+        (item: { id: string }) => item.id,
+      )
+    expect(await recent()).toEqual([])
+    for (const id of [older, t.cast.doc, elsewhere]) {
+      expect((await t.request('PUT', `/artifacts/${id}/opened`)).status).toBe(204)
+      t.clock.now += RECENT_OPEN_THROTTLE_MS
+    }
+    expect(await recent(`&orgId=${t.cast.orgId}`)).toEqual([t.cast.doc, older])
+    expect(await recent(`&orgId=${t.cast.otherOrgId}`)).toEqual([elsewhere])
+    const [first] = await list(await t.request('GET', `/artifacts?filter=recent&orgId=${t.cast.orgId}`))
+    expect(first.openedAt).toBe(new Date(NOW + RECENT_OPEN_THROTTLE_MS).toISOString())
+    // 間が空いた開き直しは時刻を進めて先頭へ。すぐの開き直しは、時刻を進めない（間引き）。
+    t.clock.now += 1
+    await t.request('PUT', `/artifacts/${older}/opened`)
+    const before = await t.db.select().from(recentOpens).where(eq(recentOpens.artifactId, older))
+    expect(before[0].openedAt).toBe(t.clock.now)
+    t.clock.now += 1
+    await t.request('PUT', `/artifacts/${older}/opened`)
+    expect((await t.db.select().from(recentOpens).where(eq(recentOpens.artifactId, older)))[0].openedAt).toBe(
+      t.clock.now - 1,
+    )
+    expect(await recent(`&orgId=${t.cast.orgId}`)).toEqual([older, t.cast.doc])
+    // 人ごと。ほかの人の一覧には出ない。鍵と OAuth の読みは書かない。
+    expect(await recent('', t.cast.viewer)).toEqual([])
+    for (const person of [await t.apiKey([...read], t.cast.viewer), await t.oauth([...write], t.cast.viewer)]) {
+      expect((await t.request('PUT', `/artifacts/${t.cast.doc}/opened`, undefined, person)).status).toBe(204)
+    }
+    expect(await t.db.select().from(recentOpens).where(eq(recentOpens.userId, t.cast.viewer))).toEqual([])
+    // ごみ箱の中のものは開けない（404）し、一覧からも消える。
+    await expectHidden(await t.request('PUT', `/artifacts/${t.cast.trashed}/opened`))
+    await t.db.update(artifacts).set({ deletedAt: t.clock.now }).where(eq(artifacts.id, older))
+    expect(await recent(`&orgId=${t.cast.orgId}`)).toEqual([t.cast.doc])
+  })
+
+  test('recent opens hide rows the user can no longer read and keep only the newest per user', async () => {
+    const t = await routeFixture()
+    const as = t.cast.viewer
+    expect((await t.request('PUT', `/artifacts/${t.cast.doc}/opened`, undefined, as)).status).toBe(204)
+    expect((await list(await t.request('GET', '/artifacts?filter=recent', undefined, as))).length).toBe(1)
+    await t.db
+      .update(shares)
+      .set({ revokedAt: NOW })
+      .where(and(eq(shares.artifactId, t.cast.doc), eq(shares.subjectId, as)))
+    await expectHidden(await t.request('PUT', `/artifacts/${t.cast.doc}/opened`, undefined, as))
+    expect(await list(await t.request('GET', '/artifacts?filter=recent', undefined, as))).toEqual([])
+
+    const ids: string[] = []
+    for (let i = 0; i < RECENT_OPENS_KEEP + 3; i++) {
+      ids.push(await seedArtifact(t.db, { orgId: t.cast.orgId, ownerId: t.cast.owner }))
+    }
+    for (const id of ids) {
+      expect((await t.request('PUT', `/artifacts/${id}/opened`)).status).toBe(204)
+      t.clock.now += 1
+    }
+    const rows = await t.db.select().from(recentOpens).where(eq(recentOpens.userId, t.cast.owner))
+    expect(rows).toHaveLength(RECENT_OPENS_KEEP)
+    expect(rows.map((row) => row.artifactId).sort()).toEqual(ids.slice(3).sort())
+    const page = await list(await t.request('GET', '/artifacts?filter=recent&limit=5'))
+    expect(page.map((item: { id: string }) => item.id)).toEqual(ids.slice(-5).reverse())
   })
 
   test('guest duplicate requires an organization they can create in, without inheriting sharing or folder', async () => {

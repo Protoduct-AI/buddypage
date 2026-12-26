@@ -3,6 +3,7 @@ import { docModel } from '../packages/editor/src/index'
 import {
   editorText,
   HARUKA,
+  keepFormatBarOpen,
   MIO,
   OWNER,
   openAs,
@@ -20,6 +21,7 @@ test.use({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } })
 
 async function open(browser: Browser, shared: SharedArtifact, person: Person, editable = true) {
   const context = await browser.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } })
+  await keepFormatBarOpen(context)
   const page = await context.newPage()
   const problems = watchErrors(page)
   await openAs(page, shared, person)
@@ -86,7 +88,7 @@ test('keyboard only: every tool of the top toolbar is reached and works, and Esc
   await expect(toolbar(page).locator('[data-tool][tabindex="0"]')).toHaveCount(1)
   // 左右の矢印・End・Home で、全部の道具を回れる。
   const order: string[] = []
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < 16; i++) {
     order.push(await focusedName(page))
     await page.keyboard.press('ArrowRight')
   }
@@ -103,6 +105,7 @@ test('keyboard only: every tool of the top toolbar is reached and works, and Esc
     'チェックリスト',
     'リンク',
     '表',
+    '囲み', // TE-3
     '画像', // T2a-7
     '画像の一覧', // T2b-5
     'そのほかの道具（引用、コードのかたまり、区切り線）',
@@ -150,7 +153,7 @@ test('keyboard only: every tool of the top toolbar is reached and works, and Esc
   const pressTool = async (name: string | RegExp) => {
     await menusClosed(page)
     await page.keyboard.press('Alt+F10')
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 16; i++) {
       const n = await focusedName(page)
       if (typeof name === 'string' ? n === name : name.test(n)) break
       await page.keyboard.press('ArrowRight')
@@ -404,7 +407,7 @@ test('review 1: inside a code block, the link button is not pressable and Ctrl/�
   await expect(toolbar(page).getByRole('button', { name: 'リンク' })).toHaveAttribute('aria-disabled', 'true')
   await page.keyboard.press('Alt+F10')
   await page.keyboard.press('End')
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft') // そのほか → 画像の一覧（T2b-5）→ 画像（T2a-7）→ 表 → リンク
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft') // そのほか → 画像の一覧（T2b-5）→ 画像（T2a-7）→ 囲み（TE-3）→ 表 → リンク
   await expect(toolbar(page).getByRole('button', { name: 'リンク' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('link-popover')).toHaveCount(0)

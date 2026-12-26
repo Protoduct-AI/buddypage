@@ -7,7 +7,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assignIds, docModel, listTabs, parseMarkdown, tabBody } from '@app/editor'
-import { DOC_RULES, DOC_TEXT_FIELD, ROOM_RULES_VERSION, type RoomMessage, parseRoomMessage } from '@app/shared'
+import {
+  DOC_TEXT_FIELD,
+  ROOM_RULES_VERSION,
+  type RoomMessage,
+  parseRoomMessage,
+  DOC_EDITOR_RULES,
+} from '@app/shared'
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
 import * as sync from 'y-protocols/sync'
@@ -19,7 +25,6 @@ import { type DevServer, makeSecret, startDevServer, waitFor } from './dev-serve
 const config = 'test/workerd/fixtures/wrangler.t2a-2.jsonc'
 const apiDir = join(import.meta.dir, '../..')
 const wrangler = join(apiDir, '../../node_modules/.bin/wrangler')
-const EDITOR = DOC_RULES.editor
 let stateDir: string
 let server: DevServer
 let secret: string
@@ -68,17 +73,18 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
 const getJson = async <T>(path: string): Promise<T> => (await (await fetch(server.base + path)).json()) as T
 const cast = () => post<Cast>('/fixture/cast')
 const setTarget = (id: string, v: 1 | 2) => post(`/t2a2/${id}/target?v=${v}`)
+const setEditorRules = (id: string, v: number) => post(`/t2a2/${id}/editor-rules?v=${v}`)
 const roomPath = (id: string) => `/api/artifacts/${id}/room`
 const inspect = (id: string) =>
   getJson<{ holds: unknown[]; hasPending: boolean; frozen: boolean; store: { rev: number } }>(`/fixture/${id}/inspect`)
 const versionRows = (id: string) =>
   getJson<{ versionNo: number; trigger: string; contentFormat: string; storageKey: string }[]>(`/t2a2/${id}/versions`)
 
-async function ticket(id: string, user: string, rules: number): Promise<string> {
+async function ticket(id: string, user: string, rules: number | null): Promise<string> {
   const r = await fetch(`${server.base}${roomPath(id)}-ticket`, {
     method: 'POST',
     headers: { origin: server.base, 'x-fixture-session': user, 'content-type': 'application/json' },
-    body: JSON.stringify({ rulesVersion: rules }),
+    body: JSON.stringify(rules === null ? {} : { rulesVersion: rules }),
   })
   if (!r.ok) throw new Error(`room ticket failed with status ${r.status}: ${await r.text()}`)
   return ((await r.json()) as { ticket: string }).ticket
@@ -161,6 +167,14 @@ async function connect(id: string, user: string, rules: number) {
   return peer
 }
 
+/** 部屋が閉じると分かっている接続（TE-0 の門）。閉じるまで待つ。 */
+async function connectRefused(id: string, user: string, rules: number | null) {
+  const peer = new Peer(id, user, await ticket(id, user, rules))
+  openSockets.add(peer)
+  await waitFor(() => peer.closeCode !== null, 'closed')
+  return peer
+}
+
 async function restart() {
   for (const peer of openSockets) peer.destroy()
   openSockets.clear()
@@ -178,8 +192,8 @@ describe('editor-form documents in real local workerd', () => {
     await setTarget(s.doc, 2)
     await restart()
 
-    const b = await connect(s.doc, s.owner, EDITOR)
-    expect(b.hello()).toMatchObject({ rulesVersion: EDITOR, rulesOk: true, canEdit: true })
+    const b = await connect(s.doc, s.owner, DOC_EDITOR_RULES)
+    expect(b.hello()).toMatchObject({ rulesVersion: DOC_EDITOR_RULES, rulesOk: true, canEdit: true })
     expect(b.text()).toBe('一行目\n二行目\n\n四行目')
     expect(b.doc.getText(DOC_TEXT_FIELD).toString()).toBe('')
     const rows = await versionRows(s.doc)
@@ -192,11 +206,13 @@ describe('editor-form documents in real local workerd', () => {
     )
     expect(old.getText(DOC_TEXT_FIELD).toString()).toBe('一行目\r\n二行目\u0007\n\n四行目')
 
-    const stale = await connect(s.doc, s.editor, ROOM_RULES_VERSION)
-    expect(stale.hello()).toMatchObject({ rulesOk: false, canEdit: false, rulesVersion: EDITOR })
+    // 古い画面（版 1）は、hello だけを受けて閉じられる（TE-0 の門。中身は届かない）。
+    const stale = await connectRefused(s.doc, s.editor, ROOM_RULES_VERSION)
+    expect(stale.hello()).toMatchObject({ rulesOk: false, canEdit: false, rulesVersion: DOC_EDITOR_RULES })
+    expect(stale.doc.getText(DOC_TEXT_FIELD).toString()).toBe('')
 
     await restart()
-    const c = await connect(s.doc, s.editor, EDITOR)
+    const c = await connect(s.doc, s.editor, DOC_EDITOR_RULES)
     expect(c.text()).toBe('一行目\n二行目\n\n四行目')
     expect(listTabs(c.doc)).toHaveLength(1)
     expect(await versionRows(s.doc)).toHaveLength(1)
@@ -204,8 +220,8 @@ describe('editor-form documents in real local workerd', () => {
 
   test('an update outside the rules closes nothing but its sender’s editing; the other person keeps going', async () => {
     const s = await cast()
-    const a = await connect(s.doc, s.owner, EDITOR)
-    const b = await connect(s.doc, s.editor, EDITOR)
+    const a = await connect(s.doc, s.owner, DOC_EDITOR_RULES)
+    const b = await connect(s.doc, s.editor, DOC_EDITOR_RULES)
     a.root().insert(0, [new Y.XmlElement('iframe')])
     await waitFor(() => a.rejections().length === 1, 'refusal')
     expect(a.rejections()[0]).toMatchObject({ reason: 'content', detail: 'doc.unknown-node' })
@@ -218,7 +234,7 @@ describe('editor-form documents in real local workerd', () => {
 
   test('completion condition (1): an attribute change arriving before the change it builds on is held, not refused, and settles', async () => {
     const s = await cast()
-    const a = await connect(s.doc, s.owner, EDITOR)
+    const a = await connect(s.doc, s.owner, DOC_EDITOR_RULES)
     docModel.insert(a.root(), 0, assignIds(parseMarkdown('# 見出し')))
     await waitFor(async () => (await inspect(s.doc)).store.rev >= 2, 'heading stored')
     const offline = new Y.Doc()
@@ -230,7 +246,7 @@ describe('editor-form documents in real local workerd', () => {
     sv = Y.encodeStateVector(offline)
     heading().setAttribute('level', 3 as never)
     const second = Y.encodeStateAsUpdate(offline, sv)
-    const b = await connect(s.doc, s.editor, EDITOR)
+    const b = await connect(s.doc, s.editor, DOC_EDITOR_RULES)
     b.send(second)
     await waitFor(async () => (await inspect(s.doc)).holds.length === 1, 'held')
     expect(b.rejections()).toEqual([])
@@ -256,9 +272,35 @@ describe('editor-form documents in real local workerd', () => {
     const viewer = await getJson<{ ok: boolean; rev: number; form: string; tabs: { nodes: never[] }[] }>(
       `/t2a2/${s.doc}/read?user=${s.viewer}`,
     )
-    expect(viewer).toMatchObject({ ok: true, form: 'editor', rulesVersion: EDITOR })
+    expect(viewer).toMatchObject({ ok: true, form: 'editor', rulesVersion: DOC_EDITOR_RULES })
     expect(nodesToPlainText(viewer.tabs[0]!.nodes)).toBe('エージェントが先に読む')
     expect(viewer.rev).toBe((await inspect(s.doc)).store.rev)
     expect(await versionRows(s.doc)).toHaveLength(1)
+  })
+})
+
+describe('the rules gate (TE-0) in real local workerd', () => {
+  test('after the editor rules move to 3 and the room restarts, a screen on 2 (or one that does not say) gets only the hello and is closed; the content stays; a screen on 3 edits', async () => {
+    const s = await cast()
+    const a = await connect(s.doc, s.owner, DOC_EDITOR_RULES)
+    docModel.insert(a.root(), 0, assignIds(parseMarkdown('門の前に書いた段落')))
+    await waitFor(async () => (await inspect(s.doc)).store.rev >= 2, 'written')
+    // 開いたままの画面の接続は、部屋の版が上がった後の最初のメッセージで閉じられる（デプロイをまたいで残った場合の守り）。
+    await setEditorRules(s.doc, DOC_EDITOR_RULES + 1)
+    docModel.insert(a.root(), 0, assignIds(parseMarkdown('版が上がった後の古い画面の書き込み')))
+    await waitFor(() => a.closeCode !== null, 'the open old screen is closed')
+    await restart()
+
+    const old = await connectRefused(s.doc, s.editor, DOC_EDITOR_RULES)
+    expect(old.hello()).toMatchObject({ rulesVersion: DOC_EDITOR_RULES + 1, rulesOk: false, canEdit: false })
+    expect(listTabs(old.doc)).toEqual([])
+    const unnamed = await connectRefused(s.doc, s.editor, null)
+    expect(unnamed.hello()).toMatchObject({ rulesOk: false })
+    expect(listTabs(unnamed.doc)).toEqual([])
+
+    const fresh = await connect(s.doc, s.editor, DOC_EDITOR_RULES + 1)
+    expect(fresh.hello()).toMatchObject({ rulesVersion: DOC_EDITOR_RULES + 1, rulesOk: true, canEdit: true })
+    expect(fresh.text()).toContain('門の前に書いた段落')
+    expect(fresh.text()).not.toContain('古い画面の書き込み')
   })
 })

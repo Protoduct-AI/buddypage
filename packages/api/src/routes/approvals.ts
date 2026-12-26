@@ -58,24 +58,48 @@
 // - **見せるもの**: 足す・直す・動かす・消す要素の、種類と文字（絵では見せない。2.5）。置き場と、押される要素の位置は、
 //   承認の範囲の外（実行の時の今のボードで決め直す。T3a-3 の申し送り）。
 // - **ボードの版の復元は、エージェントからは承認でも通さない**（R2。restore-version.ts が断る）。
+//
+// T6（SPEC_projects v12 の 7章、9.1）: 変更の種類 `artifact.move`（エージェント・API キーが、項目を、共有のプロジェクトの
+// 外から中へ入れる。`move_artifact` と、作る道具が `folderId` で共有のプロジェクトを言ったとき）を足した。
+// - **結びつけるもの**: 対象・行き先のフォルダ・そのプロジェクト・`meta_rev`（移すと進む）。
+// - **確かめ直すこと**: 頼んだエージェントが、今も持ち主として移せて（`meta.move`）、行き先が今も同じプロジェクトの中で、
+//   入れるのに承認が要る（または要らなくなった）こと。行き先が見えなくなった・止まった・別のプロジェクトになったら、無効。
+// - **実行**: 項目の経路（artifacts.ts の `PATCH /artifacts/:id`）の同じ書き込みを、決めた人（持ち主、セッション）として呼ぶ。
+//   行き先のプロジェクトの役割（編集より上）と、止まっていないことは、その経路がもう一度見る。監査の「だれが」は、決めた人。
 
 import { API_STATUS, type ApiErrorBody, type ShareRole, apiError, isShareRole } from '@app/shared'
 import { type SQL, and, count, eq, gt, sql } from 'drizzle-orm'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { type Context, Hono } from 'hono'
-import { type AccessDecision, authorize, denyResponse, visibleArtifacts } from '../authz'
+import {
+  type AccessDecision,
+  authorize,
+  collectFacts,
+  decideArtifact,
+  decideFolder,
+  denyResponse,
+  visibleArtifacts,
+} from '../authz'
 import { type ActorColumns, actorOf } from '../db/actor'
 import { onError } from '../db/client'
 import { displayName } from '../db/comments'
 import { isSha256Hex, sha256Hex } from '../db/hash'
-import { namedShareTarget } from '../db/members'
-import { approvals as approvalsTable, artifacts, auditLog, shares as sharesTable, users } from '../db/schema'
+import { namedShareTarget, projectHasGuestsSql, projectMemberCountSql } from '../db/members'
+import {
+  approvals as approvalsTable,
+  artifacts,
+  auditLog,
+  folders as foldersTable,
+  shares as sharesTable,
+  users,
+} from '../db/schema'
+import { entryDecision, folderShape, needsEntryApproval } from '../lib/projects'
 import { InputError, isId, notFound, onlyFields, readJsonObject } from '../lib/artifact-input'
 import { batchAll } from '../lib/d1'
 import { writeLimit } from '../lib/write-limit'
 import type { AppEnv, Bindings, Person } from '../types'
 import { approvalNoticeStatements } from '../db/notifications'
-import { guarded, refuse } from './artifacts'
+import { artifacts as artifactRouteApp, guarded, refuse } from './artifacts'
 import { type ShareOnBehalf, createShareRoutes } from './shares'
 import type { PreviewBlock } from '../doc/ops/preview'
 import { type RoomEditAnswer, editRoom } from '../doc/room-edit'
@@ -199,7 +223,23 @@ export function parseShareChange(value: unknown): ShareChange | null {
 // ---------------------------------------------------------------------------------------------
 
 /** 承認の操作の名前（`approvals.action`）。 */
-export type ApprovalAction = 'share.widen' | 'doc.edit' | 'version.restore' | RoomEditAction
+export type ApprovalAction = 'share.widen' | 'doc.edit' | 'version.restore' | 'artifact.move' | RoomEditAction
+
+/** 項目を、共有のプロジェクトの中のフォルダへ移す（T6）。 */
+export interface MoveChange {
+  kind: 'artifact.move'
+  /** 行き先のフォルダ（プロジェクトそのものか、その中のフォルダ）。 */
+  folderId: string
+  /** 頼んだ時の、行き先のプロジェクト（いちばん上のフォルダ）の ID。 */
+  projectId: string
+}
+
+/** 保存した移す中身を読む（形が違えば null）。 */
+export function parseMoveChange(value: unknown): MoveChange | null {
+  if (!isRecord(value) || value.kind !== 'artifact.move') return null
+  if (!isId(value.folderId) || !isId(value.projectId)) return null
+  return { kind: 'artifact.move', folderId: value.folderId, projectId: value.projectId }
+}
 
 /** エージェントが付けた冪等キーの印（キーそのものは入れない）と、その依頼の中身のハッシュ。 */
 export type { IdemBinding }
@@ -237,7 +277,7 @@ export interface RestoreChange {
 export type { BoardChangeRow, BoardEditChange, SheetEditChange, SlidesEditChange } from './approval-kinds'
 
 export type ContentChange = DocEditChange | RestoreChange | RoomEditChange
-export type ApprovalChange = ShareChange | ContentChange
+export type ApprovalChange = ShareChange | ContentChange | MoveChange
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 const isNullableText = (v: unknown) => v === null || typeof v === 'string'
@@ -312,6 +352,7 @@ export function parseContentChange(action: string, value: unknown): ContentChang
 /** 操作の名前に合う、保存した中身を読む。 */
 export function parseChange(action: string, value: unknown): ApprovalChange | null {
   if (action === 'share.widen') return parseShareChange(value)
+  if (action === 'artifact.move') return parseMoveChange(value)
   return parseContentChange(action, value)
 }
 
@@ -538,8 +579,41 @@ function notCarriedOut(
 ) {
   if (row.status !== 'approved' || row.consumedAt === null) return false
   if (row.consumedAt + APPROVAL_EXECUTION_GRACE_MS > now) return false
-  if (row.action === 'share.widen') return row.baseMetaRev !== null && row.metaRev === row.baseMetaRev
+  if (row.action === 'share.widen' || row.action === 'artifact.move') {
+    return row.baseMetaRev !== null && row.metaRev === row.baseMetaRev
+  }
   return row.consumedAt === row.decidedAt
+}
+
+/**
+ * 頼んだエージェントが、今も「人の承認があれば、この項目を、このフォルダへ移してよい」か（T6）: 持ち主として移せて
+ * （`meta.move`）、行き先が同じ組織の、頼んだ時と同じプロジェクトの中にあり、入れる判定が「承認が要る」（または、要らなく
+ * なった）。行き先が見えない・止まった・役割が足りないなら、通さない。
+ */
+async function stillMayMove(
+  db: DrizzleD1Database,
+  requester: Extract<Person, { via: 'api_key' | 'oauth' }>,
+  artifactId: string,
+  change: MoveChange,
+  now: number,
+): Promise<boolean> {
+  const { facts, extras } = await collectFacts(
+    db,
+    { principals: [requester], artifactIds: [artifactId], folderIds: [change.folderId] },
+    db
+      .select({ folderId: artifacts.folderId, orgId: artifacts.orgId })
+      .from(artifacts)
+      .where(eq(artifacts.id, artifactId))
+      .limit(1),
+  )
+  if (!decideArtifact(facts, requester, artifactId, 'meta.move', now).ok) return false
+  const art = extras[0][0]
+  const target = facts.folders.get(change.folderId)
+  const shape = folderShape(facts, change.folderId)
+  if (!art || !target || target.orgId !== art.orgId || shape?.projectId !== change.projectId) return false
+  const fromProjectId = art.folderId === null ? null : (folderShape(facts, art.folderId)?.projectId ?? null)
+  const entry = entryDecision(facts, requester, change.folderId, fromProjectId, now)
+  return entry === null || needsEntryApproval(entry.decision)
 }
 
 /** 今の状態（読むだけ）。待ちの承認は、期限・中身・番号・頼んだエージェントの権限を、ここで確かめ直す。 */
@@ -564,6 +638,10 @@ async function evaluate(db: DrizzleD1Database, row: ApprovalRow, now: number): P
   if (requester === null) return { state: 'invalid', reason: 'agent_access_changed', change }
   if (row.action === 'share.widen') {
     if (!stillNeedsApproval(await authorize(db, requester, row.artifactId, 'share.widen', now))) {
+      return { state: 'invalid', reason: 'agent_access_changed', change }
+    }
+  } else if (change.kind === 'artifact.move') {
+    if (!(await stillMayMove(db, requester, row.artifactId, change, now))) {
       return { state: 'invalid', reason: 'agent_access_changed', change }
     }
   } else if (!stillMayChangeContent(await authorize(db, requester, row.artifactId, contentActionOf(row.action), now))) {
@@ -644,6 +722,15 @@ export interface ApprovalView {
     | { kind: 'version.restore'; restoredFrom: number; blocks: PreviewBlock[]; truncated: boolean; omitted: number }
     /** T3a-4: ボードの書き込み。TL-3: スライドの書き込み（approval-kinds.ts の `view`）。 */
     | RoomEditView
+    /**
+     * T6: 共有のプロジェクトへ移す。行き先のフォルダとプロジェクト（頼んだ人に今見えるときだけ。見えなければ null）、
+     * そのプロジェクトのメンバーの数、組織の外の人が居るか。
+     */
+    | {
+        kind: 'artifact.move'
+        folder: { id: string; name: string } | null
+        project: { id: string; name: string; memberCount: number; hasGuests: boolean } | null
+      }
     | null
   baseMetaRev: number | null
   currentMetaRev: number
@@ -678,6 +765,48 @@ async function subjectView(db: DrizzleD1Database, orgId: string, subject: ShareS
   }
 }
 
+/**
+ * 移す承認の、行き先の見せ方（T6）。名前と人数は、頼んだ人（＝持ち主）に、今そのプロジェクトが見えるときだけ出す
+ * （見えないフォルダは、無いのと同じ。SPEC_projects 6章「守ること」）。
+ */
+async function moveView(
+  db: DrizzleD1Database,
+  row: ApprovalRow,
+  change: MoveChange,
+): Promise<Extract<NonNullable<ApprovalView['change']>, { kind: 'artifact.move' }>> {
+  const hidden = { kind: 'artifact.move' as const, folder: null, project: null }
+  if (row.actorUserId === null) return hidden
+  const viewer = { via: 'session' as const, userId: row.actorUserId }
+  const { facts, extras } = await collectFacts(
+    db,
+    { principals: [viewer], folderIds: [change.folderId] },
+    db
+      .select({
+        folderName: foldersTable.name,
+        projectName: sql<string | null>`(SELECT pn."name" FROM "folders" pn WHERE pn."id" = ${change.projectId}
+          AND pn."org_id" = ${row.orgId})`,
+        memberCount: projectMemberCountSql(change.projectId, row.orgId).mapWith(Number),
+        hasGuests: projectHasGuestsSql(change.projectId, row.orgId).mapWith(Boolean),
+      })
+      .from(foldersTable)
+      .where(and(eq(foldersTable.id, change.folderId), eq(foldersTable.orgId, row.orgId)))
+      .limit(1),
+  )
+  const seen = decideFolder(facts, viewer, change.folderId, 'project.read', Date.now())
+  const found = extras[0][0]
+  if (!seen.ok || !found || seen.projectId !== change.projectId || found.projectName === null) return hidden
+  return {
+    kind: 'artifact.move',
+    folder: { id: change.folderId, name: found.folderName },
+    project: {
+      id: change.projectId,
+      name: found.projectName,
+      memberCount: found.memberCount,
+      hasGuests: found.hasGuests,
+    },
+  }
+}
+
 async function toView(db: DrizzleD1Database, row: ApprovalRow, ev: Evaluation): Promise<ApprovalView> {
   const change = ev.change
   let changeView: ApprovalView['change'] = null
@@ -699,6 +828,8 @@ async function toView(db: DrizzleD1Database, row: ApprovalRow, ev: Evaluation): 
     changeView = { kind: 'doc.edit', baseVersion: change.baseVersion, blocks: change.preview }
   } else if (change && isRoomEditAction(change.kind)) {
     changeView = roomEditSpec(change as RoomEditChange).view(change as RoomEditChange)
+  } else if (change?.kind === 'artifact.move') {
+    changeView = await moveView(db, row, change)
   } else if (change?.kind === 'version.restore') {
     changeView = {
       kind: 'version.restore',
@@ -855,6 +986,73 @@ export async function requestApproval(input: ApprovalRequestInput): Promise<Appr
     change,
     baseBlockRevs: null,
     auditDetail: { kind: change.kind, subjectType: change.subject.type, baseMetaRev: metaRev },
+    origin: input.origin,
+    now,
+  })
+}
+
+export interface MoveApprovalInput {
+  db: DrizzleD1Database
+  /** 頼むエージェント（API キーか OAuth）。 */
+  requester: Extract<Person, { via: 'api_key' | 'oauth' }>
+  artifactId: string
+  /** エージェントが元にした `meta_rev`。 */
+  metaRev: number
+  /** 行き先のフォルダと、そのプロジェクト（呼ぶ側が、入れるのに承認が要ると確かめたもの）。 */
+  folderId: string
+  projectId: string
+  origin: string
+  now: number
+}
+
+/**
+ * 項目を共有のプロジェクトへ移す承認を頼む（T6。`move_artifact` と、作る道具が呼ぶ）。持ち主のエージェントで、今も
+ * 承認があれば移せて（`stillMayMove`）、`meta_rev` が合うときだけ作る。同じ頼みが待っていれば、それを返す。
+ */
+export async function requestMoveApproval(input: MoveApprovalInput): Promise<ApprovalRequestResult> {
+  const { db, requester, artifactId, metaRev, now } = input
+  const decision = await authorize(db, requester, artifactId, 'meta.move', now)
+  if (!decision.ok) {
+    if (decision.outcome === 'needs_approval') {
+      return {
+        ok: false,
+        status: API_STATUS.unavailable,
+        body: apiError('unavailable', 'The request could not be completed.', 'Try again in a moment.'),
+      }
+    }
+    const { status, body } = denyResponse(decision)
+    return { ok: false, status, body }
+  }
+  const change: MoveChange = { kind: 'artifact.move', folderId: input.folderId, projectId: input.projectId }
+  if (!(await stillMayMove(db, requester, artifactId, change, now))) {
+    return {
+      ok: false,
+      status: API_STATUS.unprocessable,
+      body: apiError(
+        'folder_not_found',
+        'That folder does not exist in this organization.',
+        'Choose a folder from list_projects.',
+      ),
+    }
+  }
+  const [art] = await db
+    .select({ metaRev: artifacts.metaRev, orgId: artifacts.orgId })
+    .from(artifacts)
+    .where(eq(artifacts.id, artifactId))
+    .limit(1)
+  if (!art)
+    return { ok: false, status: API_STATUS.notFound, body: apiError('not_found', 'There is nothing at this address.') }
+  if (art.metaRev !== metaRev) return { ok: false, ...metaRevConflictBody(art.metaRev) }
+  return createApproval({
+    db,
+    requester,
+    artifactId,
+    orgId: art.orgId,
+    metaRev,
+    action: 'artifact.move',
+    change,
+    baseBlockRevs: null,
+    auditDetail: { kind: change.kind, baseMetaRev: metaRev },
     origin: input.origin,
     now,
   })
@@ -1157,6 +1355,8 @@ export interface ApprovalRouteDeps extends RoomEditDeps {
   now: () => number
   /** 実行に使う共有の経路（テストが、部屋と時計を差し替えたものを渡す）。 */
   shareRoutes: Hono<AppEnv>
+  /** T6: 移す承認の実行に使う項目の経路（既定は artifacts.ts の経路。テストが時計を差し替えたものを渡す）。 */
+  artifactRoutes?: Hono<AppEnv>
   /** T2a-13: 文書の書き込みの実行（部屋の書く口）。既定は doc/room-edit.ts の `editRoom`。 */
   editRoom?: typeof editRoom
   /** T2a-13: 復元の実行（版の写しの頼み）。既定は room/snapshot.ts の `requestSnapshot`。 */
@@ -1461,6 +1661,41 @@ export function createApprovalRoutes(deps: ApprovalRouteDeps): Hono<AppEnv> {
                 status: result.status,
                 cause: typeof result.body.error === 'string' ? result.body.error : null,
                 reason: null,
+                body: result.body,
+              }
+      } else if (change.kind === 'artifact.move') {
+        // 項目の経路の同じ書き込みを、決めた人（持ち主、セッション）として。行き先のプロジェクトの役割と、止まって
+        // いないことは、経路がもう一度見る。`meta_rev` は承認に結びつけた番号（経路が照合し、1つ進める）。
+        const result = await callShareRoute(
+          deps.artifactRoutes ?? artifactRouteApp,
+          c.env,
+          db,
+          person,
+          'PATCH',
+          `/artifacts/${encodeURIComponent(row.artifactId)}`,
+          { metaRev: base, folderId: change.folderId },
+          // 共有と同じく、監査に頼んだエージェントと承認を残す（artifacts.ts の移動の監査が読む）。
+          {
+            actor: {
+              actorVia: row.actorVia,
+              actorUserId: row.actorUserId,
+              actorCredentialId: row.actorCredentialId,
+              requestedBy: row.requestedBy,
+            },
+            approvalId: row.id,
+            approvedBy: person.userId,
+          },
+        )
+        const cause = typeof result.body.error === 'string' ? result.body.error : null
+        outcome =
+          result.status >= 200 && result.status < 300
+            ? { ok: true, body: { artifact: result.body } }
+            : {
+                ok: false,
+                transient: result.status >= 500 || result.status === API_STATUS.tooMany,
+                status: result.status,
+                cause,
+                reason: cause === 'meta_rev_conflict' ? 'meta_rev_changed' : 'refused',
                 body: result.body,
               }
       } else {

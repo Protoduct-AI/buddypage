@@ -4,8 +4,8 @@ import { marginAuthor } from './margin'
 import type { CommentItem, CommentThreadItem } from './store'
 import { commentLabels } from './strings'
 
-const japanese = commentLabels.ja
-const english = commentLabels.en
+const japanese = commentLabels('ja')
+const english = commentLabels('en')
 
 const comment = (fields: Partial<CommentItem>): CommentItem => ({
   id: 'c1',

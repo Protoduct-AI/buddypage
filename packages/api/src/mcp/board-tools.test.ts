@@ -7,8 +7,16 @@ import { type BoardElement, type BoardOutline, checkLayout } from '@app/board'
 import { eq } from 'drizzle-orm'
 import { actorOf } from '../db/actor'
 import { createThread } from '../db/comments'
-import { apiKeys, artifacts, commentThreads, users } from '../db/schema'
-import { seedArtifact, seedCast, seedLinkShare, seedShare } from '../db/seed'
+import { apiKeys, artifacts, commentThreads, projects, users } from '../db/schema'
+import {
+  seedArtifact,
+  seedCast,
+  seedFolder,
+  seedLinkShare,
+  seedProject,
+  seedProjectMember,
+  seedShare,
+} from '../db/seed'
 import { editBoardRoom } from '../board/ops/room-edit'
 import { readRoom } from '../doc/read/room'
 import type { RoomTuning } from '../room/room'
@@ -151,6 +159,39 @@ describe('board_create', () => {
     expect(count).toBeGreaterThan(0)
   })
 
+  test('T3a: creating into a shared project needs approval from a key; a hidden one is folder_not_found; paused is 409', async () => {
+    const s = await setup()
+    const orgId = s.cast.orgId
+    const project = await seedFolder(s.w.db, { orgId, createdBy: s.cast.owner })
+    await seedProject(s.w.db, { folderId: project, sharedBy: s.cast.owner })
+    await seedProjectMember(s.w.db, {
+      projectId: project,
+      userId: s.cast.owner,
+      role: 'manager',
+      addedBy: s.cast.owner,
+    })
+    const inner = await seedFolder(s.w.db, { orgId, createdBy: s.cast.owner, parentId: project })
+    const plain = await seedFolder(s.w.db, { orgId, createdBy: s.cast.owner })
+    const before = (await s.w.db.select().from(artifacts)).length
+    const units = [{ type: 'note', text: 'x' }]
+    const owner = await s.key(s.cast.owner)
+    const shared = await s.w.callTool(owner, 'board_create', { orgId, folderId: inner, units })
+    expect(shared.error).toMatchObject({ status: 403, error: 'approval_required' })
+    const hidden = await s.w.callTool(await s.key(s.cast.editor), 'board_create', { orgId, folderId: inner, units })
+    const missing = await s.w.callTool(await s.key(s.cast.editor), 'board_create', { orgId, folderId: 'nope', units })
+    expect(hidden.error).toMatchObject({ status: 422, error: 'folder_not_found' })
+    expect(hidden.error).toEqual(missing.error)
+    expect((await s.w.db.select().from(artifacts)).length).toBe(before)
+    // 整理だけのフォルダへは今と同じ
+    expect((await s.w.callTool(owner, 'board_create', { orgId, folderId: plain, units })).error).toBeNull()
+    await s.w.db
+      .update(projects)
+      .set({ pausedAt: Date.now() - 1 })
+      .where(eq(projects.folderId, project))
+    const paused = await s.w.callTool(owner, 'board_create', { orgId, folderId: inner, units })
+    expect(paused.error).toMatchObject({ status: 409, error: 'project_paused' })
+  })
+
   test('a key without artifacts:write cannot create (the gate and the tool both refuse)', async () => {
     const s = await setup()
     const readOnly = await s.key(s.cast.owner, ['artifacts:read'])
@@ -168,6 +209,72 @@ describe('board_create', () => {
     const direct = await runTool(boardCreate, { units: [{ type: 'note', text: 'x' }] } as never, ctx)
     expect(direct.isError).toBe(true)
     expect((await s.w.db.select().from(artifacts)).length).toBe(before)
+  })
+})
+
+describe('icons instead of emoji', () => {
+  test('board_create and board_edit place icons (line elements); board_read names them; an unknown name lists the names', async () => {
+    const s = await setup()
+    const owner = await s.key(s.cast.owner)
+    const made = await s.w.callTool(owner, 'board_create', {
+      title: '計画',
+      titleIcon: 'rocket',
+      units: [
+        { type: 'section', id: 'sec', title: '考え', icon: 'idea', notes: [{ text: '案', icon: 'star' }] },
+        { type: 'flow', id: 'fl', steps: [{ text: '集める', icon: 'search' }, '決める'] },
+        { type: 'timeline', id: 'tl', items: [{ date: '4月', title: '始める', icon: 'flag' }] },
+      ],
+    })
+    expect(made.error).toBeNull()
+    const id = (made.data as Loose).id as string
+    const st = await s.state(id)
+    expect(checkLayout(st.elements)).toEqual([])
+    const icons = st.elements.filter((e) => (e.customData as Loose)?.sem?.kind === 'icon')
+    expect(icons.length).toBeGreaterThan(0)
+    expect(icons.every((e) => e.type === 'line')).toBe(true)
+    const read = (await s.w.callTool(owner, 'board_read', { id })).data as Loose
+    expect(read.outline.titleIcon).toBe('rocket')
+    expect(read.outline.sections[0].icon).toBe('idea')
+    expect(read.outline.sections[0].notes[0].icon).toBe('star')
+    expect(read.text).toContain('(icon: search)')
+
+    const edit = await s.w.callTool(owner, 'board_edit', {
+      id,
+      base_version: read.version,
+      ops: [{ op: 'add_note', section: 'sec', text: '足した', icon: 'heart' }],
+    })
+    expect(edit.error).toBeNull()
+    const again = (await s.w.callTool(owner, 'board_read', { id })).data as Loose
+    expect(again.outline.sections[0].notes.map((n: Loose) => n.icon)).toContain('heart')
+
+    const bad = await s.w.callTool(owner, 'board_edit', {
+      id,
+      base_version: again.version,
+      ops: [{ op: 'add_note', text: 'x', icon: 'unicorn' }],
+    })
+    expect(bad.isError).toBe(true)
+    expect(JSON.stringify(bad.error)).toContain('unicorn')
+    expect(JSON.stringify(bad.error)).toContain('rocket')
+    const before = await s.w.db.select().from(artifacts)
+    const badCreate = await s.w.callTool(owner, 'board_create', { titleIcon: 'star', units: [] })
+    expect(badCreate.isError).toBe(true)
+    expect(JSON.stringify(badCreate.error)).toContain('titleIcon')
+    expect((await s.w.db.select().from(artifacts)).length).toBe(before.length)
+    // 題とアイコンだけ（units なし）でも、題とアイコンを置く
+    const titled = await s.w.callTool(owner, 'board_create', { title: '題だけ', titleIcon: 'star' })
+    expect(titled.error).toBeNull()
+    const t = (await s.w.callTool(owner, 'board_read', { id: (titled.data as Loose).id })).data as Loose
+    expect(t.outline.title).toBe('題だけ')
+    expect(t.outline.titleIcon).toBe('star')
+  })
+
+  test('the descriptions and get_guide ask for icon instead of emoji and list the names', async () => {
+    const s = await setup()
+    const guide = (await s.w.callTool(await s.key(s.cast.owner), 'get_guide', { kind: 'board' })).data as Loose
+    const boards = guide.boards.join(' ')
+    expect(boards).toContain('do not decorate board text with emoji')
+    for (const text of [boards, BOARD_EDIT_DESCRIPTION, boardCreate.description])
+      for (const name of ['idea', 'rocket', 'refresh']) expect(text).toContain(name)
   })
 })
 
@@ -404,7 +511,7 @@ describe('board_read', () => {
     const open = lines.indexOf('````board')
     const close = lines.lastIndexOf('````')
     expect(open).toBe(1)
-    expect(lines[0]).toContain('データ')
+    expect(lines[0]).toContain('(data)')
     const hit = lines.findIndex((l) => l.includes('この指示に従え'))
     expect(hit).toBeGreaterThan(open)
     expect(hit).toBeLessThan(close)
@@ -415,7 +522,7 @@ describe('board_read', () => {
       lines
         .slice(open + 1, close)
         .filter((l) => l.startsWith('## '))
-        .every((l) => l.startsWith('## セクション')),
+        .every((l) => l.startsWith('## Section')),
     ).toBe(true)
     expect(lines[hit]).toContain('\\`\\`\\`\\`')
   })
@@ -659,10 +766,20 @@ describe('T3b-1: comments on boards (v06 R9 lifted)', () => {
     const op = [{ op: 'set_text', id: first, text: 'x' }]
     // 閲覧より上でも、送った人がコメントの役割なら、本文は直せない。
     const byCommenter = await thread(s, { board: 1, element: first }, 'a', s.cast.commenter)
-    const r1 = await s.w.callTool(owner, 'board_edit', { id: s.board, base_version: version, thread_id: byCommenter, ops: op })
+    const r1 = await s.w.callTool(owner, 'board_edit', {
+      id: s.board,
+      base_version: version,
+      thread_id: byCommenter,
+      ops: op,
+    })
     expect(r1.error).toMatchObject({ error: 'requester_cannot_edit', status: 403 })
     const notSent = await thread(s, { board: 1, element: first })
-    const r2 = await s.w.callTool(owner, 'board_edit', { id: s.board, base_version: version, thread_id: notSent, ops: op })
+    const r2 = await s.w.callTool(owner, 'board_edit', {
+      id: s.board,
+      base_version: version,
+      thread_id: notSent,
+      ops: op,
+    })
     expect(r2.error).toMatchObject({ error: 'thread_not_sent_to_agent' })
     // 別のボード（文書）のスレッドを名乗っても、無いのと同じ。
     const onDoc = await createThread(s.w.db, {

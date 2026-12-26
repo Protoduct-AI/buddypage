@@ -32,6 +32,8 @@ export type PageFrameFailure = 'moved' | 'unresponsive' | 'too_large'
 export interface PageFrameEvents {
   /** 初めての `rendered`（描けた）。 */
   onRendered?(): void
+  /** 中身の高さ（`rendered` のたび。初めての分は onRendered の後。信用しない数: 使う側で上限を置く）。 */
+  onHeight?(height: number): void
   /** 動かしたときのエラー（文字。2,000 字まで）。 */
   onError?(message: string): void
   /** http・https のリンクを開きたい（確かめてから開くのは画面）。 */
@@ -141,6 +143,7 @@ export function mountPageFrame(input: PageFrameInput): PageFrame {
           stopTimer()
           input.events.onRendered?.()
         }
+        if (!disposed) input.events.onHeight?.(msg.height)
         return
       case 'error':
         if (!sent || errors >= LIMITS.errorMessages) return

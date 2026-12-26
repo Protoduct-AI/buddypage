@@ -1,7 +1,7 @@
 // 通知メール（TM-3。SPEC v08 6.3 の TM-3 の行）。本物のメールは送らない: 束ねは、受けたものを覚える偽物。
 // 判定の言葉: 共有を外された人に、送られない。10 分のまとめ。種類ごとに切れる。自分のしたことは、自分に送らない。
 // エージェントの返信も知らせる。中身（コメントの文）はメールに入らない。題は、受け取る人が見られるときだけ。
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { artifacts, comments, commentThreads, mailOutbox, notifications, shares, users } from '../db/schema'
 import { notifyQuestion } from '../db/notifications'
@@ -45,6 +45,9 @@ async function world() {
   const w = await makeWorld()
   w.app.route('/api', notificationRoutes)
   await w.db.update(artifacts).set({ title: SECRET_TITLE }).where(eq(artifacts.id, w.cast.doc))
+  // このファイルの文の確かめは日本語のメール。設定の無い人は英語（SPEC_i18n_v01 4.5 M2）なので、全員に日本語を入れる。
+  // 設定の無い人の分は、下の「言語」の組で見る。
+  await w.db.run(sql`UPDATE "users" SET "preferences" = json_set(coalesce("preferences", '{}'), '$.mailLocale', 'ja')`)
   const mail = fakeMail()
   /** 時刻 `at` の定期実行の1回（入れて、送る）。 */
   const tick = async (at: number) => {
@@ -115,6 +118,52 @@ describe('TM-3 — 新しいスレッドは持ち主へ。区切りが閉じて�
     await setTimes(w, threadId, [BASE])
     await tick(BASE + 2 * W)
     expect(await outbox()).toEqual([])
+  })
+})
+
+describe('言語（SPEC_i18n_v01 4.5 M1・M2）', () => {
+  const ownerLocale = (w: World, value: string | null) =>
+    w.db.run(
+      value === null
+        ? sql`UPDATE "users" SET "preferences" = json_remove("preferences", '$.mailLocale') WHERE "id" = ${w.cast.owner}`
+        : sql`UPDATE "users" SET "preferences" = json_set(coalesce("preferences", '{}'), '$.mailLocale', ${value}) WHERE "id" = ${w.cast.owner}`,
+    )
+
+  test('設定の無い人は英語。10 の言語のどれでも、その言語で届く。止めるリンクに言語の印', async () => {
+    for (const [value, subject, l] of [
+      [null, `New comment in "${SECRET_TITLE}"`, 'en'],
+      ['fr', `Nouveau commentaire dans «\u00a0${SECRET_TITLE}\u00a0»`, 'fr'],
+      ['zh-Hans', `“${SECRET_TITLE}”中有新评论`, 'zh-Hans'],
+    ] as const) {
+      const { w, tick, sentTo, outbox } = await world()
+      await ownerLocale(w, value)
+      const threadId = await newThread(w, w.people.commenter)
+      await setTimes(w, threadId, [BASE + 60_000])
+      await tick(BASE + W + NOTIFY_MAIL.graceMs)
+      const m = (await sentTo(w.cast.owner))[0] as Sent
+      expect(m.subject).toBe(subject)
+      expect(m.html).toContain(`<html lang="${l}">`)
+      expect(m.text).toContain(`&l=${l}`)
+      // 表の古い列は ja・en だけ（前の版のコードが読む）。正は locale_v2。
+      const [row] = await outbox()
+      expect(row?.localeV2).toBe(l)
+      expect(row?.locale).toBe('en')
+    }
+  })
+
+  test('知らない値は英語で、記録に1行', async () => {
+    const { w, tick, sentTo } = await world()
+    await ownerLocale(w, 'tlh')
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const threadId = await newThread(w, w.people.commenter)
+      await setTimes(w, threadId, [BASE + 60_000])
+      await tick(BASE + W + NOTIFY_MAIL.graceMs)
+      expect(((await sentTo(w.cast.owner))[0] as Sent).subject).toBe(`New comment in "${SECRET_TITLE}"`)
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 
@@ -241,7 +290,9 @@ describe('TM-3 — アプリで読んだものは送らない。種類ごとに�
     await tick(BASE + W + NOTIFY_MAIL.graceMs)
     const got = await sentTo(w.cast.owner)
     expect(got.map((m) => m.subject)).toEqual([`「${SECRET_TITLE}」に新しいコメントがありました`])
-    expect((await w.as(w.people.owner).put('/api/notifications/mail', { categories: { reply: true } })).status).toBe(200)
+    expect((await w.as(w.people.owner).put('/api/notifications/mail', { categories: { reply: true } })).status).toBe(
+      200,
+    )
     await reply(w, w.people.commenter, t)
     await setTimes(w, t, [BASE, BASE + 1000, BASE + W + 5])
     await tick(BASE + 2 * W + NOTIFY_MAIL.graceMs)
@@ -324,7 +375,8 @@ describe('TM-3 — 承認を頼まれた・質問のカードが出た', () => {
     await deliverMail(mail.env, at, { db: t.db })
     expect(mail.sent).toHaveLength(1)
     expect(mail.sent[0]?.text).toContain(`${ORIGIN}/approvals/${id}`)
-    expect(mail.sent[0]?.text).toContain('エージェントが')
+    // 設定の無い人は英語（SPEC_i18n_v01 4.5 M2）。エージェントは「An agent」。
+    expect(mail.sent[0]?.text).toContain('An agent asked you to approve')
 
     const t2 = await approvalFixture()
     const id2 = await t2.ask(await t2.apiKey(), { subject: { type: 'org' } })
@@ -367,8 +419,11 @@ describe('TM-3 — メールが無い配置（none）では、何も入れない
     expect(report.sources).toBe(0)
     expect(await outbox()).toEqual([])
     // ほかのだれかの印が混ざっていないこと（inArray の型の確かめ）。
-    expect(await w.db.select().from(mailOutbox).where(inArray(mailOutbox.recipientUserId, [w.cast.owner]))).toEqual(
-      [],
-    )
+    expect(
+      await w.db
+        .select()
+        .from(mailOutbox)
+        .where(inArray(mailOutbox.recipientUserId, [w.cast.owner])),
+    ).toEqual([])
   })
 })

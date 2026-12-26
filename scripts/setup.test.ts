@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseJsonc } from '../packages/calc/scripts/deploy'
@@ -6,6 +6,9 @@ import { ROOT } from './lib/files'
 import {
   limitProblemsOf,
   BYPASS_PATHS,
+  PROJECTS_PATH,
+  keepsProjectsOff,
+  projectsModeOf,
   MANAGED,
   carryOver,
   fingerprintsOf,
@@ -37,6 +40,10 @@ import {
   sameSiteGuess,
 } from './setup'
 import { FakeCloud } from './lib/fake-cloud'
+import { type Lang, setLang } from './lib/messages'
+
+// 文を見るテストは、日本語で書いてある（英語は下の「英語の出力」と --dry-run の両方の言語の回で見る）。
+beforeEach(() => setLang('ja'))
 
 const read = (rel: string) => parseJsonc(readFileSync(join(ROOT, rel), 'utf8'))
 const fsDeps = {
@@ -61,8 +68,9 @@ type Cfg = Record<string, unknown>
 /** 束ねの形（名前・種類・決まった値）だけを抜く。ID・名前・オリジンなど、配置ごとの値は落とす。 */
 function shape(cfg: Cfg) {
   const pick = (k: string) => cfg[k]
+  // PROJECTS_MODE は、新しく置く配置にだけ書く値（R2）。手元の wrangler.jsonc は、コードの既定（off）のまま。
   const vars = Object.keys((cfg.vars as Cfg | undefined) ?? {})
-    .filter((k) => k !== 'CONTENT_ORIGIN')
+    .filter((k) => k !== 'CONTENT_ORIGIN' && k !== 'PROJECTS_MODE')
     .sort()
   return {
     main: pick('main'),
@@ -377,6 +385,25 @@ describe('置く流れ（まね）', () => {
     expect((api.vars as Cfg).ACCESS_AUD).toBe('a'.repeat(64))
   })
 
+  test('言語を替えて流し直しても（--lang=ja の後に --lang=en）、設定のファイルは書き直すが、置き直さない', async () => {
+    const cloud = new FakeCloud()
+    const state = fresh()
+    setLang('ja')
+    await run(cloud, state)
+    const jaText = cloud.files.get(DEPLOY.api)
+    cloud.deployed = []
+    cloud.execs = []
+    const deploys = cloud.calls.length
+    setLang('en')
+    await run(cloud, state)
+    expect(cloud.deployed).toEqual([])
+    expect(cloud.calls.slice(deploys).some((c) => c.startsWith('deploy '))).toBe(false)
+    expect(cloud.execs).toEqual([])
+    expect(cloud.files.get(DEPLOY.api)).not.toBe(jaText)
+    expect(cloud.files.get(DEPLOY.api)).toContain('Deployment config written by bun run setup')
+    expect(cloud.log.join('\n')).toContain(`wrote: ${DEPLOY.api}`)
+  })
+
   test('済んだ印があっても、Cloudflare から消された Worker は置き直す', async () => {
     const cloud = new FakeCloud()
     const state = fresh()
@@ -410,8 +437,20 @@ describe('置く流れ（まね）', () => {
 // 命令として（--dry-run は Cloudflare に触らず、何も書かない）
 // ---------------------------------------------------------------------------------------------
 
-describe('bun run setup --dry-run', () => {
+const DRY_TEXT: Record<Lang, { limits: string; cron: string; done: string; foreign: string }> = {
+  ja: { limits: '頻度の制限', cron: '定期実行', done: 'Cloudflare には何も作っていない', foreign: '別の配置' },
+  en: {
+    limits: 'Rate limits',
+    cron: 'Cron triggers',
+    done: 'nothing was created in Cloudflare',
+    foreign: 'another deployment',
+  },
+}
+
+describe.each(['ja', 'en'] as const)('bun run setup --dry-run --lang=%s', (lang) => {
+  const T = DRY_TEXT[lang]
   const args = [
+    `--lang=${lang}`,
     '--dry-run',
     '--name',
     'drytest',
@@ -436,19 +475,27 @@ describe('bun run setup --dry-run', () => {
     const foreignName = local === null ? null : (parseJsonc(local).name as string)
     const foreign = foreignName !== null && foreignName !== 'drytest' && !foreignName.startsWith('REPLACE_WITH_')
     expect(p.exitCode).toBe(foreign ? 1 : 0)
-    if (foreign) expect(out).toContain('別の配置')
+    if (foreign) expect(out).toContain(T.foreign)
     for (const s of [
       'D1: drytest-db',
       'R2: drytest-files',
       'KV: drytest-sessions',
       'KV: drytest-oauth',
       'Durable Objects: ArtifactRoom',
-      '頻度の制限',
-      '定期実行',
+      T.limits,
+      T.cron,
       ...SECRET_NAMES,
     ])
       expect(out).toContain(s)
-    expect(out).toContain('Cloudflare には何も作っていない')
+    expect(out).toContain(T.done)
+    // プロジェクトの切り替え（R2）。新しく置く配置は on（手元に前の版の設定ファイルがあれば off と出る）。
+    expect(out).toMatch(
+      lang === 'ja' ? /プロジェクト（PROJECTS_MODE）: (on|off)/ : /Projects \(PROJECTS_MODE\): (on|off)/,
+    )
+    if (local === null) expect(out).toMatch(/PROJECTS_MODE[)）]: on/)
+    // 手引きへの案内は、その言語の手引き。
+    expect(out).toContain(lang === 'ja' ? 'docs/self-host.md' : 'docs/en/self-host.md')
+    if (lang === 'ja') expect(out).not.toContain('docs/en/')
     expect(existsSync(join(ROOT, '.setup/drytest.json'))).toBe(false)
     expect(out).not.toMatch(/[0-9a-f]{64}/) // 秘密は作りもしない
     expect(p.stderr.toString()).not.toMatch(/wrangler/i)
@@ -784,5 +831,291 @@ describe('手で足した設定を引き継ぐ（TO-3b）', () => {
       texts: { api: null, content: null, calc: null },
       base: undefined,
     })
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+// 英語の出力（SPEC i18n 4.6）。上のテストは日本語で見る。ここは同じ流れを英語で見る。
+// ---------------------------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------------------------
+// プロジェクトの切り替え（R2）。新しく置く配置は on。前の版で置いた配置は、上げても足さない（off のまま）。
+// ---------------------------------------------------------------------------------------------
+
+describe('プロジェクトの切り替え PROJECTS_MODE（R2）', () => {
+  const ids = { d1Id: 'd', kvSessionsId: 's', kvOauthId: 'o' }
+  /** 前の版（0.3.0 より前）のひな形で作った本体の設定（PROJECTS_MODE の行が無い）。 */
+  const legacyApi = (ex: ReturnType<typeof readExamples>) => {
+    const old = structuredClone(ex)
+    delete (old.api.vars as Cfg).PROJECTS_MODE
+    return makePlan(INPUTS, ids, old)
+  }
+
+  test('ひな形は on。コードの既定は off のまま（クラウド版・手元・上げただけの配置は off）', async () => {
+    expect((read(EXAMPLE.api).vars as Cfg).PROJECTS_MODE).toBe('on')
+    // 本体の型（Workers の型）を scripts の tsconfig に入れないよう、道は文字で渡して読む。
+    const lib = '../packages/api/src/lib/projects'
+    const { projectsMode } = (await import(lib)) as { projectsMode: (env: object) => string }
+    expect(projectsMode({})).toBe('off')
+    expect((read('packages/api/wrangler.jsonc').vars as Cfg).PROJECTS_MODE).toBeUndefined()
+  })
+
+  test('新しく置く配置は on。計画にも出る', async () => {
+    const ex = readExamples(fsDeps)
+    const plan = makePlan(INPUTS, ids, ex, { texts: { api: null, content: null, calc: null } })
+    expect((plan.configs.api.vars as Cfg).PROJECTS_MODE).toBe('on')
+    expect(plan.projectsKeptOff).toBe(false)
+    expect(formatPlan(plan, INPUTS).join('\n')).toContain('プロジェクト（PROJECTS_MODE）: on')
+    expect(formatCarry(plan)).toEqual([])
+    // 本当に置く流れでも、書いた設定のファイルは on。
+    const cloud = new FakeCloud()
+    await run(cloud, fresh())
+    expect(varsOf(cloud).PROJECTS_MODE).toBe('on')
+  })
+
+  test('前の版で置いた配置（控えあり・控えなし・設定のファイルなし）は、上げても足さず off のまま。知らせを出す', () => {
+    const ex = readExamples(fsDeps)
+    const prev = legacyApi(ex)
+    const text = toFileText(prev.configs.api, EXAMPLE.api)
+    for (const current of [
+      { texts: { api: text, content: null, calc: null }, base: prev.base },
+      { texts: { api: text, content: null, calc: null } },
+      { texts: { api: null, content: null, calc: null }, base: prev.base },
+    ]) {
+      const plan = makePlan(INPUTS, ids, ex, current)
+      expect(plan.problems).toEqual([])
+      expect((plan.configs.api.vars as Cfg).PROJECTS_MODE).toBeUndefined()
+      expect(plan.projectsKeptOff).toBe(true)
+      expect(formatPlan(plan, INPUTS).join('\n')).toContain('プロジェクト（PROJECTS_MODE）: off')
+      expect(formatCarry(plan).join('\n')).toContain('前の版で置いた配置なので')
+    }
+    // 次に流したとき（この版の控えがある）も、off のまま。知らせは引き継ぎの名前だけ。
+    const first = makePlan(INPUTS, ids, ex, { texts: { api: text, content: null, calc: null }, base: prev.base })
+    const again = makePlan(INPUTS, ids, ex, {
+      texts: { api: toFileText(first.configs.api, EXAMPLE.api), content: null, calc: null },
+      base: first.base,
+    })
+    expect((again.configs.api.vars as Cfg).PROJECTS_MODE).toBeUndefined()
+    expect(again.projectsKeptOff).toBe(false)
+    expect(again.problems).toEqual([])
+  })
+
+  test('前の版の配置で、自分で on を足すと on。この版の配置で off にした・行を消したのも引き継ぐ', () => {
+    const ex = readExamples(fsDeps)
+    const prev = legacyApi(ex)
+    const turnedOn = structuredClone(prev.configs.api)
+    ;(turnedOn.vars as Cfg).PROJECTS_MODE = 'on'
+    const on = makePlan(INPUTS, ids, ex, {
+      texts: { api: toFileText(turnedOn, EXAMPLE.api), content: null, calc: null },
+      base: prev.base,
+    })
+    expect((on.configs.api.vars as Cfg).PROJECTS_MODE).toBe('on')
+    expect(on.projectsKeptOff).toBe(false)
+    expect(on.problems).toEqual([])
+    // この版で置いた配置（控えに on）で、手で off にした・行を消した。
+    const now = makePlan(INPUTS, ids, ex)
+    for (const value of ['off', undefined]) {
+      const hand = structuredClone(now.configs.api)
+      if (value === undefined) delete (hand.vars as Cfg).PROJECTS_MODE
+      else (hand.vars as Cfg).PROJECTS_MODE = value
+      const plan = makePlan(INPUTS, ids, ex, {
+        texts: { api: toFileText(hand, EXAMPLE.api), content: null, calc: null },
+        base: now.base,
+      })
+      expect(plan.problems).toEqual([])
+      expect((plan.configs.api.vars as Cfg).PROJECTS_MODE).toBe(value)
+      expect(plan.carry.api?.carried).toContain('vars.PROJECTS_MODE')
+      expect(plan.projectsKeptOff).toBe(false)
+      expect(formatPlan(plan, INPUTS).join('\n')).toContain('プロジェクト（PROJECTS_MODE）: off')
+    }
+  })
+
+  test('前の版の配置で、手で off・on を書いた: 止まらず、その値を引き継ぐ（控えあり・控えなし。レビュー R2 の1）', () => {
+    const ex = readExamples(fsDeps)
+    const prev = legacyApi(ex)
+    for (const value of ['off', 'on'])
+      for (const base of [prev.base, undefined]) {
+        const hand = structuredClone(prev.configs.api)
+        ;(hand.vars as Cfg).PROJECTS_MODE = value
+        const plan = makePlan(INPUTS, ids, ex, {
+          texts: { api: toFileText(hand, EXAMPLE.api), content: null, calc: null },
+          base,
+        })
+        expect(plan.problems).toEqual([])
+        expect((plan.configs.api.vars as Cfg).PROJECTS_MODE).toBe(value)
+        // ひな形と同じ on は、引き継ぎの知らせに出さない。
+        if (value === 'off') expect(plan.carry.api?.carried).toContain('vars.PROJECTS_MODE')
+        else expect(plan.carry.api?.carried ?? []).not.toContain('vars.PROJECTS_MODE')
+        expect(plan.carry.api?.conflicts).toEqual([])
+        expect(plan.projectsKeptOff).toBe(false)
+        expect(formatPlan(plan, INPUTS).join('\n')).toContain(`プロジェクト（PROJECTS_MODE）: ${value}`)
+        // 次に流したとき（この版の控えがある）も、その値のまま止まらない。
+        const again = makePlan(INPUTS, ids, ex, {
+          texts: { api: toFileText(plan.configs.api, EXAMPLE.api), content: null, calc: null },
+          base: plan.base,
+        })
+        expect(again.problems).toEqual([])
+        expect((again.configs.api.vars as Cfg).PROJECTS_MODE).toBe(value)
+      }
+  })
+
+  test('.setup/ と設定のファイルを失くして（別の機械で）流すと、前からある D1 を使うので off のまま。知らせを出す（レビュー R2 の2）', async () => {
+    const cloud = new FakeCloud()
+    await run(cloud, fresh())
+    expect(varsOf(cloud).PROJECTS_MODE).toBe('on')
+    // 前の版で置いた配置のまね: 動いている配置はあるが、.setup/ と wrangler.deploy.jsonc は手元に無い。
+    for (const f of [...cloud.files.keys()])
+      if (f.startsWith('.setup/') || (Object.values(DEPLOY) as string[]).includes(f)) cloud.files.delete(f)
+    const logs: string[] = []
+    const deps = cloud.deps()
+    await runSetup(INPUTS, { ...deps, log: (l) => logs.push(l) }, fresh(), () => {})
+    expect(varsOf(cloud).PROJECTS_MODE).toBeUndefined()
+    expect(logs.join('\n')).toContain('D1 は前からあるのに')
+    // この setup が D1 を作った配置は、途中で止まって流し直しても on のまま（状態のファイルが作ったことを覚える）。
+    const other = new FakeCloud()
+    const st = fresh()
+    await run(other, st)
+    expect(st.createdD1).toBe(true)
+    other.files.delete(DEPLOY.api)
+    st.rendered = undefined
+    await run(other, st)
+    expect(varsOf(other).PROJECTS_MODE).toBe('on')
+  })
+
+  test('English: the plan line and the note for an earlier deployment', () => {
+    setLang('en')
+    const ex = readExamples(fsDeps)
+    expect(formatPlan(makePlan(INPUTS, ids, ex), INPUTS).join('\n')).toContain('Projects (PROJECTS_MODE): on')
+    const prev = legacyApi(ex)
+    const plan = makePlan(INPUTS, ids, ex, {
+      texts: { api: toFileText(prev.configs.api, EXAMPLE.api), content: null, calc: null },
+      base: prev.base,
+    })
+    const out = formatPlan(plan, INPUTS).join('\n')
+    expect(out).toContain('Projects (PROJECTS_MODE): off')
+    expect(out).toContain('set up by an earlier version')
+    expect(out).toContain('docs/en/upgrade.md')
+  })
+
+  test('keepsProjectsOff と projectsModeOf（純粋な関数）', () => {
+    expect(keepsProjectsOff(null, undefined)).toBe(false)
+    expect(keepsProjectsOff({ vars: {} }, undefined)).toBe(true)
+    expect(keepsProjectsOff({ vars: { PROJECTS_MODE: 'off' } }, undefined)).toBe(false)
+    expect(keepsProjectsOff(null, {})).toBe(true)
+    expect(keepsProjectsOff({ vars: {} }, { [PROJECTS_PATH]: 'x' })).toBe(false)
+    expect(projectsModeOf({ vars: { PROJECTS_MODE: ' ON ' } })).toBe('on')
+    expect(projectsModeOf({ vars: { PROJECTS_MODE: 'yes' } })).toBe('off')
+    expect(projectsModeOf({ vars: {} })).toBe('off')
+    expect(projectsModeOf(null)).toBe('off')
+  })
+})
+
+describe('English output', () => {
+  beforeEach(() => setLang('en'))
+  const ex = readExamples(fsDeps)
+
+  test('the deploy flow logs in English and links to the English guide', async () => {
+    const cloud = new FakeCloud()
+    await run(cloud, fresh())
+    const log = cloud.log.join('\n')
+    expect(log).toContain('1. Check the login')
+    expect(log).toContain('create: D1 pages-db')
+    expect(log).toContain('set: LINK_TOKEN_KEY')
+    expect(log).toContain('docs/en/self-host.md section 3')
+    expect(log).not.toMatch(/[぀-ヿ一-鿿]/)
+    // 計算の Worker を出す命令にも、同じ言語を渡す。
+    expect(cloud.execs.some((c) => c.includes('packages/calc/scripts/deploy.ts') && c.includes('--lang=en'))).toBe(true)
+    cloud.expectNoLeak()
+  })
+
+  test('errors are in English and secrets stay redacted', async () => {
+    const cloud = new FakeCloud()
+    cloud.loggedIn = false
+    await expect(run(cloud, fresh())).rejects.toThrow('wrangler is not logged in')
+    const put = new FakeCloud()
+    put.failAt = (a) => a[1] === 'put'
+    const err = await run(put, fresh()).catch((e) => e)
+    expect(String(err.message)).toContain('[redacted]')
+    expect(String(err.message)).toContain('could not set secret')
+  })
+
+  test('input problems, plan, carry notes and Access steps are in English', () => {
+    expect(checkInputs({ ...INPUTS, ownerEmail: 'owner' })).toEqual(['--owner-email: not an e-mail address'])
+    try {
+      resolveInputs(['--name', 'pages'], null, null)
+      throw new Error('not thrown')
+    } catch (e) {
+      expect(String(e)).toContain('Missing values:')
+      expect(String(e)).toContain('--content-origin or --no-content')
+    }
+    const plan = makePlan({ ...INPUTS, contentOrigin: 'https://content.example.com' }, {}, ex)
+    const text = formatPlan(plan, INPUTS).join('\n')
+    expect(text).toContain('Deployment name: pages')
+    expect(text).toContain('Rate limits')
+    expect(text).toContain('(binding SESSIONS)')
+    expect(text).toContain('No ACCESS_AUD yet')
+    expect(text).not.toMatch(/[぀-ヿ一-鿿]/)
+    const steps = accessSteps(INPUTS).join('\n')
+    expect(steps).toContain('docs/en/self-host.md section 3')
+    expect(steps).toContain('302 (to Access)')
+    expect(steps).toContain('--access-aud <AUD>')
+    expect(steps).not.toMatch(/[぀-ヿ一-鿿]/)
+    expect(toFileText({ name: 'pages' }, EXAMPLE.api)).toContain('Deployment config written by bun run setup')
+  })
+
+  test('the carry notes name the places in English', async () => {
+    const cloud = new FakeCloud()
+    const state = fresh()
+    await run(cloud, state)
+    const cfg = parseJsonc(cloud.files.get(DEPLOY.api) as string)
+    cfg.vars = { ...(cfg.vars as Cfg), WRITE_FREEZE: '1', PUBLIC_ORIGIN: 'https://elsewhere.example.com' }
+    cloud.files.set(DEPLOY.api, JSON.stringify(cfg))
+    await run(cloud, state)
+    const log = cloud.log.join('\n')
+    expect(log).toContain(`carry over (added or changed by hand): vars.WRITE_FREEZE in ${DEPLOY.api}`)
+    expect(log).toContain(
+      `rewritten from your inputs (setup manages these; change them with setup flags): vars.PUBLIC_ORIGIN`,
+    )
+    expect(log).toContain('The write freeze (WRITE_FREEZE) stays on')
+  })
+})
+
+describe('bun run setup: choosing the language', () => {
+  const dry = [
+    '--dry-run',
+    '--name',
+    'langtest',
+    '--public-origin',
+    'https://langtest.sub.workers.dev',
+    '--access-team-domain',
+    'myteam.cloudflareaccess.com',
+    '--owner-email',
+    'owner@example.com',
+    '--no-content',
+  ]
+  const spawn = (argv: string[], env: Record<string, string | undefined>) => {
+    const base: Record<string, string | undefined> = { ...process.env, LC_ALL: undefined, LANG: undefined, ...env }
+    const clean = Object.fromEntries(Object.entries(base).filter(([, v]) => v !== undefined)) as Record<string, string>
+    return Bun.spawnSync(['bun', 'scripts/setup.ts', ...argv], { cwd: ROOT, env: clean })
+  }
+  test.each([
+    ['no --lang, LANG=ja_JP.UTF-8 → Japanese', [], { LANG: 'ja_JP.UTF-8' }, '配置の名前: langtest'],
+    [
+      'no --lang, LC_ALL=C over LANG=ja → English',
+      [],
+      { LC_ALL: 'C', LANG: 'ja_JP.UTF-8' },
+      'Deployment name: langtest',
+    ],
+    ['no --lang, no locale → English', [], {}, 'Deployment name: langtest'],
+    ['--lang=en over LANG=ja → English', ['--lang=en'], { LANG: 'ja_JP.UTF-8' }, 'Deployment name: langtest'],
+    ['--lang ja over LC_ALL=en_US → Japanese', ['--lang', 'ja'], { LC_ALL: 'en_US.UTF-8' }, '配置の名前: langtest'],
+  ] as const)('%s', (_, extra, env, expected) => {
+    const p = spawn([...extra, ...dry], env)
+    expect(p.stdout.toString()).toContain(expected)
+  })
+  test('an unknown --lang stops with 2', () => {
+    const p = spawn(['--lang=fr', ...dry], {})
+    expect(p.exitCode).toBe(2)
+    expect(p.stderr.toString()).toContain('--lang must be ja or en')
   })
 })

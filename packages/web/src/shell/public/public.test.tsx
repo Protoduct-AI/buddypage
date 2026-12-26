@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { setLocale } from '@/i18n'
+import { APP_LOCALES, setLocale } from '@/i18n'
 import { setContentOriginForTest } from '@/doc/diagram/render'
 import { frameServer, press, renderFrame, unnamedButtons } from '@/shell/topbar/testing'
 import { ARTIFACT_KINDS } from '@app/shared'
@@ -36,7 +36,13 @@ describe('読むだけの表示（公開リンク。C7）', () => {
     // 公開リンクの人には、コメント・版の履歴・共有・部屋の入口を出さない。
     // （知らせの欄は、前のテストの知らせが残りうるので、画面の中身だけを見る。）
     const page = document.querySelector('main')?.parentElement as HTMLElement
-    expect(within(page).queryByRole('button')).toBeNull()
+    // ボタンは、足元の言語の切り替え（SPEC_i18n_v01 A4）だけ。
+    const footer = page.querySelector('[data-slot="language-footer"]') as HTMLElement
+    expect([...page.querySelectorAll('button')].filter((b) => !footer.contains(b))).toEqual([])
+    expect(within(footer).getByRole('navigation', { name: '言葉' })).toBeTruthy()
+    const items = [...footer.querySelectorAll('button')]
+    expect(items.map((b) => b.lang)).toEqual([...APP_LOCALES])
+    expect(items.slice(0, 2).map((b) => b.textContent)).toEqual(['日本語', 'English'])
     expect(within(page).queryByText(/コメント|版の履歴|共有/)).toBeNull()
     expect(unnamedButtons(page)).toEqual([])
   })
@@ -283,6 +289,68 @@ describe('全部の種類の公開の画面に「利用者が作ったもの」�
         '/s#tok',
       )
       expect((await screen.findByTestId('page-public-banner')).textContent).not.toContain('作った組織')
+      again.view.unmount()
+    } finally {
+      setContentOriginForTest(undefined)
+    }
+  })
+
+  test('サインインしていない人（Access の後ろ）: ページの枠は、答えの contentOrigin で立つ。/api/config は読まない', async () => {
+    setContentOriginForTest(undefined)
+    try {
+      const server = frameServer({
+        publicView: VIEW({
+          kind: 'page',
+          title: 'x',
+          contentOrigin: 'http://127.0.0.1:9',
+          content: { type: 'page', format: 'html', source: '<p>a</p>' },
+        }),
+      })
+      const { view } = await renderFrame(server, '/s#tok')
+      await waitFor(() =>
+        expect(document.querySelector('iframe')?.getAttribute('src')).toStartWith('http://127.0.0.1:9/'),
+      )
+      expect(screen.queryByText('ページを描く場所が設定されていません')).toBeNull()
+      expect(server.calls.filter((c) => c.path.startsWith('/api/config'))).toEqual([])
+      view.unmount()
+    } finally {
+      setContentOriginForTest(undefined)
+    }
+  })
+
+  test('HTML のスライドがあるデッキ（TG-5）: 「利用者が作ったもの」の帯と組織の名前。HTML のスライドは題と本文の行で出る', async () => {
+    setContentOriginForTest(null)
+    try {
+      const slides = [
+        { layout: 'title', slots: [{ slot: 'title', text: '表紙' }] },
+        { layout: 'html', html: '<h1>売上の山</h1><p>前の年より<script>x</script> 2 割</p>', title: '売上の山' },
+      ]
+      const { view } = await renderFrame(
+        frameServer({
+          publicView: VIEW({ kind: 'slides', title: 'デッキ', orgName: '見本株式会社', content: { type: 'slides', slides } }),
+        }),
+        '/s#tok',
+      )
+      expect(await screen.findByRole('heading', { level: 1, name: 'デッキ' })).toBeTruthy()
+      const banner = screen.getByTestId('page-public-banner')
+      expect(banner.textContent).toContain(
+        'このスライドは、利用者が作ったものです。パスワードなどを入力しないでください。',
+      )
+      expect(banner.textContent).toContain('作った組織: 見本株式会社')
+      const deck = screen.getByTestId('public-slides')
+      expect(within(deck).getByTestId('slide-html').textContent).toContain('売上の山')
+      expect(document.querySelector('iframe')).toBeNull()
+      expect(document.querySelector('script')?.textContent ?? '').not.toBe('x')
+      view.unmount()
+      // HTML のスライドが無いデッキには、この帯は出ない。
+      const again = await renderFrame(
+        frameServer({
+          publicView: VIEW({ kind: 'slides', title: 'デッキ', orgName: '見本株式会社', content: { type: 'slides', slides: [slides[0]] } }),
+        }),
+        '/s#tok',
+      )
+      expect(await screen.findByRole('heading', { level: 1, name: 'デッキ' })).toBeTruthy()
+      expect(screen.queryByTestId('page-public-banner')).toBeNull()
       again.view.unmount()
     } finally {
       setContentOriginForTest(undefined)

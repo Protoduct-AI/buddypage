@@ -140,15 +140,20 @@ function tickets(role = 'editor') {
 function open(
   opts: {
     rulesVersion?: number
+    rulesUpTo?: number
+    /** 券の発行の代わり（渡さなければ、決まった券）。 */
+    fetch?: typeof fetch
     onDiscard?: (d: { text: string; items?: number }) => void
     onCapacity?: (signal: { level: string; refused: boolean }) => void
   } = {},
 ) {
   tickets()
+  if (opts.fetch) globalThis.fetch = opts.fetch
   const states: string[] = []
   const provider = createRoomProvider({
     artifactId: 'doc-1',
     rulesVersion: opts.rulesVersion ?? 2,
+    ...(opts.rulesUpTo !== undefined ? { rulesUpTo: opts.rulesUpTo } : {}),
     WebSocketPolyfill: FakeSocket,
     onState: (s) => states.push(s.status),
     onDiscard: opts.onDiscard,
@@ -366,6 +371,26 @@ test('rules: a doc screen (rules 2) opens a stage 1 document that could not be c
   expect(a.provider.state).toMatchObject({ status: 'connected', canEdit: false, rulesVersion: 1 })
   room.hello = { rulesVersion: 3, rulesOk: false, canEdit: false }
   const b = open()
+  await until(() => b.provider.state.status === 'reload-required')
+})
+
+test('rules: a screen that understands a newer version (rulesUpTo) names it again and connects; one newer than that still asks to reload', async () => {
+  const named: number[] = []
+  room.hello = { rulesVersion: 4, rulesOk: false, canEdit: false }
+  const fetchTicket = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    named.push(JSON.parse(String(init?.body ?? '{}')).rulesVersion)
+    // 名乗り直した版がそろえば、部屋は書ける接続を返す。
+    if (named.at(-1) === 4) room.hello = { rulesVersion: 4, rulesOk: true, canEdit: true }
+    return Response.json({ ticket: 't', role: 'editor', rulesVersion: 1 })
+  }) as unknown as typeof fetch
+  const { provider, states } = open({ rulesVersion: 3, rulesUpTo: 4, fetch: fetchTicket })
+  await until(() => provider.state.status === 'connected')
+  expect(provider.state).toMatchObject({ status: 'connected', canEdit: true, rulesVersion: 4 })
+  expect(named).toEqual([3, 4])
+  expect(states).not.toContain('reload-required')
+
+  room.hello = { rulesVersion: 5, rulesOk: false, canEdit: false }
+  const b = open({ rulesVersion: 3, rulesUpTo: 4 })
   await until(() => b.provider.state.status === 'reload-required')
 })
 

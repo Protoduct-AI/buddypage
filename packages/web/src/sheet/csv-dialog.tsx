@@ -9,7 +9,7 @@ import { useId, useRef, useState } from 'react'
 import { MAX_CELL_CHARS, MAX_COLS, MAX_CSV_BYTES, MAX_ROWS } from '@app/sheet'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { getLocale, t } from '@/i18n'
+import { t, formatNumber } from '@/i18n'
 import type { MessageKey } from '@/i18n'
 import type { CsvImportOutcome, CsvImportProblem } from './csv'
 
@@ -40,7 +40,7 @@ export function csvProblemText(p: CsvImportProblem): string {
     case 'too_many_cells':
     case 'too_many_sheets':
     case 'book_full':
-      return `${t(`sheet.csv.error.${p.code}` as MessageKey, { n: (p.limit ?? 0).toLocaleString(getLocale()) })}${where}`
+      return `${t(`sheet.csv.error.${p.code}` as MessageKey, { n: formatNumber(p.limit ?? 0) })}${where}`
     default:
       return `${t(`sheet.csv.error.${p.code}` as MessageKey)}${where}`
   }
@@ -99,9 +99,9 @@ export function CsvImportDialog({ open, onOpenChange, run, onDone, returnFocus }
           <DialogDescription className="text-(--color-text-sub)">
             {t('sheet.csv.import.desc', {
               mb: MB,
-              rows: MAX_ROWS.toLocaleString(getLocale()),
+              rows: formatNumber(MAX_ROWS),
               cols: MAX_COLS,
-              chars: MAX_CELL_CHARS.toLocaleString(getLocale()),
+              chars: formatNumber(MAX_CELL_CHARS),
             })}
           </DialogDescription>
         </div>

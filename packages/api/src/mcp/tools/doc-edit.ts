@@ -98,7 +98,7 @@ export const DOC_EDIT_DESCRIPTION =
   `Limits: ${EDIT_MAX_OPS} operations and ${EDIT_MAX_CHARS} characters (markdown, find and replace together) per ` +
   'request. IDs are chosen by the service; ID markers you write in Markdown are ignored. The answer has the new ' +
   '"version" and the IDs you changed, created, deleted or rebuilt ("results"). Markdown that documents do not ' +
-  'support (footnotes, <details>, other HTML, callouts and more; see get_guide) is not refused: it is kept as plain ' +
+  'support (footnotes, <details>, other HTML and more; callouts, captions and image rows are supported; see get_guide) is not refused: it is kept as plain ' +
   'text or left out, and the answer names it in "markdown_losses" (kind and count).\n' +
   'Send one doc_edit at a time for a document and wait for its answer. Give an "idempotency_key" (for example a ' +
   'UUID) so that a request you send again after a lost answer is not applied twice: the same key returns the first ' +

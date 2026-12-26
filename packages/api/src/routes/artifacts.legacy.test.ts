@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { and, eq } from 'drizzle-orm'
 import { app } from '../app'
-import { artifacts, orgs, pins, shares } from '../db/schema'
+import { artifactPreviews, artifacts, orgs, pins, shares } from '../db/schema'
+import { previewUpsert } from '../lib/preview/store'
 import { seedArtifact, seedFolder, seedLinkShare, seedMember, seedShare } from '../db/seed'
 import { NOT_FOUND_BODY } from '../lib/artifact-input'
 import type { AppEnv } from '../types'
@@ -247,8 +248,19 @@ describe('Upstream duplication, pin and delete cases on stage-1 routes', () => {
         .from(pins)
         .where(and(eq(pins.artifactId, doc), eq(pins.userId, owner))),
     ).toHaveLength(1)
+    // 一覧の下見の行（TH-2。SPEC_thumbs_v01 S8）も、完全削除で一緒に消える。
+    await previewUpsert(t.db, {
+      artifactId: doc,
+      rev: 1,
+      v: 1,
+      json: '{"v":1,"kind":"doc","blocks":[]}',
+      at: NOW,
+      from: 'room',
+    })
+    expect(await t.db.select().from(artifactPreviews).where(eq(artifactPreviews.artifactId, doc))).toHaveLength(1)
     expect((await t.request('DELETE', `/trash/${doc}`)).status).toBe(202)
     expect(await t.db.select().from(pins).where(eq(pins.artifactId, doc))).toEqual([])
+    expect(await t.db.select().from(artifactPreviews).where(eq(artifactPreviews.artifactId, doc))).toEqual([])
   })
 
   test('retry never discloses a previously cached response after a member leaves', async () => {

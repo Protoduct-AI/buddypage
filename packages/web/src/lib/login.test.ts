@@ -6,7 +6,9 @@ import {
   type LoginConfig,
   LoginUnavailableError,
   SignupClosedError,
+  SignupLimitedError,
   type Admission,
+  AccountSuspendedError,
   DeletionPendingError,
   cancelDeletion,
   readAdmission,
@@ -254,6 +256,11 @@ describe('申し込みの門（TK-7）', () => {
     expect(asked).toBe(1)
   })
 
+  test('TU-6: 登録の上限（limited）なら描かずに SignupLimitedError', async () => {
+    const { login } = setup(SLOT_CONFIG, { admission: async () => 'limited' })
+    await expect(login.ensureSignedIn()).rejects.toBeInstanceOf(SignupLimitedError)
+  })
+
   test('門が ok・答えられない（投げる）ときは描く。未ログイン・Access・公開リンクでは門を聞かない', async () => {
     expect(await setup(SLOT_CONFIG, { admission: async () => 'ok' }).login.ensureSignedIn()).toBe(true)
     const offline = setup(SLOT_CONFIG, {
@@ -300,6 +307,10 @@ describe('退会の猶予（TK-5）', () => {
       (async () => Response.json(body, { status })) as unknown as typeof fetch
     expect(await readAdmission(answer(200, {}))).toBe('ok')
     expect(await readAdmission(answer(403, { error: 'signup_closed' }))).toBe('closed')
+    // TU-6: 429 は signup_limited だけ。ほかの 429（頻度の上限など）は、各画面が案内を出す。
+    expect(await readAdmission(answer(429, { error: 'signup_limited' }))).toBe('limited')
+    expect(await readAdmission(answer(429, { error: 'rate_limited' }))).toBe('ok')
+    expect(await readAdmission(answer(403, { error: 'signup_limited' }))).toBe('ok')
     expect(await readAdmission(answer(403, { error: 'account_deletion_pending', purgeAt: 5 }))).toEqual({ pending: 5 })
     expect(await readAdmission(answer(403, { error: 'account_deletion_pending' }))).toBe('ok')
     expect(await readAdmission(answer(403, { error: 'account_deletion_pending', purgeAt: '5' }))).toBe('ok')
@@ -328,6 +339,7 @@ describe('規約などへの同意（TK-6）', () => {
     version: '2026-11-30',
     url: '/legal/terms',
     changes: null,
+    reference: null,
     state: 'first',
   }
 
@@ -381,5 +393,36 @@ describe('規約などへの同意（TK-6）', () => {
     expect(await setup({ loginProvider: 'access' }, { terms }).login.ensureSignedIn()).toBe(true)
     expect(await setup(SLOT_CONFIG, { path: '/s/abc', terms }).login.ensureSignedIn()).toBe(true)
     expect(asked).toBe(0)
+  })
+})
+
+// TU-2: 運営が無効にした人には、殻を描かない（「運営が止めています」の画面へ）。
+describe('運営の無効（TU-2）', () => {
+  test('門が「無効」と答えたら、理由と宛先つきの AccountSuspendedError（猶予より先）', async () => {
+    const { login } = setup(SLOT_CONFIG, {
+      admission: async () => ({ suspended: { reason: 'spam', appeal: 'mailto:a@example.com' } }),
+    })
+    const error = await login.ensureSignedIn().catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(AccountSuspendedError)
+    expect([(error as AccountSuspendedError).reason, (error as AccountSuspendedError).appeal]).toEqual([
+      'spam',
+      'mailto:a@example.com',
+    ])
+  })
+
+  test('/api/me の 403 account_suspended を読む。形の悪い値は「そのほか」と宛先なし', async () => {
+    const answer = (status: number, body: unknown) =>
+      (async () => Response.json(body, { status })) as unknown as typeof fetch
+    expect(
+      await readAdmission(
+        answer(403, { error: 'account_suspended', hold: { reason: 'phishing', appeal: 'https://x.example/a' } }),
+      ),
+    ).toEqual({ suspended: { reason: 'phishing', appeal: 'https://x.example/a' } })
+    expect(await readAdmission(answer(403, { error: 'account_suspended', hold: { reason: 5, appeal: 7 } }))).toEqual({
+      suspended: { reason: 'other', appeal: null },
+    })
+    expect(await readAdmission(answer(403, { error: 'account_suspended' }))).toEqual({
+      suspended: { reason: 'other', appeal: null },
+    })
   })
 })

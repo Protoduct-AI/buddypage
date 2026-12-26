@@ -10,6 +10,7 @@
 // - 画像の道は、渡された関数が作る（ログインの道か、公開リンクの道）。作れない・読めないときは、代替の文字。
 import type { DocNode } from '@app/editor'
 import { fitPlace, isLayoutName, LAYOUTS, type LayoutName, SLIDE_WIDTH, SLOT_KIND, type SlotName } from '@app/slides'
+import { slideHtmlTitle } from '@app/shared'
 import { useState } from 'react'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
@@ -23,6 +24,8 @@ export interface PictureSlide {
   layout: LayoutName | string
   /** 欄の名前 → 中身。 */
   slots: ReadonlyMap<SlotName | string, readonly DocNode[]>
+  /** HTML のスライドのソース（TG-5。あれば、欄は使わず、枠で描く。html/view.tsx）。 */
+  html?: string
 }
 
 export type ImageSource = (attachment: string) => string | null
@@ -127,7 +130,8 @@ function PictureImage({ nodes, imageSrc }: { nodes: readonly DocNode[]; imageSrc
 
 /** 読み上げ用の、1枚の短い名前（「3 枚め: 題」）。 */
 export function pictureLabel(slide: PictureSlide, n: number): string {
-  const title = (slide.slots.get('title') ?? []).map(plain).join(' ').trim()
+  const title =
+    slide.html !== undefined ? slideHtmlTitle(slide.html) : (slide.slots.get('title') ?? []).map(plain).join(' ').trim()
   return t('slides.present.slideLabel', { n, title: title || t('slides.rail.untitled') })
 }
 

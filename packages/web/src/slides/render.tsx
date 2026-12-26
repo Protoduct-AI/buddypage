@@ -5,10 +5,16 @@
 // 仮。本人の答え待ち）: 押せるのは http・https だけ（`isSafeUrl` を通り、かつ http・https。javascript: などは文字のまま）。
 // 開き方（すぐ新しいタブ／確かめてから）は `LiveLinks` が決める。ここでは既定の動き（ページの移動）を止め、絵を押した時の
 // 「次へ」に届かないようにするだけ。
+// 表とグラフ（TQ-12）: 表は <table>（1行めが見出しの行なら <th>）、言語 `chart` のコードの塊はグラフの絵（本体の中で作る。
+// 通信しない）。絵の色は画面の色（明・暗）に合わせる。印刷は紙の色なので、`ChartThemeProvider` で明るい色に固定する。
 import type { DocNode } from '@app/editor'
 import { isAttachmentId, isSafeUrl, LINK_REL, linkRenderAttrs, textOf } from '@app/editor'
-import { Fragment, type MouseEvent, type ReactNode } from 'react'
+import { CHART_LANGUAGE } from '@app/slides'
+import { createContext, Fragment, type MouseEvent, type ReactNode, useContext, useMemo } from 'react'
+import { chartResult, type DiagramTheme } from '@/doc/diagram/render'
 import { attachmentUrl } from '@/doc/images'
+import { t } from '@/i18n'
+import { useColorScheme } from '@/tokens/color-scheme'
 
 /** 並びの中の鍵（ID のある節は ID。中身は読むだけで、並びは描くたびに読み直す）。 */
 const keyOf = (n: DocNode, i: number): string => {
@@ -130,9 +136,66 @@ function block(n: DocNode, key: string, links?: LiveLinks): ReactNode {
           ))}
         </ol>
       )
+    case 'table':
+      return <SlideTable key={key} node={n} links={links} />
+    case 'codeBlock':
+      if (n.attrs?.language === CHART_LANGUAGE) return <SlideChart key={key} source={textOf(n)} />
+      return (
+        <pre key={key} className="slide-code">
+          <code>{textOf(n)}</code>
+        </pre>
+      )
     default:
       return <p key={key}>{textOf(n)}</p>
   }
+}
+
+/** グラフの色を決める（null は画面の色に合わせる）。印刷は 'light' を渡す。 */
+const ChartThemeContext = createContext<DiagramTheme | null>(null)
+export const ChartThemeProvider = ChartThemeContext.Provider
+
+function SlideTable({ node, links }: { node: DocNode; links?: LiveLinks }) {
+  const rows = (node.content ?? []).filter((r) => r.type === 'tableRow')
+  const isHead = (r: DocNode | undefined) => !!r?.content?.length && r.content.every((c) => c.type === 'tableHeader')
+  const head = isHead(rows[0]) ? rows[0] : undefined
+  const body = head ? rows.slice(1) : rows
+  const cells = (r: DocNode, as: 'th' | 'td') =>
+    (r.content ?? []).map((c, i) => {
+      const Tag = c.type === 'tableHeader' ? 'th' : as
+      return <Tag key={keyOf(c, i)}>{blocks(c.content, links)}</Tag>
+    })
+  return (
+    <table className="slide-table">
+      {head && (
+        <thead>
+          <tr>{cells(head, 'th')}</tr>
+        </thead>
+      )}
+      <tbody>
+        {body.map((r, i) => (
+          <tr key={keyOf(r, i)}>{cells(r, 'td')}</tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function SlideChart({ source }: { source: string }) {
+  const fixed = useContext(ChartThemeContext)
+  const scheme = useColorScheme()
+  const theme: DiagramTheme = fixed ?? (scheme === 'dark' ? 'dark' : 'light')
+  const result = useMemo(() => chartResult(source, theme), [source, theme])
+  if (!result.ok)
+    return (
+      <p className="slide-chart-failed" role="note">
+        {t('slides.chart.failed')}
+      </p>
+    )
+  return (
+    <figure className="slide-chart">
+      <img src={result.src} alt={result.alt} width={result.width} height={result.height} draggable={false} />
+    </figure>
+  )
 }
 
 export function blocks(nodes: readonly DocNode[] | undefined, links?: LiveLinks): ReactNode[] {

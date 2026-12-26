@@ -5,6 +5,7 @@
 //   - 上限の定数（仮の値。T3a-2 が部屋で測って案を置く）。
 // 部屋は `checkElement` を、Yjs の値の種類（ContentAny だけ）・キーと ID の一致・クライアント番号の検査と合わせて呼ぶ
 // （T3a-2）。値の種類の検査は Yjs の構造を見るので、このパッケージには無い。
+import { isIconName } from './icon-names'
 import type { BoardElement, NoteColor, Sem, SemKind } from './types'
 
 /**
@@ -142,6 +143,7 @@ export const SEM_KINDS: readonly SemKind[] = [
   'tl-arrow',
   'unit-title',
   'text',
+  'icon',
 ]
 
 function isObj(v: unknown): v is Record<string, unknown> {
@@ -162,7 +164,10 @@ export function isSem(v: unknown): v is Sem {
     if (!Number.isInteger(cols) || (cols as number) < 1 || (cols as number) > 64) return false
     if (!Number.isFinite(noteW) || (noteW as number) <= 0 || (noteW as number) > 4000) return false
   }
-  for (const k of Object.keys(v)) if (!['kind', 'unit', 'box', 'color', 'placed', 'grid'].includes(k)) return false
+  // アイコンの名前は、アイコンの線（kind: icon）だけが持つ。決まった名前だけ（読み取りの文章に出る値）
+  if (v.kind === 'icon' ? !isIconName(v.icon) : v.icon !== undefined) return false
+  for (const k of Object.keys(v))
+    if (!['kind', 'unit', 'box', 'color', 'placed', 'grid', 'icon'].includes(k)) return false
   return true
 }
 

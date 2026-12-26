@@ -262,7 +262,12 @@ describe('T3b-1 over HTTP: comments on boards', () => {
     const s = await setup()
     await noteIds(s)
     // 別のボードの要素。
-    const other = await seedArtifact(s.d1.db, { orgId: s.cast.orgId, ownerId: s.cast.owner, kind: 'board', title: 'B2' })
+    const other = await seedArtifact(s.d1.db, {
+      orgId: s.cast.orgId,
+      ownerId: s.cast.owner,
+      kind: 'board',
+      title: 'B2',
+    })
     const k = await s.key(s.cast.owner)
     await s.call('POST', `/boards/${other}/edit`, k, {
       base_version: 0,

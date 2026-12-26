@@ -1,6 +1,7 @@
 // タブを変える（T2b-9）: 部屋の書く口（`POST /api/docs/:id/edit`）に、タブの操作を頼む。タブの一覧は部屋だけが書く
 // （人の画面から Yjs で直接は変えられない）。権限は本体と部屋が確かめる（編集の人と持ち主だけ）。
 // タブの操作は改訂番号で照らさないので、base_version は 0 を送る（「未来の番号」にならない値）。
+import { settleRoom } from '@/lib/room-settle'
 
 export type TabOp =
   | { op: 'add_tab'; title: string; after?: string | null }
@@ -24,6 +25,8 @@ interface EditAnswer {
 
 /** タブの操作を1回頼む。答えの results（足したタブの ID が `tab` に入る）。 */
 export async function editTabs(artifactId: string, ops: TabOp[]): Promise<EditAnswer> {
+  // TY-1 の S4: タブの操作は部屋の今の中身に当てる。送り切って、部屋が受け取るのを待ってから（上限 3 秒）。
+  await settleRoom(artifactId)
   const res = await fetch(`/api/docs/${encodeURIComponent(artifactId)}/edit`, {
     method: 'POST',
     credentials: 'include',

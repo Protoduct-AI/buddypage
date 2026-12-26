@@ -8,9 +8,19 @@
 // - 戻る中身は「消す前に、この画面に届いていた分」。消す直前に届いていた、ほかの人の打った文は戻る。消した後に、ほかの人が
 //   そのスライドへ打った文は戻らない（部屋が掃除で消す。5.2・L8 (3)）。
 // - 動かす・型を替えるの取り消しは、そのスライドが生きていれば戻す。消されていれば（ほかの人が消した）、その履歴は捨てる。
+// - HTML のスライド（TG-5）も同じ操作で扱う（足す・複製・動かす・消す・取り消し）。写しはソース（`html:<ID>`）と、発表者ノート・
+//   章も持つ。型を替える操作は、型のスライドだけ（HTML ⇄ 型の切り替えはしない。v02 の 4.1）。
 import type { DocNode } from '@app/editor'
 import { stripIds } from '@app/editor'
 import {
+  type AnySlideView,
+  HTML_SLIDE_STARTER,
+  htmlRootName,
+  isHtmlLayout,
+  NOTES_SLOT,
+  readAllSlides,
+  readSlideHtml,
+  type SlideLayout,
   SLOT_NAMES,
   slotRootName,
   addSlide,
@@ -20,10 +30,8 @@ import {
   type LayoutName,
   MAX_SLIDES,
   moveSlide,
-  readSlides,
   readSlotNodes,
   SlidesError,
-  type SlideView,
   type SlotName,
   setLayout,
 } from '@app/slides'
@@ -34,8 +42,14 @@ export const DECK_ORIGIN = { name: 'slides-deck' } as const
 
 /** 消す前の1枚の写し。 */
 export interface SlideSnapshot {
-  layout: LayoutName
+  layout: SlideLayout
   slots: Partial<Record<SlotName, DocNode[]>>
+  /** HTML のスライドのソース（TG-5）。 */
+  html?: string
+  /** 発表者ノート（中身があるときだけ）。 */
+  notes?: DocNode[]
+  /** 章の名前（このスライドから章が始まるときだけ）。 */
+  chapter?: string
   /** 消したときの、前のスライドの ID（先頭なら null）。 */
   after: string | null
   /** 消したときの、前にあったスライドの ID（近い順）。前のスライドも消えていたら、生きている中でいちばん近いものの後ろへ。 */
@@ -47,7 +61,10 @@ export interface SlideSnapshot {
 }
 
 export type DeckOp =
-  | { type: 'add'; layout: LayoutName; after: string | null | undefined }
+  /**
+   * `layout: 'html'` は HTML のスライド（TG-5）。ソースは `html`（見本。TJ-12）、無ければ始めの形（`HTML_SLIDE_STARTER`）。
+   */
+  | { type: 'add'; layout: LayoutName | 'html'; after: string | null | undefined; html?: string }
   | { type: 'duplicate'; id: string }
   /**
    * `since`: 足した・複製した・足し直したスライドの取り消しで使う。足した時の文書の状態（クライアント → 次の時刻）。その後に、
@@ -70,18 +87,30 @@ export interface DeckResult {
 /** too_many_slides: 枚数の上限。gone: スライドが消えている。changed: ほかの人が後で変えたので、戻さない（L9 (7)・レビューの軽1）。 */
 export type DeckFailure = 'too_many_slides' | 'gone' | 'changed'
 
-/** 1枚の写し（型と、中身のある欄の全部。ID は外す）。 */
+/** 1枚の写し（型と、中身のある欄の全部・HTML のソース・発表者ノート・章。ID は外す）。 */
 export function snapshotOf(doc: Y.Doc, id: string): SlideSnapshot | null {
-  const list = readSlides(doc)
+  const list = readAllSlides(doc)
   const index = list.findIndex((s) => s.id === id)
   if (index < 0) return null
+  const cur = list[index]!
   const slots: Partial<Record<SlotName, DocNode[]>> = {}
-  for (const slot of filledSlots(doc, id)) slots[slot] = stripIds(readSlotNodes(doc, id, slot))
+  if (!isHtmlLayout(cur.layout))
+    for (const slot of filledSlots(doc, id)) slots[slot] = stripIds(readSlotNodes(doc, id, slot))
+  const notes = stripIds(readSlotNodes(doc, id, NOTES_SLOT))
   const before = list
     .slice(0, index)
     .map((x) => x.id)
     .reverse()
-  return { layout: list[index]!.layout, slots, after: before[0] ?? null, before, index }
+  return {
+    layout: cur.layout,
+    slots,
+    ...(isHtmlLayout(cur.layout) ? { html: readSlideHtml(doc, id) } : {}),
+    ...(notes.length ? { notes } : {}),
+    ...(cur.chapter !== undefined ? { chapter: cur.chapter } : {}),
+    after: before[0] ?? null,
+    before,
+    index,
+  }
 }
 
 const stateOf = (doc: Y.Doc) => Y.decodeStateVector(Y.encodeStateVector(doc))
@@ -98,14 +127,17 @@ export function othersWroteSince(doc: Y.Doc, slideId: string, since: Map<number,
     }
     return false
   }
-  for (const slot of SLOT_NAMES) {
+  for (const slot of [...SLOT_NAMES, NOTES_SLOT]) {
     const name = slotRootName(slideId, slot)
     if (doc.share.has(name) && walk(doc.getXmlFragment(name) as unknown as Y.AbstractType<unknown>)) return true
   }
+  // HTML のスライドのソース（TG-5）。
+  const html = htmlRootName(slideId)
+  if (doc.share.has(html) && walk(doc.getText(html) as unknown as Y.AbstractType<unknown>)) return true
   return false
 }
 
-const prevOf = (list: SlideView[], id: string): string | null => {
+const prevOf = (list: AnySlideView[], id: string): string | null => {
   const i = list.findIndex((s) => s.id === id)
   return i > 0 ? list[i - 1]!.id : null
 }
@@ -124,7 +156,7 @@ export function applyDeckOp(
     for (let i = 0; i < 1000 && remap.has(at); i++) at = remap.get(at)!
     return at
   }
-  const list = readSlides(doc)
+  const list = readAllSlides(doc)
   const alive = (id: string | null) => id !== null && list.some((s) => s.id === id)
   try {
     switch (op.type) {
@@ -132,7 +164,11 @@ export function applyDeckOp(
         if (list.length >= MAX_SLIDES) return { failed: 'too_many_slides' }
         // 後ろに置くスライドが消えていたら、最後に置く。
         const after = typeof op.after === 'string' ? (alive(real(op.after)) ? real(op.after) : undefined) : op.after
-        const id = addSlide(doc, { layout: op.layout }, { after, origin: DECK_ORIGIN })
+        const id = addSlide(
+          doc,
+          op.layout === 'html' ? { layout: 'html', html: op.html ?? HTML_SLIDE_STARTER } : { layout: op.layout },
+          { after, origin: DECK_ORIGIN },
+        )
         return { select: id, inverse: { type: 'delete', id, since: stateOf(doc) } }
       }
       case 'duplicate': {
@@ -156,7 +192,14 @@ export function applyDeckOp(
         const s = op.snapshot
         // 前にあったスライドのうち、生きている中でいちばん近いものの後ろ（どれも無ければ先頭）。
         const after = s.before.map(real).find((id) => alive(id)) ?? null
-        const id = addSlide(doc, { layout: s.layout, slots: s.slots }, { after, origin: DECK_ORIGIN })
+        const extras = { ...(s.notes?.length ? { notes: s.notes } : {}), ...(s.chapter ? { chapter: s.chapter } : {}) }
+        const id = addSlide(
+          doc,
+          isHtmlLayout(s.layout)
+            ? { layout: 'html', html: s.html ?? '', ...extras }
+            : { layout: s.layout, slots: s.slots, ...extras },
+          { after, origin: DECK_ORIGIN },
+        )
         if (s.deletedId) remap.set(s.deletedId, id)
         return { select: id, inverse: { type: 'delete', id, since: stateOf(doc) } }
       }
@@ -169,7 +212,7 @@ export function applyDeckOp(
         const target = op.after === null ? null : real(op.after)
         // 行き先の前のスライドが消えていたら、先頭へ（動かせないより、迷わない）。
         moveSlide(doc, id, target !== null && !alive(target) ? null : target, { origin: DECK_ORIGIN })
-        const now = readSlides(doc).find((s) => s.id === id)?.order
+        const now = readAllSlides(doc).find((s) => s.id === id)?.order
         return { select: id, inverse: { type: 'move', id, after: before, ...(now ? { expect: now } : {}) } }
       }
       case 'layout': {
@@ -177,6 +220,8 @@ export function applyDeckOp(
         const cur = list.find((s) => s.id === id)
         if (!cur) return { failed: 'gone' }
         if (op.expect !== undefined && cur.layout !== op.expect) return { failed: 'changed' }
+        // HTML のスライドの型は替えない（v02 の 4.1。部屋の関数も断る）。
+        if (isHtmlLayout(cur.layout)) return { failed: 'gone' }
         setLayout(doc, id, op.layout, { origin: DECK_ORIGIN })
         return { select: id, inverse: { type: 'layout', id, layout: cur.layout, expect: op.layout } }
       }

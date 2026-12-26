@@ -2,14 +2,14 @@
 // 時刻は、部屋の時計を止めて動かす（`harness.control.now`）。本物の時間には頼らない。
 
 import { afterEach, describe, expect, mock, test } from 'bun:test'
-import { DOC_RULES, DOC_TEXT_FIELD } from '@app/shared'
+import { DOC_EDITOR_RULES, DOC_TEXT_FIELD } from '@app/shared'
 import { and, asc, eq } from 'drizzle-orm'
 import * as Y from 'yjs'
 import { SYSTEM_ACTOR, actorOf } from '../db/actor'
 import { addTab, assignIds, docModel, parseMarkdown, tabBody } from '@app/editor'
 import { artifacts, attachments, auditLog, events, versions } from '../db/schema'
 import { seedArtifact, seedAttachment, seedCast, seedVersion } from '../db/seed'
-import { imageRefsIn } from '../lib/attachments'
+import { attachmentRefsIn } from '../lib/attachments'
 import { batchAll } from '../lib/d1'
 import { PURGE_CLAIMED, contentKey, sha256HexOfBytes } from '../lib/storage'
 import { IDEMPOTENCY_TTL_MS } from '../lib/idempotency'
@@ -27,6 +27,7 @@ import {
   snapshotContentFormat,
   snapshotIo,
   versionAttachmentsStatement,
+  versionImageRefs,
 } from './snapshot'
 import { type RoomHarness, loadRoomClass, makeRoomHarness, visibleText } from './testing'
 import { ROOM_HEADER, ROOM_PATH } from './wire'
@@ -91,7 +92,9 @@ async function setup(o: { kind?: 'doc' | 'board'; env?: Partial<Bindings> } = {}
     return db
   }
   snapshotIo.bucket = () => storage.bucket as unknown as SnapshotBucket
-  const harness = makeRoomHarness(Room, { artifactId: id, db, env: o.env })
+  // 一覧の下見（TH-2）は切る: ここは、部屋のアラームの時刻が版の写しの予定と同じことを確かめる（下見の予定は
+  // room/preview-wake.room.test.ts が確かめる）。
+  const harness = makeRoomHarness(Room, { artifactId: id, db, env: o.env, tuning: { previewWake: false } })
   harness.control.now = NOW
   cleanups.push(() => {
     for (const client of harness.clients) {
@@ -156,7 +159,7 @@ describe('taking a version', () => {
     expect(row).toMatchObject({
       versionNo: 1,
       rev: SEED + 1,
-      contentFormat: snapshotContentFormat(DOC_RULES.editor),
+      contentFormat: snapshotContentFormat(DOC_EDITOR_RULES),
       storageKey: contentKey(hash),
       contentHash: hash,
       sizeBytes: bytes.byteLength,
@@ -1358,7 +1361,7 @@ describe('T2a-7: the version attachment statement', () => {
     expect((await t.rows()).map((r) => r.hash)).toEqual([t.hashB])
   })
 
-  test('imageRefsIn finds images in every tab and inside lists, quotes and tables, once each, and skips other IDs', () => {
+  test('attachmentRefsIn finds images in every tab and inside lists, quotes and tables, once each, and skips other IDs', () => {
     const doc = new Y.Doc()
     const a = 'a'.repeat(32)
     const b = 'b'.repeat(32)
@@ -1370,7 +1373,7 @@ describe('T2a-7: the version attachment statement', () => {
       assignIds(parseMarkdown(`![x](attachment:${a})\n\n> ![y](attachment:${b})\n\n- item\n\n  ![z](attachment:${a})`)),
     )
     docModel.insert(tabBody(doc, second), 0, assignIds(parseMarkdown(`![w](attachment:${b})`)))
-    expect(imageRefsIn(doc).sort()).toEqual([a, b])
+    expect(attachmentRefsIn(doc).sort()).toEqual([a, b])
     // UUID の形の ID は、この経路では作らないので、版の行を探さない。
     const uuidDoc = new Y.Doc()
     const t = addTab(uuidDoc, 'x')
@@ -1379,10 +1382,31 @@ describe('T2a-7: the version attachment statement', () => {
       0,
       assignIds(parseMarkdown('![u](attachment:01234567-89ab-cdef-0123-456789abcdef)')),
     )
-    expect(imageRefsIn(uuidDoc)).toEqual([])
+    expect(attachmentRefsIn(uuidDoc)).toEqual([])
     // 段1の素の文字の文書には、画像は無い。
     const plain = new Y.Doc()
     plain.getText(DOC_TEXT_FIELD).insert(0, '![x](attachment:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)')
-    expect(imageRefsIn(plain)).toEqual([])
+    expect(attachmentRefsIn(plain)).toEqual([])
+  })
+
+  test('TD-2: attachmentRefsIn (the version rows and the room `images`) also finds file blocks, in every tab and nested', () => {
+    const doc = new Y.Doc()
+    const a = 'a'.repeat(32)
+    const b = 'b'.repeat(32)
+    const c = 'c'.repeat(32)
+    const first = addTab(doc, 'one')
+    const second = addTab(doc, 'two')
+    docModel.insert(
+      tabBody(doc, first),
+      0,
+      assignIds(parseMarkdown(`[x.pdf](attachment:${a})\n\n> [y.mp4](attachment:${b})\n\n![i](attachment:${c})`)),
+    )
+    docModel.insert(tabBody(doc, second), 0, assignIds(parseMarkdown(`- item\n\n  [z](attachment:${a})`)))
+    expect(attachmentRefsIn(doc).sort()).toEqual([a, b, c])
+    expect(versionImageRefs({ kind: 'doc', doc }).sort()).toEqual([a, b, c])
+    // 文の中のファイル（名前の文字になる）は、何も指さない。
+    const inline = new Y.Doc()
+    docModel.insert(tabBody(inline, addTab(inline, 'x')), 0, assignIds(parseMarkdown(`see [x](attachment:${a})`)))
+    expect(attachmentRefsIn(inline)).toEqual([])
   })
 })

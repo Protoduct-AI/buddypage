@@ -8,8 +8,8 @@ import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { authorizeOrg } from '../authz'
 import { onError } from '../db/client'
-import { auditLog, invitations, mailOutbox, orgMembers, orgs, users } from '../db/schema'
-import { seedApiKey, seedArtifact, seedMember, seedOrg, seedUser } from '../db/seed'
+import { auditLog, invitations, mailOutbox, orgMembers, orgs, projectInvitations, users } from '../db/schema'
+import { seedApiKey, seedArtifact, seedFolder, seedMember, seedOrg, seedProject, seedUser } from '../db/seed'
 import { writeFreeze } from '../middleware/write-freeze'
 import { makeD1 } from '../test/api-key-kit'
 import type { BillingSlot, TeamOrgSlot } from '../slots'
@@ -482,6 +482,117 @@ describe('TK-1a: delete an empty team org', () => {
     expect(await pickOrgId(t.db, cloud(me.userId), undefined)).toBe(me.personalOrgId)
     expect((await t.request('DELETE', `/orgs/${orgId}`, undefined, cloud(me.userId))).status).toBe(404)
     expect((await t.request('PATCH', `/orgs/${orgId}`, { name: 'Back' }, cloud(me.userId))).status).toBe(404)
+  })
+
+  test('project invitations of the org are revoked too, and their pending pinvite mail is skipped (sent mail stays)', async () => {
+    const t = await fixture()
+    const me = await t.cloudUser()
+    const orgId = (await create(t, cloud(me.userId), 'With a project')).body.org.id
+    const projectId = await seedFolder(t.db, { orgId, createdBy: me.userId })
+    await seedProject(t.db, { folderId: projectId, sharedBy: me.userId, sharedAt: NOW, createdAt: NOW, updatedAt: NOW })
+    const hex = () => crypto.randomUUID().replaceAll('-', '').repeat(2)
+    const projectInvite = async (email: string, status: 'pending' | 'sent') => {
+      const id = crypto.randomUUID()
+      await t.db.insert(projectInvitations).values({
+        id,
+        orgId,
+        projectId,
+        role: 'viewer',
+        email,
+        emailHash: hex(),
+        tokenHash: hex(),
+        invitedBy: me.userId,
+        expiresAt: NOW + 86_400_000,
+        createdAt: NOW,
+      })
+      await t.db.insert(mailOutbox).values({
+        id: crypto.randomUUID(),
+        orgId,
+        purpose: 'invite',
+        template: 'invite.project',
+        category: 'invite',
+        locale: 'en',
+        recipientEmail: email,
+        recipientEmailHash: 'a'.repeat(64),
+        checkUserId: me.userId,
+        checkAction: 'invite',
+        linkPath: '/invite',
+        dedupeKey: `pinvite:${id}`,
+        priority: 0,
+        status,
+        nextAttemptAt: NOW,
+        createdAt: NOW,
+        ...(status === 'sent' ? { finishedAt: NOW } : {}),
+      } as never)
+      return id
+    }
+    const waiting = await projectInvite('wait@example.com', 'pending')
+    const delivered = await projectInvite('done@example.com', 'sent')
+    const res = await t.request('DELETE', `/orgs/${orgId}`, undefined, cloud(me.userId))
+    expect(res.status).toBe(200)
+    const [row] = await t.db.select().from(orgs).where(eq(orgs.id, orgId))
+    for (const id of [waiting, delivered]) {
+      const [invite] = await t.db.select().from(projectInvitations).where(eq(projectInvitations.id, id))
+      expect(invite).toMatchObject({ revokedAt: row?.deletedAt, revokedBy: me.userId })
+    }
+    const [w] = await t.db
+      .select()
+      .from(mailOutbox)
+      .where(eq(mailOutbox.dedupeKey, `pinvite:${waiting}`))
+    expect(w).toMatchObject({ status: 'skipped', lastError: 'invite_closed', linkPath: '/invite' })
+    const [d] = await t.db
+      .select()
+      .from(mailOutbox)
+      .where(eq(mailOutbox.dedupeKey, `pinvite:${delivered}`))
+    expect(d?.status).toBe('sent')
+  })
+
+  test('a refused delete (not empty) leaves project invitations and their mail alone', async () => {
+    const t = await fixture()
+    const me = await t.cloudUser()
+    const orgId = (await create(t, cloud(me.userId), 'Busy')).body.org.id
+    await seedArtifact(t.db, { orgId, ownerId: me.userId })
+    const projectId = await seedFolder(t.db, { orgId, createdBy: me.userId })
+    await seedProject(t.db, { folderId: projectId, sharedBy: me.userId, sharedAt: NOW, createdAt: NOW, updatedAt: NOW })
+    const id = crypto.randomUUID()
+    await t.db.insert(projectInvitations).values({
+      id,
+      orgId,
+      projectId,
+      role: 'viewer',
+      email: 'keep@example.com',
+      emailHash: 'b'.repeat(64),
+      tokenHash: 'c'.repeat(64),
+      invitedBy: me.userId,
+      expiresAt: NOW + 86_400_000,
+      createdAt: NOW,
+    })
+    await t.db.insert(mailOutbox).values({
+      id: crypto.randomUUID(),
+      orgId,
+      purpose: 'invite',
+      template: 'invite.project',
+      category: 'invite',
+      locale: 'en',
+      recipientEmail: 'keep@example.com',
+      recipientEmailHash: 'b'.repeat(64),
+      checkUserId: me.userId,
+      checkAction: 'invite',
+      linkPath: '/invite',
+      dedupeKey: `pinvite:${id}`,
+      priority: 0,
+      status: 'pending',
+      nextAttemptAt: NOW,
+      createdAt: NOW,
+    } as never)
+    expect((await t.request('DELETE', `/orgs/${orgId}`, undefined, cloud(me.userId))).status).toBe(409)
+    const [invite] = await t.db.select().from(projectInvitations).where(eq(projectInvitations.id, id))
+    expect(invite?.revokedAt).toBeNull()
+    const [mail] = await t.db
+      .select()
+      .from(mailOutbox)
+      .where(eq(mailOutbox.dedupeKey, `pinvite:${id}`))
+    expect(mail?.status).toBe('pending')
   })
 
   test('an org with documents (even in the trash) or other people is not deleted', async () => {

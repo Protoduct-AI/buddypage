@@ -1,3 +1,4 @@
+<!-- i18n: source=docs/backup.md sha256=9660bade2db9 machine=no -->
 # Backup and restore
 
 日本語: [`docs/backup.md`](../backup.md)
@@ -162,7 +163,7 @@ Role downgrades leave no time stamp, so they are not in this list.
 **After restoring**, redo the list in the app:
 
 1. With the write freeze still on (section 7 of [`self-host.md`](self-host.md)), revoke keys and grants under "Settings → API keys" and
-   "Settings → Connected agents" (these two work during the freeze).
+   "Settings → Connect an agent" (the list of connected agents) (these two work during the freeze).
    The write freeze does not stop reads, so revived shares and public links can be opened during the freeze (changing organization rules
    is a write, so it cannot be done during the freeze).
 2. Right after lifting the freeze, **first turn public links off under "Settings → Organization rules"**, then revoke shares and public

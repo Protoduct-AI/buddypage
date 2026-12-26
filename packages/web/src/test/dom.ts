@@ -48,3 +48,12 @@ Object.defineProperty(globalThis.Node.prototype, Bun.inspect.custom, {
 // its container into document.body and later queries would match stale trees.
 const { cleanup } = await import('@testing-library/react')
 afterEach(cleanup)
+
+// The UI dictionaries load lazily in the app (one chunk per language, read before the first render — main.tsx).
+// Component tests render without that start-up step, so Japanese and English are registered here, before any
+// test module runs (SPEC_i18n_v01 8.2 rule 6). Beta languages are not preloaded: a test that needs one registers it.
+const i18n = await import('../i18n')
+const { ja } = await import('../i18n/locales/ja')
+const { en } = await import('../i18n/locales/en')
+i18n.registerMessages('ja', ja)
+i18n.registerMessages('en', en)

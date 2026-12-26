@@ -32,6 +32,7 @@ function fakeSlot(overrides: Partial<BillingSlot> = {}) {
         periodEnd: 1,
         hasAccount: true,
         plans: ['personal'],
+        assigned: false,
       }
     },
     async checkout(input) {
@@ -152,6 +153,7 @@ describe('with a billing slot', () => {
           periodEnd: 5,
           hasAccount: true,
           plans: ['team'],
+          assigned: true,
           secret: 'x',
         } as never
       },
@@ -167,6 +169,7 @@ describe('with a billing slot', () => {
       periodEnd: 5,
       hasAccount: true,
       plans: ['team'],
+      assigned: true,
       canManage: true,
     })
     const admin = await t.call('GET', '/org/billing', undefined, t.admin)
@@ -233,6 +236,7 @@ describe('with a billing slot', () => {
       ['unavailable', 503],
       ['invalid_plan', 400],
       ['already_subscribed', 409],
+      ['plan_assigned', 409],
       ['no_account', 404],
     ] as const
     for (const [code, status] of cases) {
@@ -245,6 +249,8 @@ describe('with a billing slot', () => {
       const res = await t.call('POST', '/org/billing/portal', {})
       expect(res.status).toBe(status)
       expect(res.body.error).toBe(code)
+      expect(typeof res.body.message).toBe('string')
+      expect(typeof res.body.fix).toBe('string')
     }
     for (const odd of ['toString', '__proto__', 'constructor', 'nope', 7]) {
       const { slot } = fakeSlot({ portal: async () => ({ ok: false, code: odd as never }) })
@@ -327,6 +333,30 @@ describe('small parts', () => {
       periodEnd: null,
       hasAccount: false,
       plans: ['a'],
+      assigned: false,
     })
+    // `assigned` は true のときだけ true（文字の "true" や 1 は false）。
+    for (const v of ['true', 1, null, undefined]) {
+      expect(cleanSummary({ configured: true, assigned: v })?.assigned).toBe(false)
+    }
+    expect(cleanSummary({ configured: true, assigned: true })?.assigned).toBe(true)
+  })
+
+  test('an assigned organization: the checkout refusal from the slot is 409 plan_assigned with a fix', async () => {
+    let asked = 0
+    const { slot } = fakeSlot({
+      async checkout() {
+        asked++
+        return { ok: false, code: 'plan_assigned' }
+      },
+    })
+    const t = await world(slot)
+    const res = await t.call('POST', '/org/billing/checkout', { plan: 'team' })
+    expect(res.status).toBe(409)
+    expect(res.body).toMatchObject({ error: 'plan_assigned' })
+    expect(res.body.message).toContain('assigned by the operator')
+    expect(res.body.fix).toContain('ask the operator')
+    expect(res.body.url).toBeUndefined()
+    expect(asked).toBe(1)
   })
 })

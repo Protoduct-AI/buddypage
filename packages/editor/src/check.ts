@@ -9,7 +9,21 @@
 // 正しい人どうしの編集の組み合わせでも崩れうるため（部屋は、それを理由に人の文書を捨てさせない）。
 import { isBlockId } from './ids'
 import { carriesId, pmSchema } from './model'
-import { ALIGN, isAttachmentId, isChipDate, isPersonId, isSafeLanguage, LIST_STYLE, MAX_ALT } from './rules'
+import {
+  ALIGN,
+  isAttachmentId,
+  isCalloutKind,
+  isCaption,
+  isChipDate,
+  isFileName,
+  isGalleryColumns,
+  isPersonId,
+  isSafeLanguage,
+  LIST_STYLE,
+  MAX_ALT,
+  MAX_CAPTION,
+  MAX_FILE_NAME,
+} from './rules'
 import { isSafeUrl } from './url'
 
 export type ItemProblemReason = 'unsafe_url' | 'bad_attribute' | 'bad_id'
@@ -101,6 +115,12 @@ export function checkAttribute(nodeType: string, key: string, value: unknown): I
       return value === undefined || isSafeLanguage(value) ? null : bad('code language not allowed')
     case 'image.attachment':
       return isAttachmentId(value) ? null : bad('image must point at an attachment of the document')
+    case 'file.attachment':
+      return isAttachmentId(value) ? null : bad('file must point at an attachment of the document')
+    case 'file.name':
+      return value === undefined || isFileName(value)
+        ? null
+        : bad(`file name must be one line of text up to ${MAX_FILE_NAME} characters`)
     case 'mention.person':
       return isPersonId(value) ? null : bad('mention must point at a person id')
     case 'date.date':
@@ -109,6 +129,14 @@ export function checkAttribute(nodeType: string, key: string, value: unknown): I
       return value === undefined || value === null || (typeof value === 'string' && value.length <= MAX_ALT)
         ? null
         : bad(`image alt must be text up to ${MAX_ALT} characters`)
+    case 'image.caption':
+      return value === undefined || isCaption(value)
+        ? null
+        : bad(`image caption must be one line of text up to ${MAX_CAPTION} characters`)
+    case 'callout.kind':
+      return isCalloutKind(value) ? null : bad('callout kind must be note, tip, important, warning or caution')
+    case 'gallery.columns':
+      return value === undefined || isGalleryColumns(value) ? null : bad('gallery columns must be 2 to 6, or null')
     case 'tableCell.colspan':
     case 'tableCell.rowspan':
     case 'tableHeader.colspan':

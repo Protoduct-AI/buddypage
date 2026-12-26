@@ -18,6 +18,13 @@ function prepare(nodes: readonly DocNode[], labels: ExportLabels, images: Readon
       const d = n.attrs?.date
       return typeof d === 'string' && d ? [{ type: 'text', text: d }] : []
     }
+    // 並び（TE-4）: 入れられない画像は、並びの後ろの説明の段落にする（並びの中には段落を置けない）。
+    if (n.type === 'gallery') {
+      const kids = prepare(n.content ?? [], labels, images)
+      const kept = kids.filter((k) => k.type === 'image')
+      const notes = kids.filter((k) => k.type !== 'image')
+      return [...(kept.length ? [{ ...n, content: kept }] : []), ...notes]
+    }
     if (n.type === 'image') {
       const id = String(n.attrs?.attachment ?? '').toLowerCase()
       if (images.has(id)) return [n]

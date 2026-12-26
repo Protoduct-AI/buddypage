@@ -18,23 +18,23 @@ export interface FormulaProblem {
 
 export type FormulaCheck = { ok: true; scan: Scan } | { ok: false; problems: FormulaProblem[]; scan?: Scan }
 
-/** 理由の短い説明（画面と道具の答えに使う。日本語）。 */
+/** 理由の短い説明（英語。エージェントにも届く。人の画面の文は、画面の辞書が持つ）。 */
 export const FORMULA_PROBLEM_TEXT: Readonly<Record<FormulaProblemCode, string>> = {
-  not_formula: '式は = で始めます',
-  too_long: `式が長すぎます（${MAX_CELL_CHARS} 字まで）`,
-  unclosed_string: '文字列の " が閉じていません',
-  unclosed_sheet_name: "シート名の ' が閉じていません",
-  unclosed_paren: 'かっこが閉じていません',
-  extra_close_paren: '閉じかっこが多すぎます',
-  bracket: '角かっこ（ほかのブックの参照、表の参照）は使えません',
-  sheet_without_ref: 'シート名の後に参照がありません',
-  bad_sheet_name: 'シート名に使えない文字があります',
-  three_d: 'いくつものシートにまたがる参照（Sheet1:Sheet3!A1）は使えません',
-  range_with_sheet:
-    '範囲の両側にシート名を書く形（Sheet2!A1:Sheet2!B2、A1:Sheet2!B2）は使えません。Sheet2!A1:B2 と書きます',
-  r1c1: 'R1C1 の形の参照は使えません。A1 の形で書きます',
-  reserved_char: '式に使えない文字があります',
-  forbidden_function: 'この関数は使えません（乱数、INFO、INDIRECT、OFFSET、外を読む関数）',
+  not_formula: 'A formula starts with =.',
+  too_long: `The formula is too long (up to ${MAX_CELL_CHARS} characters).`,
+  unclosed_string: 'A " is not closed.',
+  unclosed_sheet_name: "A sheet name's ' is not closed.",
+  unclosed_paren: 'A parenthesis is not closed.',
+  extra_close_paren: 'There are more closing parentheses than opening ones.',
+  bracket: 'Square brackets (other workbooks, table references) are not supported.',
+  sheet_without_ref: 'A sheet name is not followed by a reference.',
+  bad_sheet_name: 'A sheet name has a character that is not allowed.',
+  three_d: 'References across several sheets (Sheet1:Sheet3!A1) are not supported.',
+  range_with_sheet: 'Write Sheet2!A1:B2, not Sheet2!A1:Sheet2!B2 or A1:Sheet2!B2.',
+  r1c1: 'R1C1 references are not supported; use A1 references.',
+  reserved_char: 'The formula has a character that is not allowed.',
+  forbidden_function:
+    'This function is not available (random numbers, INFO, INDIRECT, OFFSET and functions that read outside data).',
 }
 
 /** 人やエージェントが打った A1 の式（先頭の = を含む）を検査する。 */

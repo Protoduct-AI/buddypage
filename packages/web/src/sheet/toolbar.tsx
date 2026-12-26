@@ -42,7 +42,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { type MessageKey, t } from '@/i18n'
-import { ToolButton, ToolSeparator, toolLook } from '@/doc/toolbar/parts'
+import { barLook, ToolButton, ToolSeparator, toolLook } from '@/doc/toolbar/parts'
 import { useRoving } from '@/doc/toolbar/roving'
 import { cn } from '@/lib/utils'
 import type { CalcStatus } from './calc/client'
@@ -167,7 +167,7 @@ export function SheetToolbar(props: SheetToolbarProps) {
       data-testid="sheet-toolbar"
       onKeyDown={roving.onKeyDown}
       onFocus={roving.onFocus}
-      className="mx-auto flex w-fit min-w-0 max-w-full flex-wrap items-center justify-center gap-0.5 rounded-(--radius-bar) border border-(--color-line-btn) bg-(--color-bg-sunken) p-1"
+      className={cn('mx-auto w-fit', barLook)}
     >
       <p id={hintId} className="sr-only">
         {t('toolbar.hint')}
@@ -202,7 +202,9 @@ export function SheetToolbar(props: SheetToolbarProps) {
             aria-label={t('sheet.numFmt', { current: numFmtName(kind) })}
             className={cn(toolLook, 'gap-1 px-3 text-(--color-text)')}
           >
-            <span className="max-w-28 truncate">{numFmtName(kind).replace(/[（(].*$/, '')}</span>
+            <span className="max-w-28 text-start leading-tight whitespace-normal wrap-break-word">
+              {numFmtName(kind).replace(/\s*[\uff08(].*$/, '')}
+            </span>
             <ChevronDown aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>

@@ -4,7 +4,7 @@
 import { BOUND_TEXT_PADDING, type Box, bbox, outerBox } from './elements'
 import { estimateLine, type MeasureLine } from './measure'
 import { semOf } from './rules'
-import type { BoardElement } from './types'
+import type { BoardElement, Sem } from './types'
 
 export interface LayoutProblem {
   kind: 'overlap' | 'text-wider-than-box' | 'text-taller-than-box' | 'text-outside-container' | 'outside-frame'
@@ -47,6 +47,8 @@ export function renderedTextBox(el: BoardElement, measure: MeasureLine): Box & {
  *   - フレーム（セクション）と、その中身（frameId）
  *   - カードと、その上に重ねて置いた文字（sem.box）
  *   - 矢印と、その言葉
+ *   - アイコンの線どうし（同じ相手のもの）と、アイコンと、付けた相手（sem.box。付箋・箱・カード）
+ * アイコンと文字は、どれとも「仲間」にしない（アイコンが文字に重なったら、重なりとして出す）。
  */
 function related(a: BoardElement, b: BoardElement): boolean {
   if (a.containerId === b.id || b.containerId === a.id) return true
@@ -54,7 +56,15 @@ function related(a: BoardElement, b: BoardElement): boolean {
   if (b.type === 'frame' && a.frameId === b.id) return true
   const sa = semOf(a)
   const sb = semOf(b)
+  if (sa?.kind === 'icon') return iconRelated(sa, b, sb)
+  if (sb?.kind === 'icon') return iconRelated(sb, a, sa)
   return sa?.box === b.id || sb?.box === a.id
+}
+
+/** アイコンの線（印 icon）と other が仲間か: 同じ相手のアイコンの線か、相手そのもの（文字でないもの）。 */
+function iconRelated(icon: Sem, other: BoardElement, otherSem: Sem | null): boolean {
+  if (other.type === 'text' || icon.box === undefined) return false
+  return other.id === icon.box || (otherSem?.kind === 'icon' && otherSem.box === icon.box)
 }
 
 /** 重なり0・はみ出し0 かを調べる。消した要素は見ない。 */
@@ -75,7 +85,7 @@ export function checkLayout(elements: readonly BoardElement[], measure: MeasureL
       problems.push({
         kind: 'overlap',
         ids: [a.el.id, b.el.id],
-        detail: `${a.el.type}(${a.el.id}) と ${b.el.type}(${b.el.id}) の外枠が重なっている`,
+        detail: `the outer boxes of ${a.el.type}(${a.el.id}) and ${b.el.type}(${b.el.id}) overlap`,
       })
     }
   }
@@ -90,14 +100,14 @@ export function checkLayout(elements: readonly BoardElement[], measure: MeasureL
       problems.push({
         kind: 'text-wider-than-box',
         ids: [el.id],
-        detail: `行 ${worst + 1} の幅 ${r.w.toFixed(1)} が、文字の幅 ${own.w.toFixed(1)} を超えている: ${String(el.text).split('\n')[worst]}`,
+        detail: `line ${worst + 1} is ${r.w.toFixed(1)} wide, wider than the text width ${own.w.toFixed(1)}: ${String(el.text).split('\n')[worst]}`,
       })
     }
     if (r.h > own.h + EPS)
       problems.push({
         kind: 'text-taller-than-box',
         ids: [el.id],
-        detail: `高さ ${r.h.toFixed(1)} が ${own.h.toFixed(1)} を超えている`,
+        detail: `height ${r.h.toFixed(1)} is more than ${own.h.toFixed(1)}`,
       })
     // 入れ物（結びつけた箱、重ねて置いたカード）の内側にあるか
     const containerId = el.containerId ?? semOf(el)?.box
@@ -109,7 +119,7 @@ export function checkLayout(elements: readonly BoardElement[], measure: MeasureL
         problems.push({
           kind: 'text-outside-container',
           ids: [el.id, container.id],
-          detail: `文字 (${shown.x.toFixed(1)},${shown.y.toFixed(1)},${shown.w.toFixed(1)}x${shown.h.toFixed(1)}) が、箱 (${cb.x},${cb.y},${cb.w}x${cb.h}) の内側（余白 ${BOUND_TEXT_PADDING}）に収まっていない`,
+          detail: `text (${shown.x.toFixed(1)},${shown.y.toFixed(1)},${shown.w.toFixed(1)}x${shown.h.toFixed(1)}) does not fit inside box (${cb.x},${cb.y},${cb.w}x${cb.h}) with padding ${BOUND_TEXT_PADDING}`,
         })
     }
   }
@@ -123,7 +133,7 @@ export function checkLayout(elements: readonly BoardElement[], measure: MeasureL
       problems.push({
         kind: 'outside-frame',
         ids: [el.id, frame.id],
-        detail: `${el.type}(${el.id}) がフレーム ${frame.id} の外に出ている`,
+        detail: `${el.type}(${el.id}) is outside frame ${frame.id}`,
       })
   }
   return problems
@@ -147,7 +157,7 @@ export function overlapsWith(elements: readonly BoardElement[], ids: ReadonlySet
       problems.push({
         kind: 'overlap',
         ids: [a.el.id, other.id],
-        detail: `${a.el.type}(${a.el.id}) と ${other.type}(${other.id}) の外枠が重なっている`,
+        detail: `the outer boxes of ${a.el.type}(${a.el.id}) and ${other.type}(${other.id}) overlap`,
       })
     }
   }

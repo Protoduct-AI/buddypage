@@ -56,6 +56,13 @@ const option = (page: Page, n: number) =>
     .getByRole('option')
     .nth(n - 1)
 const field = (page: Page, n: number, slot: string) => page.getByRole('textbox', { name: `${n} 枚めの${slot}` })
+/** 2 枚めの本文の字（相手のカーソルの札を除く）。 */
+const withoutCarets = (page: Page) =>
+  field(page, 2, '本文').evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement
+    for (const caret of copy.querySelectorAll('.doc-caret')) caret.remove()
+    return copy.textContent ?? ''
+  })
 
 async function done(...sides: Side[]) {
   for (const s of sides) {
@@ -92,13 +99,12 @@ test('two people typing in the same field at the same time lose no characters', 
   // 2人の画面と部屋が同じになり、どちらの文字も全部ある。
   await expect
     .poll(async () => {
-      const [x, y] = await Promise.all([
-        field(ume.page, 2, '本文').textContent(),
-        field(haruka.page, 2, '本文').textContent(),
-      ])
+      const [x, y] = await Promise.all([withoutCarets(ume.page), withoutCarets(haruka.page)])
       return x === y ? x : `differs: ${x} | ${y}`
     })
-    .toMatch(/最初の段落/)
+    // 頭で合わせる（「differs: …」も「最初の段落」を含むので、前の形では、そろう前に通っていた）。比べるのは、相手のカーソルの
+    // 札（名前）を除いた字（札は画面ごとに違う所に出る）。どちらも TY-1 で届く間が延びて分かった。
+    .toMatch(/^最初の段落/)
   const deck = await read(ume.page, id)
   const body = slot(deck, 2, 'body')
   for (const ch of [...a, ...b]) expect(body).toContain(ch)
@@ -331,7 +337,7 @@ test('Japanese input in a field: changes from others wait until the word is comm
 })
 
 // SPEC v07 L9 の判定: 見出し・表・画像を貼っても、部屋に断られず、打った文が残る。
-test('pasting a heading, a table and an image into a field is narrowed, the room accepts it, and typing goes on', async ({
+test('pasting a heading, a table and an image into a field is narrowed (the table stays, TQ-12), the room accepts it, and typing goes on', async ({
   browser,
   browserName,
 }) => {
@@ -362,7 +368,9 @@ test('pasting a heading, a table and an image into a field is narrowed, the room
     .toMatch(/貼った見出し[\s\S]*セルの文[\s\S]*引用の文[\s\S]*後の文/)
   const body = slot(await read(ume.page, id), 2, 'body')
   expect(body).toContain('前の文')
-  expect(body).not.toMatch(/^#|\||!\[|^>/m)
+  // 本文の欄は表を持てる（TQ-10・TQ-12）。見出し・画像・線・引用は、文字だけになる。
+  expect(body).toMatch(/^\|.*セルの文.*\|$/m)
+  expect(body).not.toMatch(/^#|!\[|^>|^---$/m)
   // 部屋に断られていない（つなぎ直していない。捨てた文字の知らせが無い）。
   expect(ume.connections()).toBe(connections)
   await expect(ume.page.getByRole('alert', { name: '保存できなかった文字があります' })).toHaveCount(0)

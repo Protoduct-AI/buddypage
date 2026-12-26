@@ -30,6 +30,7 @@ import {
   textEl,
   topIndex,
 } from './elements'
+import { type IconName, iconElements } from './icons'
 import { lineWidth, wrapText } from './measure'
 import {
   checkBoardRequest,
@@ -61,7 +62,17 @@ export const SIZES = {
   step: { w: 208, minH: 64, pad: 14, font: 16, gap: 56, labelFont: 13, labelMaxW: 168, labelMargin: 34 },
   card: { w: 224, pad: 14, dateFont: 13, titleFont: 16, ownerFont: 13, inner: 6, gap: 44 },
   text: { title: 28, heading: 20, body: 16, small: 13 },
+  /**
+   * アイコンの一辺（px）と、文との間。付箋・流れの箱は文の上のまん中、年表のカードとセクションは左上、ボードの題は左。
+   * 箱は、アイコンのぶんを上下の両方に空ける（文は箱のまん中のまま。Excalidraw が中の文字を上下のまん中に置くため）。
+   */
+  icon: { note: 24, step: 20, card: 20, section: 22, title: 32, gap: 6 },
 } as const
+
+/** 文の上にアイコンを置くとき、箱の上下それぞれに足す高さ。 */
+export function iconReserve(size: number | undefined): number {
+  return size ? size + SIZES.icon.gap : 0
+}
 
 // ---- かたまり ----
 
@@ -101,12 +112,15 @@ function boxWithText(
     color?: NoteColor
     /** 高さをそろえるとき（同じ行のいちばん高いものに合わせる） */
     forceH?: number
+    /** 文の上のまん中に置くアイコン（size は一辺の px） */
+    icon?: { name: IconName; size: number }
   },
-): { rect: BoardElement; text: BoardElement; h: number } {
+): { rect: BoardElement; text: BoardElement; icon: BoardElement[]; h: number } {
   const innerW = o.w - 2 * o.pad
   const wrapped = wrapText(o.text, innerW - SAFE_PX, o.font, LINE_HEIGHT)
   const textH = wrapped.height
-  const h = Math.max(o.minH, Math.ceil(textH + 2 * o.pad), o.forceH ?? 0)
+  const reserve = iconReserve(o.icon?.size)
+  const h = Math.max(o.minH, Math.ceil(textH + 2 * o.pad + 2 * reserve), o.forceH ?? 0)
   const rect = rectEl(
     ctx,
     o.id,
@@ -132,13 +146,27 @@ function boxWithText(
     sem(o.textKind, o.unit),
   )
   rect.boundElements = [{ type: 'text', id: textId }]
-  return { rect, text, h }
+  let icon: BoardElement[] = []
+  if (o.icon) {
+    // 箱・文字・アイコンを1つのグループに（人がドラッグすると一緒に動く）
+    const group = newId(ctx)
+    rect.groupIds = [group]
+    text.groupIds = [group]
+    const size = o.icon.size
+    icon = iconElements(
+      ctx,
+      o.icon.name,
+      { x: o.x + (o.w - size) / 2, y: text.y - SIZES.icon.gap - size, size },
+      { color: o.textColor, sem: { unit: o.unit, box: o.id }, groupIds: [group] },
+    )
+  }
+  return { rect, text, icon, h }
 }
 
-/** 箱の高さだけを先に知る（同じ行で高さをそろえるため）。 */
-export function boxHeight(text: string, w: number, pad: number, font: number, minH: number): number {
+/** 箱の高さだけを先に知る（同じ行で高さをそろえるため）。iconSize は、文の上に置くアイコンの一辺（無ければ 0）。 */
+export function boxHeight(text: string, w: number, pad: number, font: number, minH: number, iconSize = 0): number {
   const wrapped = wrapText(text, w - 2 * pad - SAFE_PX, font, LINE_HEIGHT)
-  return Math.max(minH, Math.ceil(wrapped.height + 2 * pad))
+  return Math.max(minH, Math.ceil(wrapped.height + 2 * pad + 2 * iconReserve(iconSize)))
 }
 
 /** 付箋の幅。長い文があるときは広い付箋にする。 */
@@ -151,16 +179,26 @@ export function noteWidthFor(texts: string[]): number {
   return s.w
 }
 
-export function noteHeight(text: string, w: number): number {
+export function noteHeight(text: string, w: number, icon?: IconName): number {
   const s = SIZES.note
-  return boxHeight(text, w, s.pad, s.font, s.minH)
+  return boxHeight(text, w, s.pad, s.font, s.minH, icon ? SIZES.icon.note : 0)
 }
 
-/** 付箋（色つきの四角と、中の文字）を1枚作る。 */
+/** 付箋（色つきの四角と、中の文字。アイコンがあれば、文の上に）を1枚作る。 */
 export function buildNote(
   ctx: Ctx,
-  o: { id?: string; text: string; color: NoteColor; unit?: string; x: number; y: number; w: number; forceH?: number },
-): { rect: BoardElement; text: BoardElement; h: number } {
+  o: {
+    id?: string
+    text: string
+    color: NoteColor
+    icon?: IconName
+    unit?: string
+    x: number
+    y: number
+    w: number
+    forceH?: number
+  },
+): { rect: BoardElement; text: BoardElement; icon: BoardElement[]; h: number } {
   const s = SIZES.note
   const id = newId(ctx, o.id)
   const bg = NOTE_COLORS[o.color]
@@ -181,6 +219,7 @@ export function buildNote(
     unit: o.unit ?? id,
     color: o.color,
     forceH: o.forceH,
+    ...(o.icon ? { icon: { name: o.icon, size: SIZES.icon.note } } : {}),
   })
 }
 
@@ -210,15 +249,26 @@ function sectionBlock(ctx: Ctx, u: NSection): Block {
     let h: number = s.minH
     for (let c = 0; c < cols; c++) {
       const n = u.notes[r * cols + c]
-      if (n) h = Math.max(h, noteHeight(n.text, noteW))
+      if (n) h = Math.max(h, noteHeight(n.text, noteW, n.icon))
     }
     rowH.push(h)
   }
+  // セクションのアイコンは、枠の中の左上。付箋は、その下から並べる
+  const head = u.icon ? SIZES.icon.section + SIZES.icon.gap : 0
   const gridW = cols * noteW + (cols - 1) * s.gap
   const w = Math.max(gridW + 2 * pad, sectionMinWidth(u.title))
-  const h = rowH.reduce((a, b) => a + b, 0) + (rows - 1) * s.gap + 2 * pad
+  const h = rowH.reduce((a, b) => a + b, 0) + (rows - 1) * s.gap + 2 * pad + head
   const els: BoardElement[] = []
-  let y = pad
+  if (u.icon)
+    els.push(
+      ...iconElements(
+        ctx,
+        u.icon,
+        { x: pad, y: pad, size: SIZES.icon.section },
+        { color: INK_SUB, sem: { unit: id, box: id }, frameId: id },
+      ),
+    )
+  let y = pad + head
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const n = u.notes[r * cols + c]
@@ -227,14 +277,14 @@ function sectionBlock(ctx: Ctx, u: NSection): Block {
         id: n.id,
         text: n.text,
         color: n.color ?? u.color,
+        icon: n.icon,
         x: pad + c * (noteW + s.gap),
         y,
         w: noteW,
         forceH: rowH[r],
       })
-      built.rect.frameId = id
-      built.text.frameId = id
-      els.push(built.rect, built.text)
+      for (const e of [built.rect, built.text, ...built.icon]) e.frameId = id
+      els.push(built.rect, built.text, ...built.icon)
     }
     y += rowH[r]! + s.gap
   }
@@ -247,8 +297,8 @@ function sectionBlock(ctx: Ctx, u: NSection): Block {
 
 function noteBlock(ctx: Ctx, u: NNoteUnit): Block {
   const w = noteWidthFor([u.text])
-  const built = buildNote(ctx, { id: u.id, text: u.text, color: u.color, x: 0, y: 0, w })
-  return { unitId: built.rect.id, type: 'note', w, h: built.h, top: 0, els: [built.rect, built.text] }
+  const built = buildNote(ctx, { id: u.id, text: u.text, color: u.color, icon: u.icon, x: 0, y: 0, w })
+  return { unitId: built.rect.id, type: 'note', w, h: built.h, top: 0, els: [built.rect, built.text, ...built.icon] }
 }
 
 /** 単位の題（流れ・年表の上に置く文字）。 */
@@ -404,7 +454,7 @@ function flowBlock(ctx: Ctx, u: NFlow): Block {
     return {
       id: stepId,
       w: st.w,
-      h: boxHeight(s.text, st.w, st.pad, st.font, st.minH),
+      h: boxHeight(s.text, st.w, st.pad, st.font, st.minH, s.icon ? SIZES.icon.step : 0),
       label: s.label,
       build: (x, y, h) => {
         const b = boxWithText(ctx, {
@@ -424,8 +474,9 @@ function flowBlock(ctx: Ctx, u: NFlow): Block {
           unit: id,
           color: s.color,
           forceH: u.direction === 'row' ? h : undefined,
+          ...(s.icon ? { icon: { name: s.icon, size: SIZES.icon.step } } : {}),
         })
-        return [b.rect, b.text]
+        return [b.rect, b.text, ...b.icon]
       },
     }
   })
@@ -454,8 +505,10 @@ function timelineBlock(ctx: Ctx, u: NTimeline): Block {
     ]
       .filter((p) => p.text !== '')
       .map((p) => ({ ...p, wrapped: wrapText(p.text, innerW - SAFE_PX, p.font, LINE_HEIGHT) }))
+    // アイコンは、カードの左上。文は、その下から
+    const head = it.icon ? SIZES.icon.card + cd.inner : 0
     const textH = parts.reduce((a, p) => a + p.wrapped.height, 0) + Math.max(0, parts.length - 1) * cd.inner
-    const h = Math.ceil(textH + 2 * cd.pad)
+    const h = Math.ceil(textH + 2 * cd.pad + head)
     return {
       id: cardId,
       w: cd.w,
@@ -466,7 +519,16 @@ function timelineBlock(ctx: Ctx, u: NTimeline): Block {
         const rect = rectEl(ctx, cardId, { x, y, w: cd.w, h: cardH }, { bg: PAPER, stroke: LINE }, sem('tl-card', id))
         rect.groupIds = [group]
         const out = [rect]
-        let ty = y + cd.pad
+        if (it.icon)
+          out.push(
+            ...iconElements(
+              ctx,
+              it.icon,
+              { x: x + cd.pad, y: y + cd.pad, size: SIZES.icon.card },
+              { color: INK, sem: { unit: id, box: cardId }, groupIds: [group] },
+            ),
+          )
+        let ty = y + cd.pad + head
         for (const p of parts) {
           const t = textEl(
             ctx,
@@ -507,6 +569,31 @@ function textBlock(ctx: Ctx, u: NText, kind: 'text' | 'title' = 'text'): Block {
     sem(kind, id),
   )
   return { unitId: id, type: kind, w, h: wrapped.height, top: 0, els: [el] }
+}
+
+/** ボードの題。アイコンがあれば、題の左に（1行目の高さのまん中にそろえる）。 */
+function titleBlock(ctx: Ctx, title: string, icon: IconName | undefined): Block {
+  const size = SIZES.icon.title
+  const shift = icon ? size + SIZES.icon.gap * 2 : 0
+  const block = textBlock(ctx, { type: 'text', text: title, size: 'title', width: SIZES.titleWidth - shift }, 'title')
+  if (!icon) return block
+  const text = block.els[0]!
+  text.x += shift
+  const lineH = SIZES.titleFont * LINE_HEIGHT
+  const iconY = Math.max(0, (lineH - size) / 2)
+  // 人が題を動かしても、アイコンがいっしょに動くように、同じ組にする
+  const group = newId(ctx)
+  text.groupIds = [group]
+  const els = iconElements(
+    ctx,
+    icon,
+    { x: 0, y: iconY, size },
+    { color: INK, sem: { unit: block.unitId, box: text.id }, groupIds: [group] },
+  )
+  block.els.push(...els)
+  block.w += shift
+  block.h = Math.max(block.h, iconY + size)
+  return block
 }
 
 /** そろえた単位から、かたまりを作る。 */
@@ -625,7 +712,7 @@ export function layoutBoard(req: unknown, opts: LayoutOptions = {}): LayoutResul
   const units: PlacedUnit[] = []
   let y = origin.y
   if (request.title) {
-    const block = textBlock(ctx, { type: 'text', text: request.title, size: 'title', width: SIZES.titleWidth }, 'title')
+    const block = titleBlock(ctx, request.title, request.titleIcon)
     elements.push(...placeBlock(block, origin.x, y))
     units.push({ unitId: block.unitId, type: 'title', x: origin.x, y, w: block.w, h: block.h })
     y += block.h + SIZES.titleGap

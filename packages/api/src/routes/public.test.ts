@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm'
 import * as Y from 'yjs'
 import { DOC_TEXT_FIELD } from '@app/shared'
 import { addTab, assignIds, docModel, parseMarkdown, tabBody } from '@app/editor'
+import { createDeck } from '@app/slides'
 import { app as realApp } from '../app'
 import { artifacts, orgs, shares } from '../db/schema'
 import { seedArtifact, seedAttachment, seedLinkShare, seedVersion } from '../db/seed'
@@ -104,6 +105,7 @@ describe('a link to version A keeps showing A after edits up to version B', () =
       for (const secret of [t.cast.doc, t.cast.owner, 'sha256/', hashA]) expect(text).not.toContain(secret)
       expect(Object.keys(body).sort()).toEqual([
         'content',
+        'contentOrigin',
         'expiresAt',
         'files',
         'filesExpireAt',
@@ -662,5 +664,48 @@ describe('page links (TP-4)', () => {
     await t.db.update(orgs).set({ kind: 'personal', personalOwnerId: t.cast.owner }).where(eq(orgs.id, row.orgId))
     const again = (await (await t.visit(`/s/${token}`)).json()) as Loose
     expect(again.orgName).toBeNull()
+  })
+})
+
+describe('slide decks with HTML slides (TG-5)', () => {
+  test('a deck with an HTML slide carries the team name for the banner; a deck of layouts only does not', async () => {
+    const t = await shareFixture()
+    const deck = await seedArtifact(t.db, { orgId: t.cast.orgId, ownerId: t.cast.owner, kind: 'slides', title: 'Deck' })
+    const pinned = async (slides: Parameters<typeof createDeck>[1]) => {
+      const doc = new Y.Doc()
+      createDeck(doc, slides)
+      const update = Y.encodeStateAsUpdate(doc)
+      doc.destroy()
+      const contentHash = await sha256HexOfBytes(update)
+      await t.r2.put(contentKey(contentHash), update)
+      const versionNo = await seedVersion(t.db, {
+        artifactId: deck,
+        contentHash,
+        storageKey: contentKey(contentHash),
+        contentFormat: 'yjs-update-v1;rules=4',
+      })
+      return (await seedLinkShare(t.db, { artifactId: deck, createdBy: t.cast.owner, pinnedVersion: versionNo })).token
+    }
+    const [row] = await t.db.select().from(artifacts).where(eq(artifacts.id, deck))
+    const [org] = await t.db.select().from(orgs).where(eq(orgs.id, row.orgId))
+
+    const withHtml = (await (
+      await t.visit(
+        `/s/${await pinned([
+          { layout: 'title', slots: { title: [{ type: 'paragraph', content: [{ type: 'text', text: 'A' }] }] } },
+          { layout: 'html', html: '<h1>B</h1>' },
+        ])}`,
+      )
+    ).json()) as Loose
+    expect(withHtml.kind).toBe('slides')
+    expect(withHtml.content.slides[1]).toMatchObject({ layout: 'html', html: '<h1>B</h1>', title: 'B' })
+    expect(withHtml.orgName).toBe(org.name)
+
+    const plain = (await (
+      await t.visit(
+        `/s/${await pinned([{ layout: 'title', slots: { title: [{ type: 'paragraph', content: [{ type: 'text', text: 'A' }] }] } }])}`,
+      )
+    ).json()) as Loose
+    expect(plain).not.toHaveProperty('orgName')
   })
 })

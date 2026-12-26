@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { listTabs, tabBody } from '@app/editor'
-import { CLOSE_CODES } from '@app/shared'
+import { CLOSE_CODES, DOC_EDITOR_RULES } from '@app/shared'
 import * as Y from 'yjs'
 import { seedCast } from '../db/seed'
 import { makeDb } from '../test/harness'
@@ -49,7 +49,7 @@ describe('room faults in the editor form (the production default)', () => {
     const { harness, owner } = await setup()
     const a = await harness.connect(owner)
     expect(a.form).toBe('editor')
-    expect(a.hello()).toMatchObject({ rulesVersion: 2, canEdit: true })
+    expect(a.hello()).toMatchObject({ rulesVersion: DOC_EDITOR_RULES, canEdit: true })
     expect((await harness.room.look()).store.rev).toBe(SEED)
   })
 

@@ -146,7 +146,7 @@ export async function installFrameApi(page: Page, options: FrameOptions = {}) {
         role === 'owner'
           ? { id: ME.id, name: ME.name, avatarUrl: null }
           : { id: 'u-haruka', name: 'はるか', avatarUrl: null },
-      pinned: false,
+      starred: false,
       metaRev: 3,
       currentVersion: 6,
       url: 'http://127.0.0.1:8797/d/d-report',
@@ -170,12 +170,18 @@ export async function installFrameApi(page: Page, options: FrameOptions = {}) {
     const url = new URL(request.url())
     // 画面が描く前に読む設定（ログインの提供元。web/src/lib/login.ts）は、本物の Worker に聞く（直し H）。
     if (url.pathname === '/api/config') return route.continue()
+    // 開いた印（左のメニューの「最近使ったもの」）。本物は 204（routes/artifacts.ts）。
+    if (route.request().method() === 'PUT' && /^\/api\/artifacts\/[^/]+\/opened$/.test(url.pathname)) {
+      return route.fulfill({ status: 204 })
+    }
     const method = request.method()
     const body = request.postData() ? JSON.parse(request.postData() as string) : undefined
     store.calls.push({ method, path: url.pathname + url.search, body })
     const a = store.artifact
     const path = url.pathname
     const bump = () => ++a.metaRev
+    // 画面の言語をメールの言語として伝える（TI-5。web/src/lib/mail-locale.ts）。受けるだけ。
+    if (path === '/api/notifications/mail' && route.request().method() === 'PUT') return json(route, { ok: true })
     if (path === '/api/me') return json(route, { user: ME, memberships: [] })
     if (path === `/api/artifacts/${a.id}`) {
       if (method === 'PATCH') {

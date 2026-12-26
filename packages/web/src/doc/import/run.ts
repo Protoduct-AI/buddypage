@@ -7,7 +7,7 @@
 // 書けなかったら、作った文書をごみ箱へ入れる（空の文書を残さない）。
 // 送り先は、同じオリジンの API だけ（外へは通信しない）。
 import { serializeMarkdown, type DocNode } from '@app/editor'
-import { sniffImage } from './clean'
+import { refill, sniffImage } from './clean'
 import {
   IMPORT_MAX_BYTES,
   IMPORT_MAX_CHARS,
@@ -16,6 +16,7 @@ import {
   type ImportStage,
   type Tally,
 } from './model'
+import { memoGuard } from '@/lib/memo'
 import { readImportFile } from './read'
 
 export interface RunImport {
@@ -59,7 +60,9 @@ export function swapImages(nodes: readonly DocNode[], ids: ReadonlyMap<string, s
       const id = ids.get(String(n.attrs?.attachment ?? ''))
       return id ? [{ ...n, attrs: { ...n.attrs, attachment: id } }] : []
     }
-    return [n.content ? { ...n, content: swapImages(n.content, ids) } : n]
+    if (!n.content) return [n]
+    const done = refill(n, swapImages(n.content, ids))
+    return done ? [done] : []
   })
 }
 
@@ -111,7 +114,11 @@ async function trash(fetcher: typeof fetch, id: string): Promise<void> {
 }
 
 export async function runImport(input: RunImport): Promise<ImportResult> {
-  const fetcher = input.fetcher ?? fetch.bind(globalThis)
+  // 作る・書く・捨てるので、一覧の控え（lib/memo.ts）も捨てる。
+  const fetcher =
+    input.fetcher ??
+    (((path: string, init?: RequestInit) =>
+      memoGuard(path, init?.method, () => fetch(path, init))) as unknown as typeof fetch)
   const { file, onStage } = input
   // 読む前に、大きさで断る（読む分のメモリーを使わない）。
   if (file.size > IMPORT_MAX_BYTES) throw new ImportError('tooLarge')

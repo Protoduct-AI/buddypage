@@ -1,0 +1,41 @@
+import type { moderationJa } from '../ja/moderation'
+
+export const moderationId: Partial<Record<keyof typeof moderationJa, string>> = {
+  'moderation.report': 'Laporkan',
+  'moderation.reportTitle': 'Laporkan halaman publik ini',
+  'moderation.reportLead':
+    'Laporan ini dikirim ke operator layanan. Anda tidak perlu masuk. Laporan tidak menghentikan halaman dengan sendirinya; operator memeriksanya terlebih dahulu.',
+  'moderation.reason': 'Alasan',
+  'moderation.note': 'Catatan (opsional, hingga 1000 karakter)',
+  'moderation.noteHelp': 'Jangan sertakan nama atau detail kontak Anda. Operator tidak akan membalas.',
+  'moderation.send': 'Kirim',
+  'moderation.sending': 'Mengirim',
+  'moderation.cancel': 'Batal',
+  'moderation.sent': 'Terima kasih. Kami telah menerima laporan Anda.',
+  'moderation.limited': 'Terlalu banyak laporan dalam waktu singkat. Coba lagi nanti.',
+  'moderation.failed': 'Kami tidak dapat mengirimnya. Coba lagi sebentar lagi.',
+  'moderation.chooseReason': 'Pilih alasan.',
+  'moderation.reason.spam': 'Spam atau iklan',
+  'moderation.reason.phishing': 'Phishing atau peniruan identitas',
+  'moderation.reason.malware': 'Kode berbahaya',
+  'moderation.reason.sexual': 'Konten seksual',
+  'moderation.reason.violence': 'Kekerasan atau bahaya',
+  'moderation.reason.harassment': 'Pelecehan',
+  'moderation.reason.illegal': 'Konten ilegal',
+  'moderation.reason.copyright': 'Pelanggaran hak cipta',
+  'moderation.reason.other': 'Lainnya',
+  'moderation.heldTitle': 'Halaman ini dihentikan',
+  'moderation.heldBody': 'Operator layanan menghentikan tautan ini. Tanyakan kepada orang yang membagikannya.',
+  'moderation.review':
+    'Dibuka untuk peninjauan operator. Penahanan diabaikan di tampilan ini. Jangan berikan halaman ini kepada siapa pun.',
+  'moderation.sharingHeld':
+    'Operator layanan menghentikan berbagi dan tautan publik untuk item ini (alasan: {reason}). Anda tetap dapat membuka dan mengekspornya.',
+  'moderation.linkHeld': 'Dihentikan oleh operator (alasan: {reason})',
+  'moderation.appeal': 'Ajukan banding',
+  'moderation.appealSupport': 'Untuk mengajukan banding, hubungi dukungan.',
+  'moderation.suspendedTitle': 'Operator layanan menangguhkan akun ini',
+  'moderation.suspendedBody': 'Alasan: {reason}. Saat ini Anda tidak dapat memakai akun ini atau membaca isinya.',
+  'moderation.signOut': 'Keluar',
+  'share.error.sharing_held': 'Operator layanan menghentikan berbagi dan tautan publik untuk item ini',
+  'share.error.moderation_unavailable': 'Kami tidak dapat memeriksa ini sekarang. Coba lagi sebentar lagi',
+}

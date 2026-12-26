@@ -30,6 +30,11 @@ describe('slots', () => {
     const gate = { admit: async () => true }
     good.installSlots({ signup: gate })
     expect(good.signupGateSlot()).toBe(gate)
+    // TU-6: `sweep` は任意。あるなら関数。
+    const odd = await fresh()
+    expect(() => odd.installSlots({ signup: { ...gate, sweep: 'hourly' } as never })).toThrow(
+      /signup.sweep must be a function/,
+    )
   })
 
   test('TK-1a: the team organization slot is empty by default (nobody may create) and must have mayCreate', async () => {

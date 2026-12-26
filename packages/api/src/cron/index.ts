@@ -4,11 +4,16 @@ import { accountPurge } from './account-purge'
 import { linkKeysReseal } from './link-keys-reseal'
 import { mailPurge } from './mail-purge'
 import { mailSend } from './mail-send'
+import { moderationAlert } from './moderation-alert'
 import { noticesSweep } from './notices-sweep'
 import { oauthLedgerSweep } from './oauth-ledger-sweep'
+import { previewsSweep } from './previews-sweep'
+import { projectsSharing } from './projects-sharing'
 import { questionsSweep } from './questions-sweep'
 import { roomOutboxRetry } from './room-outbox-retry'
+import { signupSweep } from './signup-sweep'
 import { trashPurge } from './trash-purge'
+import { uploadTicketsSweep } from './upload-tickets-sweep'
 import type { CronJob } from './types'
 
 export { CRON, type CronJob, type CronSchedule } from './types'
@@ -29,7 +34,12 @@ export const JOBS: readonly CronJob[] = [
   mailSend,
   mailPurge,
   billingSync,
+  projectsSharing,
   accountPurge,
+  previewsSweep,
+  moderationAlert,
+  uploadTicketsSweep,
+  signupSweep,
 ]
 
 export interface CronReport {

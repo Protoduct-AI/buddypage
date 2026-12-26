@@ -6,7 +6,7 @@
 //   disconnect / connect  切る・同じ文書でつなぎ直す（本物の y-protocols の sync step 1・2）
 // テストだけが読み込む（本体からは読まない）。
 
-import { DOC_RULES } from '@app/shared'
+import { DOC_RULES, DOC_EDITOR_RULES } from '@app/shared'
 import { docModel, listTabs, tabBody } from '@app/editor'
 import { asc, eq } from 'drizzle-orm'
 import type * as Y from 'yjs'
@@ -113,7 +113,7 @@ export class Link {
     // ためていた分は、つなぎ直しの同期で送り直される（画面の手元の文書が持っている）。
     this.#captureQueue = []
     this.captured = false
-    const client = await this.scene.harness.connect(this.userId, { rules: EDITOR, doc: this.doc })
+    const client = await this.scene.harness.connect(this.userId, { rules: DOC_EDITOR_RULES, doc: this.doc })
     this.online = true
     this.attach(client)
     await this.scene.settle()
@@ -208,7 +208,7 @@ export class DocScene {
 
   /** 人を1人つなぐ（画面と同じエディター）。 */
   async join(userId = this.ids.editor, name = '人', tab = this.tabId()): Promise<Person> {
-    const client = await this.harness.connect(userId, { rules: EDITOR })
+    const client = await this.harness.connect(userId, { rules: DOC_EDITOR_RULES })
     const link = new Link(this, userId, client.doc)
     link.attach(client)
     const human = createHuman(client.doc, client.awareness, tab, name)
@@ -260,7 +260,7 @@ export async function openDocScene(
   })
   const scene = new DocScene(harness, cast, db)
   // 部屋を開く（新しい文書は、部屋がエディターの形 ＝ 空の段落1つで始める）。
-  const opener = await harness.connect(cast.owner, { rules: EDITOR })
+  const opener = await harness.connect(cast.owner, { rules: DOC_EDITOR_RULES })
   await harness.close(opener)
   return scene
 }

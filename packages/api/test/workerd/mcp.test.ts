@@ -166,6 +166,52 @@ async function seed(s: DevServer, artifactId: string, title: string, events: num
 }
 
 describe('workerd: MCP through the real Worker entry', () => {
+  test('T6 PROJECTS_MODE: off hides list_projects, project_create and move_artifact (projects_off when called); on lists them and they run', async () => {
+    const off = await connect(server)
+    const hidden = await rpc(server, off.access_token, 'tools/call', {
+      name: 'list_projects',
+      arguments: { orgId: 'x' },
+    })
+    expect(JSON.parse(toolText(hidden.body))).toMatchObject({ error: 'projects_off', status: 404 })
+    const offWho = unframe(toolText((await rpc(server, off.access_token, 'tools/call', { name: 'whoami' })).body))
+    for (const org of (offWho?.orgs ?? []) as Record<string, unknown>[]) expect('defaultFolderId' in org).toBe(false)
+    // off の一覧は30（server.ts の hideFromList が SDK の口に頼る。SDK を上げて壊れたら、ここで分かる）。
+    const offWrite = await connect(server, 'artifacts:read artifacts:write offline_access')
+    const offListed = await rpc(server, offWrite.access_token, 'tools/list')
+    const offNames = ((offListed.body?.result as { tools?: { name: string }[] } | undefined)?.tools ?? []).map(
+      (x) => x.name,
+    )
+    expect(offNames).toHaveLength(30)
+    for (const name of ['list_projects', 'project_create', 'move_artifact']) expect(offNames).not.toContain(name)
+
+    const on = await start({ PROJECTS_MODE: 'on' })
+    const t = await connect(on, 'artifacts:read artifacts:write offline_access')
+    const listed = await rpc(on, t.access_token, 'tools/list')
+    const names = ((listed.body?.result as { tools?: { name: string }[] } | undefined)?.tools ?? []).map((x) => x.name)
+    expect(names).toHaveLength(33)
+    expect(names.slice(-3)).toEqual(['list_projects', 'project_create', 'move_artifact'])
+    const who = unframe(toolText((await rpc(on, t.access_token, 'tools/call', { name: 'whoami' })).body))
+    const org = ((who?.orgs ?? []) as { id: string; defaultFolderId?: unknown }[])[0]
+    expect(org.defaultFolderId).toBeNull()
+    const made = unframe(
+      toolText(
+        (
+          await rpc(on, t.access_token, 'tools/call', {
+            name: 'project_create',
+            arguments: { orgId: org.id, name: 'Workerd project' },
+          })
+        ).body,
+      ),
+    )
+    expect(made).toMatchObject({ name: 'Workerd project', state: 'off' })
+    const projects = unframe(
+      toolText(
+        (await rpc(on, t.access_token, 'tools/call', { name: 'list_projects', arguments: { orgId: org.id } })).body,
+      ),
+    )
+    expect(((projects?.projects ?? []) as { id: string }[]).map((p) => p.id)).toContain(made?.id as string)
+  }, 120_000)
+
   test('OAuth: initialize → tools/list → reads; a refreshed token works; after revocation, 401', async () => {
     const t = await connect(server)
     await seed(server, 'doc-w1', 'Workerd plan', 3)
@@ -176,7 +222,7 @@ describe('workerd: MCP through the real Worker entry', () => {
       clientInfo: { name: 'workerd-test', version: '0' },
     })
     expect(init.status).toBe(200)
-    expect(init.body?.result).toMatchObject({ serverInfo: { version: '1.0.1' } })
+    expect(init.body?.result).toMatchObject({ serverInfo: { version: '0.3.0' } })
 
     const listed = await rpc(server, t.access_token, 'tools/list')
     expect(listed.status).toBe(200)
@@ -194,6 +240,7 @@ describe('workerd: MCP through the real Worker entry', () => {
       'doc_read',
       'doc_edit',
       'upload_image',
+      'upload_file',
       'restore_version',
       'board_create',
       'board_read',
@@ -211,6 +258,7 @@ describe('workerd: MCP through the real Worker entry', () => {
       'reply_comment',
       'ask_user',
       'find_people',
+      'set_star',
     ])
 
     // 質問のカード（T2a-10）は書く道具: 読むだけの券では出せない（本物の入口の範囲の判定）。

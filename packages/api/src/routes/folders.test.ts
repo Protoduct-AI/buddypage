@@ -101,6 +101,72 @@ test('depth checks include a moved subtree and apply on create', async () => {
   }
 })
 
+// `project_id`（いちばん上の先祖の写し。0022）は、動かす口が子孫まで書き直す。外部キーに消したときの動きが
+// 無いので、古い値が残ると、もとのいちばん上のフォルダが「外部キー」で消せなくなる。
+test('after moving an inner folder to the top, the old top folder can be deleted', async () => {
+  const t = await routeFixture()
+  const a = await t.request('POST', '/folders', { name: 'A' })
+  const { id: aId } = (await a.json()) as { id: string }
+  const b = await t.request('POST', '/folders', { name: 'B', parentId: aId })
+  const { id: bId } = (await b.json()) as { id: string }
+  const c = await t.request('POST', '/folders', { name: 'C', parentId: bId })
+  const { id: cId } = (await c.json()) as { id: string }
+  const projectOf = async (id: string) =>
+    (await t.db.select({ p: folders.projectId }).from(folders).where(eq(folders.id, id)))[0]?.p
+  expect([await projectOf(aId), await projectOf(bId), await projectOf(cId)]).toEqual([aId, aId, aId])
+
+  const moved = await t.request('PATCH', `/folders/${bId}`, { parentId: null })
+  expect(moved.status).toBe(200)
+  expect([await projectOf(bId), await projectOf(cId)]).toEqual([bId, bId])
+  const deleted = await t.request('DELETE', `/folders/${aId}`)
+  expect(deleted.status).toBe(200)
+  expect(await deleted.json()).toEqual({ id: aId, deleted: true })
+
+  // 中へ戻すと、新しい親のものになる。名前だけ変えても、変わらない。
+  const top = await seedFolder(t.db, { orgId: t.cast.orgId, createdBy: t.cast.owner })
+  expect((await t.request('PATCH', `/folders/${bId}`, { parentId: top })).status).toBe(200)
+  expect([await projectOf(bId), await projectOf(cId)]).toEqual([top, top])
+  expect((await t.request('PATCH', `/folders/${cId}`, { name: 'C2' })).status).toBe(200)
+  expect(await projectOf(cId)).toBe(top)
+})
+
+test("after several moves, every row's project_id equals its true top ancestor", async () => {
+  const t = await routeFixture()
+  let seed = 20_261_216
+  const rand = (n: number) => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+    return seed % n
+  }
+  const ids: string[] = []
+  for (let i = 0; i < 12; i++) {
+    const parentId = ids.length > 0 && rand(3) > 0 ? ids[rand(ids.length)] : null
+    const r = await t.request('POST', '/folders', { name: `F${i}`, parentId })
+    if (r.status === 200 || r.status === 201) ids.push(((await r.json()) as { id: string }).id)
+  }
+  expect(ids.length).toBeGreaterThan(8)
+  let moves = 0
+  for (let i = 0; i < 40; i++) {
+    const id = ids[rand(ids.length)] as string
+    const parentId = rand(4) === 0 ? null : (ids[rand(ids.length)] as string)
+    const r = await t.request('PATCH', `/folders/${id}`, { parentId })
+    if (r.status === 200) moves++
+    else expect(r.status).toBe(422) // 輪・深すぎ
+  }
+  expect(moves).toBeGreaterThan(10)
+  const rows = await t.db
+    .select({ id: folders.id, parentId: folders.parentId, projectId: folders.projectId })
+    .from(folders)
+    .where(eq(folders.orgId, t.cast.orgId))
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  const topOf = (id: string): string => {
+    let row = byId.get(id)
+    while (row?.parentId) row = byId.get(row.parentId)
+    return row?.id as string
+  }
+  for (const row of rows)
+    expect({ id: row.id, projectId: row.projectId }).toEqual({ id: row.id, projectId: topOf(row.id) })
+})
+
 test('deleting a nonempty folder is refused; deleting a leaf moves its documents and advances metaRev', async () => {
   const t = await routeFixture()
   const child = await seedFolder(t.db, { orgId: t.cast.orgId, createdBy: t.cast.owner, parentId: t.folder })

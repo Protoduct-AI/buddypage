@@ -22,6 +22,7 @@ import {
   orgMembers,
   orgs,
   pins,
+  recentOpens,
   roomOutbox,
   shares,
   users,
@@ -76,8 +77,10 @@ describe('the migrations create the tables of SPEC 5.2 (24), questions (T2a-10) 
   test('exactly the 28 tables', async () => {
     const db = makeDb()
     expect(await names(db, 'table')).toEqual([...schema.TABLE_NAMES].sort())
-    // 30 個め: 退会の申し込み（account_deletions。TK-5）。
-    expect(schema.TABLE_NAMES.length).toBe(30)
+    // 30 個め: 退会の申し込み（account_deletions。TK-5）。31 個め: 一覧のカードの下見（artifact_previews。TH-2）。
+    // 32 個め: エージェントの上げる券（upload_tickets。TD-6）。33 個め: 最後に開いた時刻（recent_opens。最近使ったもの）。
+    // 34〜37 個め: プロジェクト（projects・project_members・project_pins・project_invitations。SPEC_projects の T2）。
+    expect(schema.TABLE_NAMES.length).toBe(37)
   })
 
   test('the tables we did not carry over are not there', async () => {
@@ -145,6 +148,12 @@ describe('the migrations create the tables of SPEC 5.2 (24), questions (T2a-10) 
     // 0014: メールを最後に確かめた時刻（users.email_checked_at。TM-4。列を足すだけ）。
     // 0015: チームの組織（orgs.created_by・orgs.deleted_at。TK-1a。列を足すだけ）。
     // 0016: 退会（account_deletions と users.deleted_at。TK-5。表と列を足すだけ）。
+    // 0017: メールの言語の新しい列（mail_outbox.locale_v2。CHECK なし。SPEC_i18n_v01 TI-5。列を足すだけ）。
+    // 0018: 一覧のカードの下見（artifact_previews。SPEC_thumbs_v01 TH-2。表を足すだけ）。
+    // 0019: 招待メールの全体の数を数える索引（mail_outbox_purpose_created。SPEC_open_abuse_v01 TU-3。索引を足すだけ）。
+    // 0020: エージェントの上げる券（upload_tickets。TD-6。表を足すだけ）。
+    // 0021: 最後に開いた時刻（recent_opens。左のメニューの「最近使ったもの」。表を足すだけ）。
+    // 0022: プロジェクト（folders.project_id と4つの表。SPEC_projects T2。表と列を足し、最後の UPDATE だけ手で足した）。
     expect(files).toEqual([
       '0000_tables.sql',
       '0001_immutable_rows.sql',
@@ -163,6 +172,12 @@ describe('the migrations create the tables of SPEC 5.2 (24), questions (T2a-10) 
       '0014_email_checked.sql',
       '0015_team_orgs.sql',
       '0016_account_deletion.sql',
+      '0017_mail_locale.sql',
+      '0018_artifact_previews.sql',
+      '0019_mail_outbox_purpose.sql',
+      '0020_upload_tickets.sql',
+      '0021_recent_opens.sql',
+      '0022_projects.sql',
     ])
   })
 })
@@ -204,8 +219,10 @@ describe('column rules', () => {
       'oauth_consents.browser_value_hash',
       'oauth_consents.handle_hash',
       'oauth_refresh_tokens.token_hash',
+      'project_invitations.token_hash',
       'shares.link_token_enc',
       'shares.link_token_hash',
+      'upload_tickets.token_hash',
     ])
     expect((await rows(db, sql`PRAGMA table_info(api_keys)`)).map((c) => c.name)).toContain('hash')
   })
@@ -286,6 +303,7 @@ describe('foreign keys are enforced', () => {
       const thread = await seedThread(db, { artifactId, actorUserId: cast.owner })
       await seedComment(db, { threadId: thread, actorUserId: cast.owner })
       await db.insert(pins).values({ userId: cast.owner, artifactId })
+      await db.insert(recentOpens).values({ userId: cast.owner, artifactId, openedAt: NOW })
       await db.insert(events).values({ artifactId, seq: 1, type: 'version.created', payload: {}, actorVia: 'system' })
       await db.insert(roomOutbox).values({ artifactId, kind: 'access-changed', nextAttemptAt: NOW })
       await db.insert(approvals).values({
@@ -321,7 +339,17 @@ describe('foreign keys are enforced', () => {
 
     await db.delete(artifacts).where(eq(artifacts.id, cast.doc))
 
-    for (const table of [versions, attachments, shares, commentThreads, pins, events, roomOutbox, approvals]) {
+    for (const table of [
+      versions,
+      attachments,
+      shares,
+      commentThreads,
+      pins,
+      recentOpens,
+      events,
+      roomOutbox,
+      approvals,
+    ]) {
       expect(await count(table, cast.doc)).toBe(0)
       expect(await count(table, keep)).toBeGreaterThan(0)
     }
@@ -408,7 +436,7 @@ describe('unique rules', () => {
     )
   })
 
-  test('version numbers, event numbers and pins do not repeat', async () => {
+  test('version numbers, event numbers, pins and recent opens do not repeat', async () => {
     const db = makeDb()
     const cast = await seedCast(db, { now: NOW })
     await seedVersion(db, { artifactId: cast.doc, versionNo: 1 })
@@ -420,6 +448,12 @@ describe('unique rules', () => {
     )
     await db.insert(pins).values({ userId: cast.owner, artifactId: cast.doc })
     await refused(() => db.insert(pins).values({ userId: cast.owner, artifactId: cast.doc }), UNIQUE)
+    // 最後に開いた時刻は、人と文書の組に1行（開き直しは、同じ行の時刻を進める）。
+    await db.insert(recentOpens).values({ userId: cast.owner, artifactId: cast.doc, openedAt: NOW })
+    await refused(
+      () => db.insert(recentOpens).values({ userId: cast.owner, artifactId: cast.doc, openedAt: NOW + 1 }),
+      UNIQUE,
+    )
   })
 
   test('API key hashes, OAuth codes and tokens do not repeat; one code per grant; one current refresh token per grant', async () => {

@@ -18,6 +18,12 @@ const REAL_STATE = '../../.wrangler-e2e-real'
 /** 2つ目のサーバーのオリジン（中身の Worker の frame-ancestors に入れる。T2b-12）。 */
 const REAL_ORIGIN = `http://127.0.0.1:${REAL_PORT}`
 const secret = () => randomBytes(32).toString('hex')
+// プロジェクトの切り替え（R2）。`E2E_PROJECTS_MODE=on`（か off）で、本物の Worker（1〜3つ目）に `PROJECTS_MODE` を渡す。
+// 新しく置く OSS 版（ひな形は on）と同じ形で回すときに使う。無ければ渡さず、コードの既定（off。クラウド版の本番と同じ）のまま。
+const PROJECTS_MODE = process.env.E2E_PROJECTS_MODE?.trim().toLowerCase()
+if (PROJECTS_MODE !== undefined && PROJECTS_MODE !== '' && PROJECTS_MODE !== 'on' && PROJECTS_MODE !== 'off')
+  throw new Error('E2E_PROJECTS_MODE must be "on" or "off"')
+const projectsVar = PROJECTS_MODE === 'on' || PROJECTS_MODE === 'off' ? ` --var PROJECTS_MODE:${PROJECTS_MODE}` : ''
 /** 番号をずらしたときだけ、本体の URL（CSRF の守りが見る）も、ずらした番号に合わせる。 */
 const originVar = (port: number) => (SHIFT ? ` --var PUBLIC_ORIGIN:http://127.0.0.1:${port}` : '')
 // 3つ目のサーバー（T2a-5。e2e/doc-editor-real.spec.ts の、段1の文書を新しい形に変える確かめだけが使う）: 2つ目と同じ
@@ -25,6 +31,8 @@ const originVar = (port: number) => (SHIFT ? ` --var PUBLIC_ORIGIN:http://127.0.
 const CONVERT_PORT = 8799 + SHIFT
 const CONVERT_CONFIG = 'wrangler.convert.jsonc'
 const CONVERT_STATE = '../../.wrangler-e2e-convert'
+/** 3つ目のサーバーのオリジン（HTML のスライド（TG-5）の枠を立てるので、中身の Worker の frame-ancestors に入れる）。 */
+const CONVERT_ORIGIN = `http://127.0.0.1:${CONVERT_PORT}`
 // 4つ目のサーバー（TP-1。packages/content/e2e と、文書の図（T2b-12。e2e/doc-diagrams.spec.ts）が使う）: 中身の Worker
 // （ページの枠の runner と束）。本体のオリジンは、作り物（下の host-server）と、1つ目の本物の Worker（BASE）の2つ。
 // 1つ目の Worker には CONTENT_ORIGIN を渡す（殻の CSP の frame-src が、これ1つになる）。束を作ってから立てる。
@@ -67,7 +75,24 @@ export default defineConfig({
         // ページの通し（TP-5）: 4.4 の全部の行と成功の条件。ブラウザーごとに違う行（4x・7・10・13）があるので両方で。
         '**/page-guard.spec.ts',
         '**/slides-present.spec.ts',
+        '**/slides-export-real.spec.ts',
         '**/approval-slides.spec.ts',
+        // 発表者ノートと、本文の表とグラフ（TQ-12）。写真だけ Chromium。
+        '**/slides-notes.spec.ts',
+        // HTML のスライド（TG-5）: 枠の守りとキーの知らせは、ブラウザーごとに違いうるので両方で。写真だけ Chromium。
+        '**/slides-html-real.spec.ts',
+        // 文字をその場で直す（TG-6）: 枠の中の打ち方は、ブラウザーごとに違うので両方で。
+        '**/slides-inplace-real.spec.ts',
+        '**/slides-adjust-real.spec.ts',
+        // 微調整その2（TJ-5）: 色・順・足す・消す。写真だけ Chromium。
+        '**/slides-adjust-more-real.spec.ts',
+        // 枠とキー（TJ-9b）: 枠の中のキーと空の区間の打ち方は、ブラウザーごとに違うので両方で。CDP の変換の2本だけ Chromium。
+        '**/slides-struct-keys-real.spec.ts',
+        // 打ちながらの書式と貼り付け（TJ-9d）: 枠の中の打ち方と変換の動きは、ブラウザーごとに違うので両方で。CDP の変換・
+        // 2つの画面（setOffline）・型の欄との比べの3本だけ Chromium。
+        '**/slides-rule-paste-real.spec.ts',
+        // スライドの見本（TJ-6）: 土台の CSS で収まるか・anch は、描き方がブラウザーごとに違いうるので両方で。写真だけ Chromium。
+        '**/slides-templates-real.spec.ts',
         // キーボード（T2b-4）: 読むだけの欄の選び（Selection.modify）は、ブラウザーごとに動きが違いうるので Firefox でも。
         '**/keyboard.spec.ts',
         // 文書の図とグラフ（T2b-12）: 枠の守り（v07 4.4）は、ブラウザーごとに違いうるので両方で。
@@ -91,7 +116,7 @@ export default defineConfig({
       // 先に、テスト用の D1 に本体の移行を当てる（直し C の 4）。当てないと表が無く、偽の応答で止めていない要求
       // （たとえば公開リンクの画面が読む `/s/<印>`）が `no such table` で 500 になり、サーバーの記録に
       // `unhandled error` が出ていた。何度当てても同じ（当て済みの番号は飛ばす）。
-      command: `bunx wrangler d1 migrations apply DB --local --persist-to ../../.wrangler-e2e && bunx wrangler dev --local --ip 127.0.0.1 --port ${PORT} --inspector-port ${9397 + SHIFT} --persist-to ../../.wrangler-e2e --var PUBLIC_ORIGIN:${BASE} --var CONTENT_ORIGIN:${CONTENT_ORIGIN} --show-interactive-dev-session=false --log-level warn`,
+      command: `bunx wrangler d1 migrations apply DB --local --persist-to ../../.wrangler-e2e && bunx wrangler dev --local --ip 127.0.0.1 --port ${PORT} --inspector-port ${9397 + SHIFT} --persist-to ../../.wrangler-e2e --var PUBLIC_ORIGIN:${BASE} --var CONTENT_ORIGIN:${CONTENT_ORIGIN}${projectsVar} --show-interactive-dev-session=false --log-level warn`,
       cwd: './packages/api',
       url: `${BASE}/api/health`,
       reuseExistingServer: false,
@@ -100,7 +125,7 @@ export default defineConfig({
     },
     {
       // 1つ目と同じ形: 先に移行を当ててから立てる。
-      command: `rm -rf ${REAL_STATE} && bunx wrangler d1 migrations apply DB --local --config ${REAL_CONFIG} --persist-to ${REAL_STATE} && bunx wrangler dev --local --config ${REAL_CONFIG} --ip 127.0.0.1 --port ${REAL_PORT} --inspector-port ${9398 + SHIFT} --persist-to ${REAL_STATE}${originVar(REAL_PORT)} --var CONTENT_ORIGIN:${CONTENT_ORIGIN} --var SESSION_SECRET:${secret()} --var ROOM_TICKET_SECRET:${secret()} --var LINK_TOKEN_KEY:${secret()} --show-interactive-dev-session=false --log-level warn`,
+      command: `rm -rf ${REAL_STATE} && bunx wrangler d1 migrations apply DB --local --config ${REAL_CONFIG} --persist-to ${REAL_STATE} && bunx wrangler dev --local --config ${REAL_CONFIG} --ip 127.0.0.1 --port ${REAL_PORT} --inspector-port ${9398 + SHIFT} --persist-to ${REAL_STATE}${originVar(REAL_PORT)} --var CONTENT_ORIGIN:${CONTENT_ORIGIN}${projectsVar} --var SESSION_SECRET:${secret()} --var ROOM_TICKET_SECRET:${secret()} --var LINK_TOKEN_KEY:${secret()} --show-interactive-dev-session=false --log-level warn`,
       cwd: './packages/api',
       url: `http://127.0.0.1:${REAL_PORT}/api/health`,
       reuseExistingServer: false,
@@ -108,7 +133,7 @@ export default defineConfig({
       env: { CI: '1', WRANGLER_SEND_METRICS: 'false' },
     },
     {
-      command: `rm -rf ${CONVERT_STATE} && bunx wrangler d1 migrations apply DB --local --config ${CONVERT_CONFIG} --persist-to ${CONVERT_STATE} && bunx wrangler dev --local --config ${CONVERT_CONFIG} --ip 127.0.0.1 --port ${CONVERT_PORT} --inspector-port ${9399 + SHIFT} --persist-to ${CONVERT_STATE}${originVar(CONVERT_PORT)} --var SESSION_SECRET:${secret()} --var ROOM_TICKET_SECRET:${secret()} --var LINK_TOKEN_KEY:${secret()} --show-interactive-dev-session=false --log-level warn`,
+      command: `rm -rf ${CONVERT_STATE} && bunx wrangler d1 migrations apply DB --local --config ${CONVERT_CONFIG} --persist-to ${CONVERT_STATE} && bunx wrangler dev --local --config ${CONVERT_CONFIG} --ip 127.0.0.1 --port ${CONVERT_PORT} --inspector-port ${9399 + SHIFT} --persist-to ${CONVERT_STATE}${originVar(CONVERT_PORT)} --var CONTENT_ORIGIN:${CONTENT_ORIGIN}${projectsVar} --var SESSION_SECRET:${secret()} --var ROOM_TICKET_SECRET:${secret()} --var LINK_TOKEN_KEY:${secret()} --show-interactive-dev-session=false --log-level warn`,
       cwd: './e2e/fixtures',
       url: `http://127.0.0.1:${CONVERT_PORT}/api/health`,
       reuseExistingServer: false,
@@ -116,7 +141,7 @@ export default defineConfig({
       env: { CI: '1', WRANGLER_SEND_METRICS: 'false' },
     },
     {
-      command: `bun build.ts && bunx wrangler dev --local --ip 127.0.0.1 --port ${CONTENT_PORT} --inspector-port ${9396 + SHIFT} --var CONTENT_ORIGIN:${CONTENT_ORIGIN} --var 'APP_ORIGINS:${CONTENT_APP_ORIGIN} ${BASE} ${REAL_ORIGIN}' --show-interactive-dev-session=false --log-level warn`,
+      command: `bun build.ts && bunx wrangler dev --local --ip 127.0.0.1 --port ${CONTENT_PORT} --inspector-port ${9396 + SHIFT} --var CONTENT_ORIGIN:${CONTENT_ORIGIN} --var 'APP_ORIGINS:${CONTENT_APP_ORIGIN} ${BASE} ${REAL_ORIGIN} ${CONVERT_ORIGIN}' --show-interactive-dev-session=false --log-level warn`,
       cwd: './packages/content',
       // 決まったファイル以外は 404 なので、立ったかは runner で見る。
       url: `${CONTENT_ORIGIN}/runner.html`,

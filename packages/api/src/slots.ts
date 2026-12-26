@@ -1,4 +1,4 @@
-import type { CspExtras } from '@app/shared'
+import type { CspExtras, Locale } from '@app/shared'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import type { Context } from 'hono'
 import type { Identity } from './db/ensure-user'
@@ -37,7 +37,17 @@ export type SlotIdentityResult =
   | { ok: false; status: 503; reason: string }
 
 /** ログインの提供元に聞いた、確かめ済みのメール（`readVerifiedEmail`）。`reason` は決まった短い印（値を入れない）。 */
-export type SlotEmailResult = { ok: true; email: string | null } | { ok: false; reason: string }
+export type SlotEmailResult = { ok: true; email: string | null; profile?: SlotProfile } | { ok: false; reason: string }
+
+/**
+ * 同じ問い合わせで読んだ、その人の名前と絵（K12。印に名前・絵の無いログインのため。`readVerifiedEmail` の答えに付けてよい）。
+ * 付けたときは、行の名前と絵をこの値に替える（null は「無い」＝空にする）。付けなければ、行の名前と絵は変えない。
+ * `avatarUrl` は、差し込む側が受ける先（ホスト）を確かめた https の URL だけを入れる。
+ */
+export interface SlotProfile {
+  name: string | null
+  avatarUrl: string | null
+}
 
 /** ログインの提供元の側の利用者を消した結果（`deleteUser`）。`reason` は決まった短い印（値を入れない）。 */
 export type SlotDeleteResult = { ok: true } | { ok: false; reason: string }
@@ -104,6 +114,27 @@ export interface HoldNotice {
 export type ReportResult = 'accepted' | 'limited' | 'invalid'
 
 /**
+ * 運営あての知らせのメール1通（SPEC_open_abuse_v01 の 9.1。`ModerationSlot.alert`）。宛先は配置の設定（`OPS_ALERT_TO`）だけ。
+ * 送り元は本体の `MAIL_FROM`（差し込む側は選べない）。
+ */
+export interface AlertMail {
+  to: string
+  subject: string
+  text: string
+  html: string
+}
+
+/** 1通を送った結果。`code` は送る口の断りの印（`E_…`）か、宛先の形が悪い `bad_recipient`。 */
+export type AlertSendResult = { ok: true } | { ok: false; code: string }
+
+/**
+ * 本体のメールの様子（知らせを送れるか）。`ready` のときだけ `send` が渡る。`off` は `MAIL_PROVIDER=none`、
+ * `unavailable` は使えない設定、`paused` はメール全体が止められている間（`mail_state.paused_reason`）。
+ * 1日の上限で待っている間（`hold_until`）は `ready`（確かめ済みの宛先への送信は、1日の上限に数えない。13章 B1）。
+ */
+export type AlertMailState = 'ready' | 'off' | 'unavailable' | 'paused'
+
+/**
  * 運営の止めと通報（TK-4。クラウド版が答える）。本体は、公開リンク（routes/public.ts）と、共有を広げる経路
  * （routes/shares.ts・routes/invitations.ts）と、共有の一覧だけが読む（lib/moderation.ts）。**権限の判定（authz）は読まない。**
  * 無ければ（OSS 版）、何も読まない・止めない。通報の口（`POST /s/~/report`）も無い（404）。
@@ -155,6 +186,32 @@ export interface ModerationSlot {
    * 期限・ごみ箱・組織の設定）は、いつもどおり効く（持ち主が公開をやめたものは、運営にも見えない）。
    */
   openReviewGrant(env: Readonly<Record<string, unknown>>, grant: string, now: number): Promise<string | null>
+  /**
+   * 運営に、通報が入ったことをメールで知らせる（SPEC_open_abuse_v01 の 9.1。**無くてもよい**。無い配置では呼ばない）。
+   * 本体の定期実行（`cron/moderation-alert.ts`。毎分。書き込み止めの間は呼ばない）が呼ぶ。`send` は1通を送る関数
+   * （`mail` が `ready` のときだけ。ほかは null）。知らせる・知らせない、文、二重に送らない決まりは、差し込む側が持つ。
+   * 投げても、ほかの定期の処理とメールの送信は止まらない（その処理の失敗として記録に残る）。
+   */
+  alert?(input: {
+    env: Readonly<Record<string, unknown>>
+    db: DrizzleD1Database
+    now: number
+    mail: AlertMailState
+    send: ((mail: AlertMail) => Promise<AlertSendResult>) | null
+    /** 過去 24 時間に入れた招待メールの数と、全体の上限（`MAIL_CAPS.invitesPerDay`。無ければ null）。運営の画面に出すため（TU-3）。数えられなかった回は無い。 */
+    invites?: { last24h: number; cap: number | null }
+  }): Promise<void>
+  /**
+   * その利用者を、運営が無効にしているか（SPEC_open_abuse_v01 の TU-2・6章。**無くてもよい**。無い配置では呼ばない）。
+   * 本体は、無効の人（`is_active = 0`）のセッションの要求でだけ呼ぶ（auth/person.ts。有効な人の要求では呼ばない）。
+   * 止めていれば理由の言葉と申し立ての宛先（本体は 403 `account_suspended` で返す）。無ければ null（今までどおり 401、
+   * または退会の猶予の答え）。投げたら、本体は「確かめられない」として 503 で断る（入れない側）。
+   */
+  accountHold?(input: {
+    env: Readonly<Record<string, unknown>>
+    db: DrizzleD1Database
+    userId: string
+  }): Promise<HoldNotice | null>
 }
 
 /**
@@ -166,7 +223,11 @@ export interface ModerationSlot {
  * - `email()` は、ログインの提供元が確かめたメール（本体が `readVerifiedEmail` で聞いて、小文字にしたもの）。無ければ null。
  *   要るときだけ呼ぶ（門を外した配置は呼ばない。だから、提供元に聞けなくても、今までどおり申し込める）。聞けなければ投げる。
  * - false なら、本体は利用者の行も組織も作らずに、403 `signup_closed` で断る（答えは、どの理由でも同じ）。
+ * - 'limited' なら、同じように何も作らずに、429 `signup_limited` で断る（短い間に登録が多すぎる。待てば入れる。TU-6）。
  * - 投げたら、本体は「確かめられない」として 503 で断る（入れない側）。
+ * - `client` は接続元（`CF-Connecting-IP`。無ければ null）、`person` は本人の印（提供元と、その ID）。**そのまま保存・記録しない**。
+ * - 同じ人の並んだ要求では、その数だけ呼ぶ。
+ * - `sweep` は、毎時の定期の処理（cron/signup-sweep.ts）が呼ぶ。門が自分の表の古い行を消す（無くてもよい）。
  * - **答えに、ほかの利用者の有無を使わない**（その人自身のメールと、配置の設定と、招待だけで決める）。
  * 無ければ（OSS 版）、だれでも入れる（今までどおり）。
  */
@@ -175,8 +236,11 @@ export interface SignupGateSlot {
     env: Readonly<Record<string, unknown>>
     db: DrizzleD1Database
     email(): Promise<string | null>
+    client: string | null
+    person: string
     now: number
-  }): Promise<boolean>
+  }): Promise<boolean | 'limited'>
+  sweep?(input: { env: Readonly<Record<string, unknown>>; db: DrizzleD1Database; now: number }): Promise<void>
 }
 
 /** 組織の契約の要約（課金の画面に出す。秘密・外の ID は入れない）。本体は形を確かめ直す。 */
@@ -193,8 +257,14 @@ export interface BillingSummary {
   periodEnd: number | null
   /** 請求の画面を開けるか（支払いの相手が作ってあるか）。 */
   hasAccount: boolean
-  /** 申し込める有料プラン（並びの順）。 */
+  /** 申し込める有料プラン（並びの順）。運営が割り当てた組織（`assigned`）では空。 */
   plans: string[]
+  /**
+   * プランを運営が割り当てたか（クラウド版の `PLAN_ASSIGNMENTS` に、無料でない読めるプランがある）。true なら、画面は
+   * 申し込みのボタンを出さず、申し込み（checkout）は 409 `plan_assigned` で断る。前からの契約の請求の画面（解約など）は
+   * そのまま開ける。省いてよい（無ければ false。前からの差し込みは変えなくてよい）。
+   */
+  assigned?: boolean
 }
 
 /** 外の支払いの画面への行き先。`url` は https だけ（本体が確かめる）。`code` は決まった短い印。 */
@@ -206,6 +276,7 @@ export type BillingRefusal =
   | 'unavailable' // 支払いの仕組みにつながらない（503）
   | 'invalid_plan' // 申し込めないプラン（400）
   | 'already_subscribed' // もう契約がある（409。変更は請求の画面で）
+  | 'plan_assigned' // 運営がプランを割り当てた組織（409。払うものが無い。外の支払いの仕組みを呼ばない）
   | 'no_account' // 請求の画面に出すものが無い（404）
 
 /**
@@ -234,12 +305,19 @@ export interface BillingSlot {
     plan: string
     /** 席の数（チームのプラン。組織のメンバー以上の人の数。本体が数える）。 */
     seats: number
+    /**
+     * 画面の言語（一覧の 10 個のどれか。本体が確かめる）。外の支払いの画面と、領収書の言語に使う。
+     * 無ければ（古い画面・知らない言語）、差し込みの側は言語を決めない（外の画面がブラウザーの言語で出す）。
+     */
+    locale?: Locale
     now: number
   }): Promise<BillingRedirect>
   portal(input: {
     env: Readonly<Record<string, unknown>>
     db: DrizzleD1Database
     orgId: string
+    /** 画面の言語（checkout と同じ）。 */
+    locale?: Locale
     now: number
   }): Promise<BillingRedirect>
   receive(input: {
@@ -324,7 +402,19 @@ export interface TermsDocument {
   url: string
   /** 前の版から変わった所の短いまとめ（`updated` のときに画面に出す）。無ければ null。 */
   changes: string | null
+  /**
+   * 英語の参考訳（i18n の仕様 4.2 A10・4.4 G2）。日本語でない画面は、題と「変わった所」をこちらから出し、両方の道へリンクする。
+   * 同意を記録する版は、いつも `version`（正本の版）。無ければ、項目ごと無い。
+   */
+  reference?: TermsReference
   state: TermsState
+}
+
+/** 同意を聞く文の英語の参考訳（文字だけ。道は同じオリジンの `/legal/en/<名前>` だけ）。 */
+export interface TermsReference {
+  title: string
+  url: string
+  changes: string | null
 }
 
 /** 同意を受けた結果。`outdated` は、送られた版が今の版と違う（画面を開いている間に版が上がった）。 */
@@ -396,8 +486,14 @@ export function installSlots(slots: Slots): void {
       'installSlots: a moderation slot must have linkHold, sharingHold, orgHold, receiveReport and openReviewGrant',
     )
   }
+  if (moderation && moderation.alert !== undefined && typeof moderation.alert !== 'function') {
+    throw new Error('installSlots: moderation.alert must be a function')
+  }
   if (slots.signup && typeof slots.signup.admit !== 'function') {
     throw new Error('installSlots: a signup gate slot must have admit')
+  }
+  if (slots.signup && slots.signup.sweep !== undefined && typeof slots.signup.sweep !== 'function') {
+    throw new Error('installSlots: signup.sweep must be a function')
   }
   const billing = slots.billing
   if (

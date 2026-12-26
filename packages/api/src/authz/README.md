@@ -27,7 +27,7 @@ artifacts.patch('/artifacts/:id', async (c) => {
 
 ## 2. 入口の一覧
 
-どれも、**D1 への問い合わせは1回**（`db.batch` 1つ。文は7つで、人数・個数によらない）。
+どれも、**D1 への問い合わせは1回**（`db.batch` 1つ。文は10で、人数・個数によらない）。
 
 | 入口                                                                            | 使う所                                          | 中身                                                                                                           |
 | ------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -36,14 +36,16 @@ artifacts.patch('/artifacts/:id', async (c) => {
 | `authorizeMany(db, person, artifactIds, action, now?)`                          | まとめて判定したい所                            | 1人 × 何個でも。答えは ID ごとの `Map`（無い ID も「できない」で入る）                                         |
 | `roomAccess(db, artifactId, userIds, now?)`                                     | 部屋（T1-4a）。つなぐとき・聞き直すとき         | 何人でも × 1つ。答えは `Map<userId, { role, canEdit, canComment, expiresAt }>`。**入っていない人は、権限なし** |
 | `authorizeOrg(db, person, orgId, action, now?)`                                 | 組織の操作（T1-10、T1-5a のフォルダと「作る」） | メンバー、外部共有のオンオフ、監査の記録、フォルダ、作る                                                       |
+| `authorizeFolder(db, person, folderId, action, now?)`                           | フォルダ・プロジェクトの操作（SPEC_projects）   | プロジェクトそのもの、またはその中のフォルダ。答えに `projectId`・`projectState`・`projectRole` が付く         |
 | `authorizeOwnershipTransfer(db, person, orgId, { fromUserId, toUserId }, now?)` | メンバーを外す・ゲストに替える（T1-10）         | セッションの管理者か、移す先が有効なメンバーかを判定                                                           |
 | `authorizeAccount(db, person, action, now?)`                                    | 自分のアカウントの操作（T1-8a3、T1-8a1）        | API キー、つないだエージェント、`whoami`                                                                       |
 | `authorizeLink(db, linkTokenHash, now?)`                                        | 公開リンク（T1-6a の `/s/:token`）              | 通ったら `{ artifactId, versionNo }`。**その版と、その版の添付だけ**を返してよい                               |
 | `visibleArtifacts(person, now, action?)`                                        | 一覧・検索（T1-5a、T1-8a2）                     | 一覧の問い合わせに足す条件と、役割の列（下の 5章）                                                             |
 | `ownedTrashWhere(person, now)`                                                  | ごみ箱の一覧（T1-5a）                           | 自分が持ち主の、ごみ箱の中のもの                                                                               |
 | `denyResponse(decision)`                                                        | 断るとき                                        | `{ status, body }`（SPEC 6.1 の `{ error, message, fix }`）                                                    |
+| `folderDenyResponse(decision)`                                                  | フォルダの判定で断るとき                        | `denyResponse` と同じ。共有が止まっている間にできない操作だけ 409 `project_paused`                             |
 
-純粋な関数（`decideArtifact`、`decideOrg`、`decideAccount`、`decideLink`）と材料集め（`collectFacts`、`collectLinkFacts`）も出してある。自分の batch に相乗りさせたいときは `collectFacts(db, query, ...自分の文)` で材料を取り、`decide…(facts, …)` に渡す。
+純粋な関数（`decideArtifact`、`decideFolder`、`decideOrg`、`decideAccount`、`decideLink`）と材料集め（`collectFacts`、`collectLinkFacts`）も出してある。自分の batch に相乗りさせたいときは `collectFacts(db, query, ...自分の文)` で材料を取り、`decide…(facts, …)` に渡す。
 
 `person` は、`c.get('person')`（`src/types.ts` の `Person`）をそのまま渡す。組織は渡さない（判定が、所属から引く）。
 
@@ -55,7 +57,7 @@ artifacts.patch('/artifacts/:id', async (c) => {
 
 | 役割             | 操作                                                                                                                                                                                                                                                                                                            |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 閲覧から         | `artifact.read`（読む）、`artifact.export`（書き出す）、`version.read`（版の写しとその添付）、`version.list`（版の履歴）、`room.connect`（部屋につなぐ）、`artifact.duplicate`（複製）、`artifact.pin`（ピン留め）                                                                                              |
+| 閲覧から         | `artifact.read`（読む）、`artifact.export`（書き出す）、`version.read`（版の写しとその添付）、`version.list`（版の履歴）、`room.connect`（部屋につなぐ）、`artifact.duplicate`（複製）、`artifact.star`（スター。前の名前は `artifact.pin`）                                                                    |
 | コメントから     | `comment.read`、`comment.write`（書く・開き直す・直す・消す・反応）、`comment.answer`（返信・解決。範囲は `artifacts:write` か `comments:reply`。T2b-2）、`comment.send_to_agent`（段2a）                                                                                                                       |
 | 編集から         | `content.edit`（本文）、`version.create`（版を写す）、`version.restore`（復元）、`events.read`（出来事）                                                                                                                                                                                                        |
 | オーナーだけ     | `meta.rename`（題）、`meta.move`（フォルダ）、`share.view`（共有の一覧）、`share.narrow`（狭める）、`share.widen`（広げる）、`artifact.trash`（ごみ箱へ）、`artifact.restore`（戻す）、`artifact.purge`（完全に消す）、`comment.moderate`（ほかの人のコメントを消す。人だけ。T2a-8）、`approval.decide`（承認） |
@@ -65,13 +67,33 @@ artifacts.patch('/artifacts/:id', async (c) => {
 
 組織の役割（`OrgRole`）は、弱い順に `guest`・`member`・`admin`・`owner`。「メンバー以上か」は `isOrgMember(role)`、「管理者か」は `isOrgAdmin(role)`。
 
+プロジェクトとフォルダに対する操作（`ProjectAction`。SPEC_projects v07 の 9.1・5.3・5.5。表は `PROJECT_ACTION_RULES`、役割は `canProjectRole(role, action)`）:
+
+| 役割（`ProjectRole`） | 操作                                                                                                                                                                                     |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 閲覧から              | `project.read`（名前・中のフォルダ）、`project.members.read`（メンバーの一覧。ゲストは不可）                                                                                             |
+| 編集から              | `project.items.add`、`project.folder.create`・`rename`・`move`・`delete`、`project.pins.manage`（ゲストも可）                                                                            |
+| 管理だけ              | `project.update`（名前と説明）、`project.share`（「メンバーと使う」）、`project.widen`（広げる）、`project.narrow`（狭める）、`project.items.remove`（人の項目を外す）、`project.delete` |
+| 組織の管理者だけ      | `project.manager.appoint`（管理の人が居なくなったときだけ。プロジェクトのメンバーでも、メンバーでなくてもよい。止まっている間もできる）                                                  |
+
+- `organize`（整理だけのプロジェクトでの道の決まり）がある操作は、整理だけのプロジェクトで、組織のメンバーならだれでもできる（今のフォルダと同じ）。`organize` が `null` の操作は 403（`detail` は `project_not_shared`）。
+- `guest` が false の操作は、ゲストのメンバーには 403（`guest_not_allowed`）。
+- `paused` が false の操作は、共有が止まっている間、`outcome: 'project_paused'`（409）。
+- 道（API キーと OAuth）の決まりは、プロジェクトの形で選ぶ（SPEC_projects v07 の 5.3 の道の表）。
+  - 整理だけ: `organize` の決まり。中のフォルダを作る・名前を替える・動かす・消す、名前と説明を直す（`project.update`）、プロジェクトを消すは、今の `folder.manage` と同じ（`artifacts:write` で通る。成功の条件 24）。「メンバーと使う」（`project.share`）は人だけ。
+  - 共有（止まっている間も）: 決まりの上に持つ `scope`・`apiKey`・`oauth`。読むことと項目を入れることは範囲で通す（入れるときの承認は、置き場を知る口が決める）。形を変える操作（`project.update`、中のフォルダの4つ、`project.delete`）とそれ以外は人だけ（403 `session_required`）。
+  - `viaRulesOf(action)` は、プロジェクトの操作には共有のときの決まり（厳しいほう）を返す。
+
 自分のアカウントに対する操作（`AccountAction`）: `api_key.manage`、`oauth_grant.manage`（人だけ）。`account.read`（どの道でも）。
 
 **自分の作業に要る操作が表に無いとき**は、近い言葉で代用せず、止めて知らせる（表は `roles.ts`。T1-3 が持つ）。
 
 ## 4. 判定の決まり（知っておくこと）
 
-- **役割**は、持ち主（オーナー）か、生きている共有（利用者あて・組織の全員あて）のいちばん強いもの。取り消した共有・期限の切れた共有は数えない。
+- **役割**は、持ち主（オーナー）か、生きている共有（利用者あて・組織の全員あて）か、**入っているプロジェクトの役割**の、いちばん強いもの。取り消した共有・期限の切れた共有は数えない。
+- **プロジェクトの役割**（SPEC_projects 5章）: 項目の置き場のフォルダの `project_id`（いちばん上の先祖の写し）が指すプロジェクトが、`shared_at` が入っていて `paused_at` が空のときだけ数える。メンバーの役割（外されていないもの）と「組織の全員」の役割（`projects.org_role`。**ゲストには当てない**）の強いほう。`manager` は項目に対しては `editor`。期限は無い（プロジェクトの役割のほうが強いか同じなら、`expiresAt` は null）。フォルダの組織か、`project_id` が指すいちばん上のフォルダの組織が、項目の組織と違えば、数えない（フォルダの判定でも、いちばん上のフォルダが別の組織なら、整理だけとして扱う）。`project_id` が空のフォルダ（移行の後に口がまだ書いていないもの）も数えない。
+- **共有が止まっている間**（`paused_at`）は、プロジェクトの役割を項目に数えない。持ち主と、1件ずつ共有された人は、その権利のまま。フォルダの判定では役割を数えるが、広げる・足す操作は 409 `project_paused`。
+- **共有のプロジェクトのフォルダ**は、役割が無い人には無いフォルダと同じ 404（メンバーでない組織の管理者も。管理者は、管理の人が居なくなったときに `project.manager.appoint` だけができる）。**外部共有がオフの間のゲストには、プロジェクトの中の項目もフォルダも、何も見えない**（404）。
 - **役割を持つには、その文書・ボードの組織に、今、所属していること**（メンバー以上か、ゲスト）。外した人（`org_members.removed_at`）は、持ち主でも共有があっても、何もできない。
 - **ゲスト（組織の外の人。`org_members.role` が `guest`）に効くのは、その人あて（指名）の共有だけ**（SPEC 9.1）。「組織の全員」あての共有は効かない。持ち主にもならない（ゲストが持ち主の行があっても、役割にしない）。組織に対する操作は、1つもできない。**組織の外部共有がオフの間は、ゲストは何もできない**（公開リンクと一緒に止まる。答えは、無い文書と同じ 404。オンに戻すと再開する）。
 - **ゲストと複製**（T1-5a の条件）: ゲストは `artifact.duplicate`（閲覧以上）ができる。でも、その組織で `artifact.create` はできない。**複製の行き先は、自分が作れる組織だけ**（行き先の組織に `authorizeOrg(…, 'artifact.create')` を通す。元の文書の組織に、ゲストの写しを作らない）。
@@ -134,7 +156,7 @@ const rows = await db
 - 役割の列（`visible.role`）は、`owner`／`editor`／`commenter`／`viewer`。「自分のもの」は `owner`、「共有されたもの」はそれ以外。
 - ごみ箱の一覧は `ownedTrashWhere(person, now)`。
 - API キー・OAuth からの一覧では、鍵・許可の行も、同じ問い合わせの中で確かめる。**判定が行ごと断る鍵・許可（取り消し、期限切れ、持ち主やクライアントの違い、読めない欄、知らない言葉・その道で持てない言葉が混ざった範囲）は、一覧でも、何も出ない。**
-- この条件は、判定（`access.ts`）と同じ決まりを SQL で書いたもの。2つが同じ答えになることを、`list.test.ts` が、でたらめに作った場面（1万マスあまり）で見張っている。**決まりを変えるときは、`access.ts` の `effectiveRole` と `resolve.ts` の `artifactRoleSql` を一緒に変える。**
+- この条件は、判定（`access.ts`）と同じ決まりを SQL で書いたもの。2つが同じ答えになることを、`list.test.ts` が、でたらめに作った場面（1万マスあまり。深さ 8 までのフォルダの木、共有前・停止中・共有中のプロジェクト、外されたメンバー・ゲスト・知らない役割の言葉、別の組織のプロジェクトを指す `project_id` を含む。最後のものは、空にしてもだれの一覧も変わらないことも見る）で見張っている。プロジェクトの役割は `projectRankSql`（`effectiveRole` の `projectItemRole` と同じ決まり）。**決まりを変えるときは、`access.ts` の `effectiveRole` と `resolve.ts` の `artifactRoleSql` を一緒に変える。**
 
 ## 7. 部屋（T1-4a）
 
@@ -169,16 +191,16 @@ await db.insert(comments).values({ threadId, body, ...actorOf(c.get('person')) }
 
 ## 10. ファイル
 
-| ファイル                          | 中身                                                                                           |
-| --------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `index.ts`                        | 入口（ここだけを読み込む）                                                                     |
-| `access.ts`                       | 判定。純粋な関数だけ（データベースも時計も読まない）                                           |
-| `resolve.ts`                      | 材料集め（1回の問い合わせ）と、一覧用の条件                                                    |
-| `matrix.test.ts`                  | SPEC 9.1 の表（役割 × 操作（ゲストの4列を含む10列）、道 × 操作、組織の役割 × 操作）を1マスずつ |
-| `access.test.ts`                  | 純粋な関数（期限・取り消し・脱退・ごみ箱・無効・鍵と許可・存在を漏らさない・公開リンク）       |
-| `resolve.test.ts`                 | 問い合わせが1回であること、今の行を読むこと、公開リンク                                        |
-| `list.test.ts`                    | 一覧の条件が、判定と同じ答えになること                                                         |
-| `shares.test.ts`、`roles.test.ts` | Glance から戻したテスト（共有の役割、受け取る言葉）                                            |
+| ファイル                          | 中身                                                                                                                                                  |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.ts`                        | 入口（ここだけを読み込む）                                                                                                                            |
+| `access.ts`                       | 判定。純粋な関数だけ（データベースも時計も読まない）                                                                                                  |
+| `resolve.ts`                      | 材料集め（1回の問い合わせ）と、一覧用の条件                                                                                                           |
+| `matrix.test.ts`                  | SPEC 9.1 の表（役割 × 操作（ゲストの4列を含む10列）、道 × 操作、組織の役割 × 操作）と、SPEC_projects 9.1 の表（プロジェクトの役割 × 操作）を1マスずつ |
+| `access.test.ts`                  | 純粋な関数（期限・取り消し・脱退・ごみ箱・無効・鍵と許可・存在を漏らさない・公開リンク・プロジェクトの役割とフォルダ）                                |
+| `resolve.test.ts`                 | 問い合わせが1回であること、今の行を読むこと、公開リンク                                                                                               |
+| `list.test.ts`                    | 一覧の条件が、判定と同じ答えになること                                                                                                                |
+| `shares.test.ts`、`roles.test.ts` | Glance から戻したテスト（共有の役割、受け取る言葉）                                                                                                   |
 
 初めて入った人を入れる `ensureUser`（T1-2a）と、`db/` のほかの部品（D1 のつなぎ、「だれがしたか」、ハッシュ、種まき）の手引きは `../db/README.md`。
 

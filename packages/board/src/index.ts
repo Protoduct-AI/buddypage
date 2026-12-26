@@ -9,6 +9,7 @@ export type {
   BoundRef,
   FlowStepInput,
   FlowUnit,
+  IconName,
   LayoutHint,
   NoteColor,
   NoteInput,
@@ -75,6 +76,7 @@ export {
   wrapText,
 } from './measure'
 export { FONT_SOURCES_SHA256 } from './font-metrics.generated'
+export { BOARD_ICON_NAMES, ICON_SOURCE_VERSION, iconElements, iconStrokeCount, isIconName } from './icons'
 export { BoardRequestError, type BoardRequestErrorCode, checkBoardRequest } from './request'
 export { type LayoutOptions, type LayoutResult, layoutBoard, type PlacedUnit, SIZES } from './layout'
 export { EDIT_OPS, type EditOp, type EditPlan, findFreeSpot, type OpReport, type Placement, planEdit } from './edit'

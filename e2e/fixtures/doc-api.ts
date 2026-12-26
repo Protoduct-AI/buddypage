@@ -1,4 +1,5 @@
-import type { Page, Route, WebSocketRoute } from '@playwright/test'
+import { type BrowserContext, expect, type Page, type Route, type WebSocketRoute } from '@playwright/test'
+import { storageKey } from '../../packages/shared/src/product'
 import { createRoomRelay, type RelayOptions, type RoomRelay } from '../../packages/web/src/doc/room-relay'
 
 // 空の文書・空のボードのブラウザーのテスト（T1-9）用の、手元だけの API と部屋。
@@ -27,7 +28,7 @@ export interface SharedArtifact {
     title: string
     folderId: null
     owner: { id: string; name: string; avatarUrl: null }
-    pinned: boolean
+    starred: boolean
     metaRev: number
     currentVersion: number
     url: string
@@ -95,7 +96,7 @@ export function sharedArtifact(
       title: '',
       folderId: null,
       owner: { id: OWNER.id, name: OWNER.name, avatarUrl: null },
-      pinned: false,
+      starred: false,
       metaRev: 1,
       currentVersion: 1,
       url: `http://127.0.0.1:8797/${kind === 'doc' ? 'd' : 'b'}/${id}`,
@@ -214,8 +215,14 @@ export async function openAs(page: Page, shared: SharedArtifact, person: Person)
     const url = new URL(request.url())
     // 画面が描く前に読む設定（ログインの提供元。web/src/lib/login.ts）は、本物の Worker に聞く（直し H）。
     if (url.pathname === '/api/config') return route.continue()
+    // 開いた印（左のメニューの「最近使ったもの」）。本物は 204（routes/artifacts.ts）。
+    if (route.request().method() === 'PUT' && /^\/api\/artifacts\/[^/]+\/opened$/.test(url.pathname)) {
+      return route.fulfill({ status: 204 })
+    }
     const method = request.method()
     const path = url.pathname
+    // 画面の言語をメールの言語として伝える（TI-5。web/src/lib/mail-locale.ts）。受けるだけ。
+    if (path === '/api/notifications/mail' && route.request().method() === 'PUT') return json(route, { ok: true })
     if (path === '/api/me') {
       return json(route, {
         user: { id: person.id, name: person.name, email: `${person.id}@example.com`, avatarUrl: null },
@@ -326,4 +333,25 @@ export function editorText(page: Page): Promise<string> {
     const blocks = Array.from(copy.children)
     return blocks.length > 0 ? blocks.map((b) => b.textContent ?? '').join('\n') : (copy.textContent ?? '')
   })
+}
+
+/**
+ * 文書の書式の帯（上）は既定で閉じる（2026-12-06。web/src/lib/format-bar.ts）。帯の中のボタンを試す画面は、
+ * 開いた形から始める（この端末で開いたことにする）。既定で閉じることと開け閉めは e2e/doc-format-bar.spec.ts。
+ */
+export async function keepFormatBarOpen(target: BrowserContext | Page) {
+  await target.addInitScript((key) => {
+    try {
+      localStorage.setItem(key, 'open')
+    } catch {
+      /* 保存が使えない画面（about:blank など）では何もしない */
+    }
+  }, storageKey('format-bar'))
+}
+
+/** 上の帯の「書式の道具」のボタンで、閉じた書式の帯を開く（人の操作と同じ）。 */
+export async function openFormatBar(page: Page) {
+  const button = page.getByRole('button', { name: '書式の道具' })
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click()
+  await expect(page.getByRole('toolbar', { name: '文書の道具' })).toBeVisible()
 }

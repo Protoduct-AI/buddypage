@@ -1,6 +1,8 @@
 // 中身の Worker（SPEC v07 4.1・4.2）。**決まったファイルとヘッダーだけを配る。**
 //
-// - 配るのは `/runner.html` と、`/lib/<名前>.<中身の印>.js`（runner・react・sucrase・mermaid）だけ。ほかの道は全部 404。
+// - 配るのは `/runner.html`、`/pdf.html`、`/slide.html`、`/lib/<名前>.<中身の印>.js`（runner・react・sucrase・mermaid・
+//   pdfjs・pdfjs-worker・slide）と、pdf.js の付属のファイル（`/pdfjs/…`。src/pdf/files.ts の一覧のものだけ）と、書体
+//   （`/fonts/v<番号>/…`。src/slide/fonts.ts の形で、組む時に写したものだけ）。ほかの道は全部 404。
 //   ファイルは静的ファイルの束ね（ASSETS。`dist/public`）から読む。静的ファイルの層は、いつもこの Worker が先に受ける
 //   （wrangler.jsonc の `run_worker_first: true`）。
 // - 利用者のデータは通らない。ログイン・cookie・D1・R2・KV のつなぎを持たない。依頼のヘッダーをログに残さない
@@ -9,15 +11,30 @@
 // - 設定がおかしい（config.ts）・依頼の宛先が CONTENT_ORIGIN でないときは、断る。
 
 import { type ContentEnv, readConfig } from './config'
-import { libHeaders, plainHeaders, runnerHeaders } from './headers'
+import {
+  fontHeaders,
+  libHeaders,
+  pdfHeaders,
+  pdfjsAssetHeaders,
+  plainHeaders,
+  runnerHeaders,
+  slideHeaders,
+} from './headers'
+import { pdfjsAssetPaths } from './pdf/files'
+import { PDF_PATH } from './pdf/protocol'
 import { RUNNER_PATH } from './protocol'
+import { FONT_PATH } from './slide/fonts'
+import { SLIDE_PATH } from './slide/protocol'
 
 /** 配る束の名前。 */
-export const LIB_NAMES = ['runner', 'react', 'sucrase', 'mermaid'] as const
+export const LIB_NAMES = ['runner', 'react', 'sucrase', 'mermaid', 'pdfjs', 'pdfjs-worker', 'slide'] as const
 export type LibName = (typeof LIB_NAMES)[number]
 
 /** 束の道: `/lib/<名前>.<中身の SHA-256 の頭 16 字>.js`。 */
 export const LIB_PATH = new RegExp(`^/lib/(${LIB_NAMES.join('|')})\\.[0-9a-f]{16}\\.js$`)
+
+/** pdf.js の付属のファイルの道（一覧で固定。src/pdf/files.ts）。 */
+export const PDFJS_ASSET_PATHS: ReadonlySet<string> = new Set(pdfjsAssetPaths())
 
 const text = (status: number, body: string, extra?: Record<string, string>) => {
   const headers = plainHeaders()
@@ -60,7 +77,12 @@ export async function handle(request: Request, env: ContentEnv): Promise<Respons
   if (url.search !== '' || request.url.split('#')[0]?.includes('?')) return notFound()
 
   if (url.pathname === RUNNER_PATH) return serveAsset(request, env, RUNNER_PATH, runnerHeaders(config.config))
+  if (url.pathname === PDF_PATH) return serveAsset(request, env, PDF_PATH, pdfHeaders(config.config))
+  if (url.pathname === SLIDE_PATH) return serveAsset(request, env, SLIDE_PATH, slideHeaders(config.config))
   if (LIB_PATH.test(url.pathname)) return serveAsset(request, env, url.pathname, libHeaders())
+  if (PDFJS_ASSET_PATHS.has(url.pathname))
+    return serveAsset(request, env, url.pathname, pdfjsAssetHeaders(url.pathname))
+  if (FONT_PATH.test(url.pathname)) return serveAsset(request, env, url.pathname, fontHeaders(url.pathname))
   return notFound()
 }
 

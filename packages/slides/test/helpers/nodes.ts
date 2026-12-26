@@ -75,26 +75,26 @@ function inline(r: () => number, kind: SlotKind): DocNode[] {
   const n = Math.floor(r() * 4)
   for (let i = 0; i < n; i++) {
     const x = r()
-    if (x < 0.1 && out.length > 0) out.push(br)
+    if (x < 0.1 && out.length > 0 && kind !== 'notes') out.push(br)
     else {
       const marks: DocMark[] = []
       if (r() < 0.25) marks.push(B)
       if (r() < 0.2) marks.push(I)
       if (r() < 0.1) marks.push(L(r() < 0.5 ? 'https://example.com/a?b=1' : 'mailto:a@example.com'))
       // コードは、ほかの書式と重ねない（文書の Markdown でも、コードの中の書式は書けない）。
-      if (marks.length === 0 && r() < 0.1) marks.push(C)
+      if (marks.length === 0 && kind !== 'notes' && r() < 0.1) marks.push(C)
       out.push(t(text(r), ...marks))
     }
   }
   return out
 }
 
-function list(r: () => number, level: number): DocNode {
+function list(r: () => number, level: number, kind: SlotKind = 'text'): DocNode {
   const items: DocNode[] = []
   const n = 1 + Math.floor(r() * 3)
   for (let i = 0; i < n; i++) {
-    const content = [para(...inline(r, 'text'))]
-    if (level < 2 && r() < 0.3) content.push(list(r, level + 1))
+    const content = [para(...inline(r, kind))]
+    if (level < 2 && r() < 0.3) content.push(list(r, level + 1, kind))
     items.push(item(...content))
   }
   return r() < 0.5 ? bullets(...items) : numbered(...items)
@@ -110,6 +110,6 @@ function rawSlot(r: () => number, kind: SlotKind): DocNode[] {
   if (kind === 'image') return r() < 0.2 ? [] : [image(ATTACH, r() < 0.5 ? null : text(r))]
   const out: DocNode[] = []
   const n = Math.floor(r() * 5)
-  for (let i = 0; i < n; i++) out.push(r() < 0.6 ? para(...inline(r, 'text')) : list(r, 1))
+  for (let i = 0; i < n; i++) out.push(r() < 0.6 ? para(...inline(r, kind)) : list(r, 1, kind))
   return out
 }

@@ -37,7 +37,13 @@ async function reply(w: World, who: Person, threadId: string, body = 'reply'): P
   return (await json(res)).id as string
 }
 
-type Item = { id: string; type: string; threadId: string | null; read: boolean; artifact: { id: string; title: string } }
+type Item = {
+  id: string
+  type: string
+  threadId: string | null
+  read: boolean
+  artifact: { id: string; title: string }
+}
 
 async function list(w: World, who: Person): Promise<{ items: Item[]; unread: number }> {
   const res = await w.as(who).get('/api/notifications')

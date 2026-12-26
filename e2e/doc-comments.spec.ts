@@ -78,7 +78,14 @@ async function selectText(page: Page, text: string) {
 /** 本文の、ある文字の前にカーソルを置いて打つ（打てる人）。 */
 async function typeBefore(page: Page, before: string, text: string) {
   await selectText(page, before)
+  // エディターが選びを読んでから（浮く帯が出てから）左へ。選びが畳まれた（帯が消えた）のを見てから打つ。
+  // 左矢印は1回だけ押す（押し直さない）。選びが残れば、次に打つ文字が選んだ文字を置き換える（人の文字が消える）ので、
+  // ここで落ちる。TF-E9: 欄が焦点を本文へ戻した直後に文書の頭で押すと、ProseMirror が前の選びを書き戻していた
+  // （patches/prosemirror-view-1.43.1.patch で直した。doc-editor.spec.ts に確かめのテストがある）。
+  await expect(bubble(page)).toBeVisible()
   await page.keyboard.press('ArrowLeft')
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.isCollapsed ?? false)).toBe(true)
+  await expect(bubble(page)).toBeHidden()
   await page.keyboard.type(text)
 }
 

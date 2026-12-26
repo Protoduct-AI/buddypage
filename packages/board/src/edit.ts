@@ -16,6 +16,8 @@
 //      人が引いた矢印は消さず、結びつけだけ外す。
 //   7. 動かす: セクションは中身ごと、流れ・年表は単位ごと。ほかのものは動かさない。重なったら答えで知らせる。
 //   8. 1つでも断られたら、何も書かない（BoardRequestError を投げる。puts は返さない）。
+//   9. アイコンの線（印の kind が icon）は、付けた相手（sem.box）といっしょに動き、消える。付箋・流れの箱の文を直したら、
+//      アイコンも文の上に付いていく（箱は、アイコンのぶんを上下に空けたまま伸びる）。
 // 試作C（board-sync/src/board/edit.ts）の配置の作りを移し、入力の確かめと上限を配置の前に足した。
 import { intersects, overlapsWith } from './check'
 import {
@@ -36,6 +38,7 @@ import { wrapText } from './measure'
 import {
   buildBlock,
   buildNote,
+  iconReserve,
   type LayoutOptions,
   makeCtx,
   noteHeight,
@@ -44,13 +47,13 @@ import {
   SAFE_PX,
   SIZES,
 } from './layout'
-import { BoardRequestError, checkBoardRoom, checkUnit, existingState, type NNote, Tally } from './request'
+import { BoardRequestError, checkBoardRoom, checkUnit, existingState, iconCount, type NNote, Tally } from './request'
 import { BOARD_LIMITS, isElementId, isSafeLink, semOf } from './rules'
-import type { BoardElement, NoteColor, Unit } from './types'
+import type { BoardElement, IconName, NoteColor, Unit } from './types'
 
 export type EditOp =
   /** 付箋を足す。section があれば、そのセクションの中に */
-  | { op: 'add_note'; section?: string; text: string; color?: NoteColor; id?: string }
+  | { op: 'add_note'; section?: string; text: string; color?: NoteColor; icon?: IconName; id?: string }
   /** 新しい単位を足す（空いている所に置く） */
   | { op: 'add_unit'; unit: Unit }
   /** 付箋・箱・文字の文を差し替える */
@@ -102,8 +105,8 @@ function union(a: Box | null, b: Box): Box {
 function notFound(id: string, path: string): BoardRequestError {
   return new BoardRequestError(
     'not_found',
-    `要素 ${isElementId(id) ? id : '（形の違う ID）'} がありません`,
-    'board_read で今の ID を確かめてください',
+    `Element ${isElementId(id) ? id : '(not a valid ID)'} does not exist`,
+    'Check the current IDs with board_read.',
     path,
     isElementId(id) ? [id] : [],
   )
@@ -160,6 +163,16 @@ class State {
     for (const e of this.els.values()) if (!e.isDeleted && e.type === 'text' && e.containerId === id) return e
     return undefined
   }
+  /** 相手（box）に付けたアイコンの線。 */
+  iconOf(id: string): BoardElement[] {
+    const out: BoardElement[] = []
+    for (const e of this.els.values()) {
+      if (e.isDeleted) continue
+      const s = semOf(e)
+      if (s?.kind === 'icon' && s.box === id) out.push(e)
+    }
+    return out
+  }
 }
 
 /** id が指すもの。要素の ID か、単位（流れ・年表）の ID。 */
@@ -205,6 +218,10 @@ function familyIds(els: Map<string, BoardElement>, roots: BoardElement[], o: { w
       ...(byBox.get(e.id) ?? []),
     ]
     for (const x of next) add(x)
+    // アイコンの線を名指しされたら、同じアイコンの線もいっしょ（相手は動かさない・消さない）
+    const own = semOf(e)
+    if (own?.kind === 'icon' && own.box !== undefined)
+      for (const x of byBox.get(own.box) ?? []) if (semOf(x)?.kind === 'icon') add(x)
     // 中の文字を名指しされたら、箱もいっしょ
     if (e.type === 'text' && typeof e.containerId === 'string') {
       const c = els.get(e.containerId)
@@ -262,12 +279,18 @@ function topUnits(state: State): RigidUnit[] {
   return [...units.values()]
 }
 
-/** フレームの中の「いっしょに動くかたまり」（付箋と中の文字など）。 */
+/** フレームの中の「いっしょに動くかたまり」（付箋と中の文字、アイコンなど）。 */
 function childUnits(state: State, frameId: string): RigidUnit[] {
   const units = new Map<string, RigidUnit>()
   for (const e of state.live()) {
     if (e.frameId !== frameId) continue
-    const key = typeof e.containerId === 'string' && state.get(e.containerId) ? e.containerId : e.id
+    const s = semOf(e)
+    const key =
+      typeof e.containerId === 'string' && state.get(e.containerId)
+        ? e.containerId
+        : s?.kind === 'icon' && s.box !== undefined && state.get(s.box)
+          ? s.box
+          : e.id
     let u = units.get(key)
     if (!u) {
       u = { key, ids: [], box: bbox(e), pinned: false }
@@ -528,18 +551,20 @@ interface AddNote {
   section?: string
   text: string
   color?: NoteColor
+  icon?: IconName
 }
 
 function addStandalone(state: State, op: AddNote, color: NoteColor, placed: Placement, warnings?: string[]): OpReport {
   const w = noteWidthFor([op.text])
-  const h = noteHeight(op.text, w)
+  const h = noteHeight(op.text, w, op.icon)
   const spot = findFreeSpot(state.live(), w, h, 0)
-  const built = buildNote(state.ctx, { id: op.id, text: op.text, color, x: spot.x, y: spot.y, w })
-  const idx = indicesBetween(topIndex(state.els.values()), null, 2)
-  built.rect.index = idx[0]!
-  built.text.index = idx[1]!
-  state.put(built.rect)
-  state.put(built.text)
+  const built = buildNote(state.ctx, { id: op.id, text: op.text, color, icon: op.icon, x: spot.x, y: spot.y, w })
+  const els = [built.rect, built.text, ...built.icon]
+  const idx = indicesBetween(topIndex(state.els.values()), null, els.length)
+  els.forEach((e, i) => {
+    e.index = idx[i]!
+    state.put(e)
+  })
   return { op: 'add_note', ids: [built.rect.id, built.text.id], placed, ...(warnings ? { warnings } : {}) }
 }
 
@@ -551,7 +576,7 @@ function addNote(state: State, op: AddNote, path: string): OpReport {
   const s = SIZES.note
   const pad = SIZES.section.pad
   const noteW = fsem?.grid && fsem.grid.noteW >= 80 ? fsem.grid.noteW : noteWidthFor([op.text])
-  const noteH = noteHeight(op.text, noteW)
+  const noteH = noteHeight(op.text, noteW, op.icon)
   const color = op.color ?? fsem?.color ?? 'yellow'
   const fb = bbox(frame)
   const children = childUnits(state, frame.id)
@@ -615,18 +640,18 @@ function addNote(state: State, op: AddNote, path: string): OpReport {
   // 4. どちらにも広げられない: 枠の外の空いている所に置いて、知らせる
   if (!spot) {
     return addStandalone(state, op, color, 'outside-section', [
-      `セクション ${frame.id} は、まわりに人が置いた要素があって広げられないので、付箋を枠の外に置きました`,
+      `Section ${frame.id} cannot grow because of elements a person placed around it, so the note was put outside the section.`,
     ])
   }
 
-  const built = buildNote(state.ctx, { id: op.id, text: op.text, color, x: spot.x, y: spot.y, w: noteW })
-  built.rect.frameId = frame.id
-  built.text.frameId = frame.id
-  const idx = indicesBelow(state, frame, 2)
-  built.rect.index = idx[0]!
-  built.text.index = idx[1]!
-  state.put(built.rect)
-  state.put(built.text)
+  const built = buildNote(state.ctx, { id: op.id, text: op.text, color, icon: op.icon, x: spot.x, y: spot.y, w: noteW })
+  const els = [built.rect, built.text, ...built.icon]
+  const idx = indicesBelow(state, frame, els.length)
+  els.forEach((e, i) => {
+    e.frameId = frame.id
+    e.index = idx[i]!
+    state.put(e)
+  })
   if (nextFrame !== fb) state.bump(frame, { width: nextFrame.w, height: nextFrame.h }, isUntouched(frame))
   reindexSection(state, frame.id, Math.max(...idx.map((k) => k.length)))
   return { op: 'add_note', ids: [built.rect.id, built.text.id], placed, ...(moved ? { moved } : {}) }
@@ -657,8 +682,8 @@ function setText(state: State, op: { id: string; text: string }, path: string): 
   if (!text)
     throw new BoardRequestError(
       'bad_request',
-      `要素 ${op.id} には文字がありません`,
-      '文字か、文字の入った箱の ID を指してください',
+      `Element ${op.id} has no text`,
+      'Name the ID of a text, or of a box that holds text.',
       `${path}.id`,
       [op.id],
     )
@@ -680,18 +705,27 @@ function setText(state: State, op: { id: string; text: string }, path: string): 
           : Math.max(BOUND_TEXT_PADDING, Math.round(Number(text.x) - cb.x))
     const innerW = cb.w - 2 * pad
     const wrapped = wrapText(op.text, innerW - SAFE_PX, font, lh)
-    const needH = Math.ceil(wrapped.height + 2 * pad)
+    // 文の上のアイコン（付箋・流れの箱）。箱は、そのぶんを上下に空けたまま
+    const icon = kind === 'note' || kind === 'flow-step' ? state.iconOf(container.id) : []
+    const iconSize = icon.length ? (kind === 'note' ? SIZES.icon.note : SIZES.icon.step) : 0
+    const needH = Math.ceil(wrapped.height + 2 * pad + 2 * iconReserve(iconSize))
     const newH = Math.max(cb.h, needH)
     if (newH > cb.h + EPS) {
       if (kind === 'flow-step')
-        throw noRoom('流れの箱に入りきらない長さです', '文を短くするか、流れを消して add_unit で作り直してください')
+        throw noRoom(
+          'The text is too long for the flow box',
+          'Shorten the text, or delete the flow and make it again with add_unit.',
+        )
       const frame = typeof container.frameId === 'string' ? state.get(container.frameId) : undefined
       if (frame?.type === 'frame') {
         // セクションの中: 下の付箋を押し、枠が足りなければ広げ、枠の下のものも押す
         const sibs = childUnits(state, frame.id).filter((u) => !u.ids.includes(container.id))
         const d1 = pushAway(sibs, { x: cb.x, y: cb.y + cb.h, w: cb.w, h: newH - cb.h }, 'down', SIZES.note.gap, 4)
         if (!d1)
-          throw noRoom('下に人が置いた要素があって、付箋を広げられません', '文を短くするか、別の付箋に分けてください')
+          throw noRoom(
+            'The note cannot grow because of an element a person placed below it',
+            'Shorten the text, or split it into another note.',
+          )
         let bottom = cb.y + newH
         for (const u of sibs) bottom = Math.max(bottom, u.box.y + u.box.h + (d1.get(u.key) ?? 0))
         const fb = bbox(frame)
@@ -701,8 +735,8 @@ function setText(state: State, op: { id: string; text: string }, path: string): 
           const d2 = pushAway(units, { x: fb.x, y: fb.y + fb.h, w: fb.w, h: needFrameH - fb.h }, 'down', SIZES.gapY, 8)
           if (!d2)
             throw noRoom(
-              'セクションの下に人が置いた要素があって、広げられません',
-              '文を短くするか、別の付箋に分けてください',
+              'The section cannot grow because of an element a person placed below it',
+              'Shorten the text, or split it into another note.',
             )
           moved += applyPush(state, units, d2, 'down')
           state.bump(state.get(frame.id)!, { height: needFrameH }, isUntouched(frame))
@@ -712,25 +746,29 @@ function setText(state: State, op: { id: string; text: string }, path: string): 
         const self = topUnits(state).find((u) => u.ids.includes(container.id))
         const units = topUnits(state).filter((u) => u.key !== self?.key)
         const d = pushAway(units, { x: cb.x, y: cb.y + cb.h, w: cb.w, h: newH - cb.h }, 'down', SIZES.gapY, 8)
-        if (!d) throw noRoom('下に人が置いた要素があって、箱を広げられません', '文を短くしてください')
+        if (!d) throw noRoom('The box cannot grow because of an element a person placed below it', 'Shorten the text.')
         moved += applyPush(state, units, d, 'down')
       }
     }
     const c0 = state.get(container.id)!
     const c1 = newH > cb.h + EPS ? state.bump(c0, { height: newH }, isUntouched(c0)) : c0
     const t0 = state.get(text.id)!
+    const textY = c1.y + (newH - wrapped.height) / 2
     const t1 = state.bump(
       t0,
       {
         text: wrapped.text,
         originalText: op.text,
         x: c1.x + pad,
-        y: c1.y + (newH - wrapped.height) / 2,
+        y: textY,
         width: innerW,
         height: wrapped.height,
       },
       !!semOf(t0),
     )
+    // アイコンは、文の上端といっしょに動く（文と箱の間の空きは、上で確かめた）
+    const dy = textY - Number(t0.y)
+    if (icon.length && Math.abs(dy) > EPS) for (const e of icon) state.shift([e.id], 0, dy)
     return { op: 'set_text', ids: [c1.id, t1.id], ...(moved ? { moved } : {}) }
   }
 
@@ -744,14 +782,17 @@ function setText(state: State, op: { id: string; text: string }, path: string): 
   if (tsem?.box || container) {
     // カードの上の文字、矢印の言葉: 今の大きさに入るときだけ
     if (wrapped.height > tb.h + EPS || w > tb.w + EPS)
-      throw noRoom('今の入れ物に入りきらない長さです', '文を短くするか、単位を消して add_unit で作り直してください')
+      throw noRoom(
+        'The text is too long for its current container',
+        'Shorten the text, or delete the unit and make it again with add_unit.',
+      )
     w = tb.w
     h = tb.h
   } else if (wrapped.height > tb.h + EPS) {
     const self = topUnits(state).find((u) => u.ids.includes(text.id))
     const units = topUnits(state).filter((u) => u.key !== self?.key)
     const d = pushAway(units, { x: tb.x, y: tb.y + tb.h, w, h: wrapped.height - tb.h }, 'down', SIZES.unitTitleGap, 8)
-    if (!d) throw noRoom('下に人が置いた要素があって、文字を広げられません', '文を短くしてください')
+    if (!d) throw noRoom('The text cannot grow because of an element a person placed below it', 'Shorten the text.')
     moved += applyPush(state, units, d, 'down')
   }
   const t0 = state.get(text.id)!
@@ -778,7 +819,9 @@ function moveOp(state: State, op: { id: string; x: number; y: number }, path: st
   return {
     op: 'move',
     ids: [...ids],
-    ...(problems.length ? { warnings: [`動かした先で、ほかの要素と重なっています（${problems.length} か所）`] } : {}),
+    ...(problems.length
+      ? { warnings: [`After the move, it overlaps other elements (${problems.length} places)`] }
+      : {}),
   }
 }
 
@@ -835,16 +878,16 @@ function patchOp(state: State, op: { id: string; props: Record<string, unknown> 
     if (!ok?.(v))
       throw new BoardRequestError(
         'bad_request',
-        `直せない項目か、値が違います: ${k.slice(0, 40)}`,
-        `直せるのは ${Object.keys(PATCHABLE).join('、')} です。位置は move、文は set_text を使ってください`,
+        `This property cannot be changed, or its value is not valid: ${k.slice(0, 40)}`,
+        `You can change ${Object.keys(PATCHABLE).join(', ')}. Use move for the position and set_text for the text.`,
         `${path}.props`,
         [op.id],
       )
     if (k === 'name' && e.type !== 'frame')
       throw new BoardRequestError(
         'bad_request',
-        'name はセクション（フレーム）にだけ付けられます',
-        'セクションの ID を指してください',
+        'Only a section (frame) can have a name',
+        'Name the ID of a section.',
         `${path}.props.name`,
         [op.id],
       )
@@ -872,8 +915,8 @@ function targetId(v: unknown, path: string): string {
   if (!isElementId(v))
     throw new BoardRequestError(
       'bad_id',
-      `${path} の形が違います`,
-      'board_read が返した ID をそのまま入れてください',
+      `${path} is not a valid ID`,
+      'Use an ID exactly as board_read returned it.',
       path,
     )
   return v
@@ -882,12 +925,12 @@ function targetId(v: unknown, path: string): string {
 /** 操作の並びを確かめる（配置の前に、上限を全部掛ける）。 */
 function checkOps(elements: readonly BoardElement[], ops: unknown): Checked[] {
   if (!Array.isArray(ops) || ops.length === 0)
-    throw new BoardRequestError('bad_request', '操作がありません', 'ops に1つ以上の操作を入れてください', 'ops')
+    throw new BoardRequestError('bad_request', 'There are no operations', 'Put at least one operation in ops.', 'ops')
   if (ops.length > BOARD_LIMITS.opsPerRequest)
     throw new BoardRequestError(
       'too_many',
-      `操作が多すぎます（${BOARD_LIMITS.opsPerRequest} 個まで）`,
-      '何回かに分けて送ってください',
+      `Too many operations (up to ${BOARD_LIMITS.opsPerRequest})`,
+      'Split it into several requests.',
       'ops',
     )
   const bytes = (() => {
@@ -900,8 +943,8 @@ function checkOps(elements: readonly BoardElement[], ops: unknown): Checked[] {
   if (bytes > BOARD_LIMITS.requestBytes)
     throw new BoardRequestError(
       'too_large',
-      `操作が大きすぎます（${BOARD_LIMITS.requestBytes / 1024} KiB まで）`,
-      '何回かに分けて送ってください',
+      `The operations are too large (up to ${BOARD_LIMITS.requestBytes / 1024} KiB)`,
+      'Split it into several requests.',
       'ops',
     )
   const { taken, live } = existingState(elements)
@@ -910,20 +953,22 @@ function checkOps(elements: readonly BoardElement[], ops: unknown): Checked[] {
   const out = ops.map((raw, i): Checked => {
     const path = `ops[${i}]`
     if (!isObj(raw))
-      throw new BoardRequestError('bad_request', `${path} の形が違います`, '操作は { "op": ... } の形です', path)
+      throw new BoardRequestError('bad_request', `${path} has the wrong shape`, 'An operation is { "op": ... }.', path)
     switch (raw.op) {
       case 'add_note': {
         t.count(1, path)
-        adding += 2
         const id = t.id(raw.id, `${path}.id`)
         const section =
           raw.section === undefined || raw.section === null ? undefined : targetId(raw.section, `${path}.section`)
         const color = t.color(raw.color, `${path}.color`)
+        const icon = t.icon(raw.icon, `${path}.icon`)
         const text = t.str(raw.text, `${path}.text`, { required: true })!
+        adding += 2 + iconCount(icon)
         const note: NNote & { section?: string } = {
           text,
           ...(id ? { id } : {}),
           ...(color ? { color } : {}),
+          ...(icon ? { icon } : {}),
           ...(section ? { section } : {}),
         }
         return { op: 'add_note', note }
@@ -946,8 +991,8 @@ function checkOps(elements: readonly BoardElement[], ops: unknown): Checked[] {
         if (!ok(raw.x) || !ok(raw.y))
           throw new BoardRequestError(
             'bad_request',
-            `${path} の x と y は数で書きます`,
-            '動かす先の左上の位置を数で入れてください',
+            `${path} needs numbers for x and y`,
+            'Give the top-left position to move to, as numbers.',
             path,
           )
         return { op: 'move', id, x: raw.x as number, y: raw.y as number }
@@ -959,8 +1004,8 @@ function checkOps(elements: readonly BoardElement[], ops: unknown): Checked[] {
         if (!isObj(raw.props) || Object.keys(raw.props).length === 0)
           throw new BoardRequestError(
             'bad_request',
-            `${path}.props がありません`,
-            '直す項目を { "strokeColor": "#000000" } の形で入れてください',
+            `${path}.props is missing`,
+            'Put the properties to change as { "strokeColor": "#000000" }.',
             path,
           )
         for (const v of Object.values(raw.props))
@@ -970,8 +1015,8 @@ function checkOps(elements: readonly BoardElement[], ops: unknown): Checked[] {
       default:
         throw new BoardRequestError(
           'bad_request',
-          `${path}.op が違います`,
-          `op は ${EDIT_OPS.join('、')} のどれかです`,
+          `${path}.op is not valid`,
+          `op is one of ${EDIT_OPS.join(', ')}.`,
           path,
         )
     }

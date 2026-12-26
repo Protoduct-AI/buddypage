@@ -52,7 +52,8 @@ import {
   requestMarkOf,
 } from '../../lib/idempotency'
 import { APPROVAL_PREVIEW_MAX_CHARS, type IdemBinding, requestContentApproval } from '../../routes/approvals'
-import { defaultOrgIdIn, insertArtifactStatement } from '../../routes/artifacts'
+import { defaultOrgIdIn, entryRecheck, insertArtifactStatement } from '../../routes/artifacts'
+import { entryDecision } from '../../lib/projects'
 import { checkLimits, limitProblem } from '../../lib/limits'
 import { CALC_CALL_TIMEOUT_MS, callCalc, checkFormulas, evaluateSheet, type SheetEvaluation } from '../../sheet/calc'
 import type { SheetState } from '../../sheet/content'
@@ -71,7 +72,7 @@ import {
 } from '../../sheet/ops/request'
 import { editSheetRoom, writeSheetMarksRoom, writeSheetReadHintsRoom } from '../../sheet/ops/room-edit'
 import type { Bindings, Person } from '../../types'
-import { MAINTENANCE, type ToolOutcome, denied, fail, isWriteFrozen, notFound, ok } from '../tool'
+import { MAINTENANCE, type ToolOutcome, denied, fail, isWriteFrozen, notFound, ok, deniedEntry } from '../tool'
 import { type DocContext, JUDGE_ATTEMPTS, SHARING_CHANGING, needsContentApproval } from './doc-core'
 
 export type SheetContext = Omit<DocContext, 'env'> & { env: DocContext['env'] & Pick<Bindings, 'CALC'> }
@@ -1001,7 +1002,7 @@ export async function createSheetContent(
   const now = ctx.now()
   const { facts, extras } = await collectFacts(
     ctx.db,
-    { principals: [person], orgIds: [orgId] },
+    { principals: [person], orgIds: [orgId], folderIds: folderId === null ? [] : [folderId] },
     ctx.db
       .select({ id: folders.id, orgId: folders.orgId })
       .from(folders)
@@ -1020,6 +1021,9 @@ export async function createSheetContent(
       ),
     )
   if (folderId !== null && extras[0][0]?.orgId !== orgId) return folderMissing()
+  // 共有のプロジェクトの中に作るなら、そのプロジェクトの決まり（SPEC_projects 5.3、7章。道具からは人の承認が要る）。
+  const entry = entryDecision(facts, person, folderId, null, now, ctx.placementProjectId ?? null)
+  if (entry && !entry.decision.ok) return deniedEntry(entry.decision, folderMissing)
 
   const sheetsIn = input.sheets ?? []
   // 上限（TC-4）。数えて足すのは、書く文（insertArtifactStatement）の中で。
@@ -1049,6 +1053,7 @@ export async function createSheetContent(
           updatedAt: now,
           createdBy: actorOf(person),
           limits: allowance.limits,
+          folderShape: entry?.shape ?? null,
         }),
         auditWhenStatement(
           ctx.db,
@@ -1071,6 +1076,8 @@ export async function createSheetContent(
         // 同時に作った分で、上限に当たった（TC-4）。
         const hit = await limitProblem(ctx.db, orgId, allowance.limits, { artifact: 'sheet' })
         if (hit) return refuse(API_STATUS.forbidden, hit)
+        const again = await entryRecheck(ctx.db, person, folderId, null, ctx.placementProjectId ?? null)
+        if (again) return deniedEntry(again, folderMissing)
         return folderId !== null ? folderMissing() : notFound()
       }
       return ok(answer)

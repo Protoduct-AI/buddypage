@@ -98,6 +98,18 @@ describe('欄の決まり', () => {
       'unsafe_url',
     )
     expect(checkSlotNodes('text', [{ type: 'paragraph', attrs: { onclick: 'x' } }])[0]!.reason).toBe('bad_attribute')
+    // TE-1（S8）: 文書に足した部品と属性は、欄には入らない。
+    const pic = { type: 'image', attrs: { attachment: 'a'.repeat(32), alt: null } }
+    expect(checkSlotNodes('image', [pic])).toEqual([])
+    expect(checkSlotNodes('image', [{ ...pic, attrs: { ...pic.attrs, caption: '説明' } }])[0]!.reason).toBe(
+      'not_allowed',
+    )
+    expect(
+      checkSlotNodes('text', [{ type: 'callout', attrs: { kind: 'note' }, content: [para(t('x'))] }])[0]!.reason,
+    ).toBe('not_allowed')
+    expect(checkSlotNodes('image', [{ type: 'gallery', attrs: { columns: null }, content: [pic] }])[0]!.reason).toBe(
+      'not_allowed',
+    )
     expect(checkSlotNodes('text', [{ type: 'script' }])[0]!.reason).toBe('schema')
     expect(checkSlotNodes('line', [para(t('a\nb'))])[0]!.detail).toMatch(/one line/)
     expect(checkSlotNodes('text', [para(t('a\nb'))])[0]!.detail).toMatch(/line break/)

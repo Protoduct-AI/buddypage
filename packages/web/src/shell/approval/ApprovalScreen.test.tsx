@@ -6,7 +6,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { setLocale } from '@/i18n'
 import { press, unnamedButtons } from '@/shell/list/testing'
 import { ApprovalScreen } from './ApprovalScreen'
-import type { ApprovalView } from './api'
+import type { ApprovalView, SlideChangeRow } from './api'
+import { writesLayout } from './SlidesChange'
+import { SLIDES_RULES, SLIDES_RULES_TARGET } from '@app/shared'
+import { slidesWeb } from '@/slides/web-rules'
 
 /** 行の値（`dd`）の文字。 */
 const value = (slot: string) => document.querySelector(`[data-slot="${slot}"] dd`)?.textContent ?? ''
@@ -546,6 +549,120 @@ describe('the approval screen: a slides change (TL-3)', () => {
     await open(slidesEdit({ state: 'approved', notCarriedOut: true }))
     expect(document.querySelector('[data-slot="outcome"]')?.textContent).toContain('スライドを開いて確かめ')
   })
+
+  test('TG-3: an HTML slide shows what changes in its source as code text; the theme and shared CSS changes are shown for the whole deck', async () => {
+    const hunk = (removed: string, added: string) => ({
+      line: 1,
+      lineAfter: 1,
+      context_before: '<h1>',
+      removed,
+      added,
+      context_after: '</h1>',
+    })
+    await open(
+      pending({
+        artifact: { id: 'deck1', title: '週の報告', kind: 'slides' },
+        change: {
+          kind: 'slides.edit',
+          create: false,
+          baseVersion: 3,
+          changes: [
+            {
+              slide: 'lAAAAAAAAAA',
+              change: 'edit',
+              number: 1,
+              layout: 'html',
+              slots: [],
+              html: [hunk('Old', '<script>alert(1)</script>New')],
+            },
+          ],
+          summary: { added: 0, edited: 1, moved: 0, deleted: 0 },
+          deck: {
+            theme: [{ key: 'colors', before: null, after: '{"bg":"#000000"}' }],
+            css: [hunk('', 'h1 { color: red; }')],
+          },
+        },
+      }),
+    )
+    const row = document.querySelector('[data-slot="slides-change"]')
+    expect(row?.textContent).toContain('HTML')
+    const html = row?.querySelector('[data-slot="html"]')
+    expect(html?.querySelector('[data-slot="removed"] pre')?.textContent).toBe('Old')
+    expect(html?.querySelector('[data-slot="added"] pre')?.textContent).toBe('<script>alert(1)</script>New')
+    expect(document.querySelector('[data-slot="slides-edit"] script')).toBeNull()
+    const deck = document.querySelector('[data-slot="slides-deck"]')
+    const colors = deck?.querySelector('[data-name="colors"]')
+    expect(colors?.querySelector('[data-slot="before"] p')?.textContent).toBe('（既定）')
+    expect(colors?.querySelector('[data-slot="after"] p')?.textContent).toBe('{"bg":"#000000"}')
+    expect(deck?.querySelector('[data-slot="css"] [data-slot="added"] pre')?.textContent).toBe('h1 { color: red; }')
+    expect(unnamedButtons()).toEqual([])
+  })
+})
+
+describe('the approval screen: slides after the switch to HTML only (TJ-12)', () => {
+  afterEach(() => {
+    slidesWeb.rules = SLIDES_RULES_TARGET
+  })
+
+  test('a request that writes slide layouts says it cannot be carried out (rules 5 only)', async () => {
+    await open(slidesEdit())
+    expect(document.querySelector('[data-slot="layout-removed"]')).toBeNull()
+    cleanup()
+    slidesWeb.rules = SLIDES_RULES.html_only
+    await open(slidesEdit())
+    expect(document.querySelector('[data-slot="layout-removed"]')?.textContent).toContain('承認しても実行できません')
+    cleanup()
+    // HTML のスライドとノートだけの頼みには出さない。
+    const view = slidesEdit()
+    if (view.change?.kind !== 'slides.edit') throw new Error('slides')
+    view.change.changes = [
+      {
+        slide: 'lDDDDDDDDDD',
+        change: 'edit',
+        number: 1,
+        layout: 'html',
+        slots: [{ name: 'notes', before: 'a', after: 'b' }],
+      },
+    ]
+    await open(view)
+    expect(document.querySelector('[data-slot="layout-removed"]')).toBeNull()
+  })
+
+  test('only adding layout slides, changing a layout and writing non-note slots count as writing layouts', () => {
+    const row = (r: Partial<SlideChangeRow>): SlideChangeRow => ({
+      slide: 'lDDDDDDDDDD',
+      change: 'edit',
+      number: 1,
+      layout: 'title',
+      slots: [],
+      ...r,
+    })
+    // 型のスライドのノートだけ・章だけを直す行は、サーバーも断らない。
+    expect(writesLayout(row({ slots: [{ name: 'notes', before: 'a', after: 'b' }] }))).toBe(false)
+    expect(writesLayout(row({ chapter: { before: null, after: '第1章' } }))).toBe(false)
+    expect(writesLayout(row({ slots: [{ name: 'title', before: 'a', after: 'b' }] }))).toBe(true)
+    expect(writesLayout(row({ layout: 'content', layoutBefore: 'title' }))).toBe(true)
+    expect(writesLayout(row({ change: 'add' }))).toBe(true)
+    expect(writesLayout(row({ change: 'add', layout: 'html' }))).toBe(false)
+    expect(writesLayout(row({ change: 'move' }))).toBe(false)
+    expect(writesLayout(row({ change: 'delete' }))).toBe(false)
+  })
+
+  test('approving a layout request after the switch tells why it could not be carried out', async () => {
+    await open(slidesEdit())
+    replies['POST /api/approvals/ap1/approve'] = {
+      status: 409,
+      body: {
+        error: 'approval_invalid',
+        cause: 'layout_removed',
+        approval: slidesEdit({ state: 'invalid', invalidReason: 'refused' }),
+      },
+    }
+    await press(() => fireEvent.click(screen.getByRole('button', { name: '承認する' })))
+    const outcome = document.querySelector('[data-slot="outcome"]')?.textContent ?? ''
+    expect(outcome).toContain('スライドの型はなくなったので、この頼みは実行できませんでした。')
+    expect(outcome).toContain('何も変えていません')
+  })
 })
 
 const sheetEdit = (fields: Partial<ApprovalView> = {}): ApprovalView =>
@@ -794,5 +911,48 @@ describe('the approval screen: tab changes (T2b-9)', () => {
     expect(side(2, 'before')).toBe(null)
     expect(blocks[3]?.textContent).toContain('タブを消します')
     expect(side(3, 'before')).toBe('古い')
+  })
+})
+
+describe('moving an item into a shared project (T6)', () => {
+  const move = (fields: Partial<ApprovalView> = {}) =>
+    pending({
+      change: {
+        kind: 'artifact.move',
+        folder: { id: 'f2', name: '設計' },
+        project: { id: 'p1', name: '新製品', memberCount: 5, hasGuests: true },
+      },
+      ...fields,
+    })
+
+  test('shows the item, the project and folder, how many members, and that people outside the organization see it', async () => {
+    await open(move())
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'エージェントが、項目を共有のプロジェクトへ移そうとしています',
+    )
+    expect(document.querySelector('[data-slot="target"]')?.textContent).toContain('来期の計画')
+    const destination = document.querySelector('[data-slot="destination"] dd')?.textContent ?? ''
+    expect(destination).toContain('新製品 / 設計')
+    expect(destination).toContain('メンバー 5 人')
+    expect(destination).toContain('組織の外の人にも見えます')
+    expect(document.querySelector('[data-slot="binding"]')?.textContent).toContain('4')
+    expect(unnamedButtons()).toEqual([])
+  })
+
+  test('a destination the owner can no longer see shows no names; approving says the item moved', async () => {
+    const hidden = move({ change: { kind: 'artifact.move', folder: null, project: null } })
+    await open(hidden)
+    expect(value('destination')).toBe('行き先は、今のあなたには見えません。')
+    cleanup()
+    const shown = move()
+    await open(shown)
+    replies['POST /api/approvals/ap1/approve'] = {
+      status: 200,
+      body: { approval: { ...shown, state: 'approved' }, artifact: { id: 'doc1' } },
+    }
+    await press(() => fireEvent.click(screen.getByRole('button', { name: '承認する' })))
+    expect(calls.at(-1)).toEqual({ method: 'POST', path: '/api/approvals/ap1/approve', body: { changeHash: HASH } })
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('承認しました')
+    expect(document.body.textContent).toContain('項目を移しました。')
   })
 })

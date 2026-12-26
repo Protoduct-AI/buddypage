@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { ImageAltPopover } from './image-alt-popover'
+import { ImageCaptionPopover } from './image-caption-popover'
+import { ImageRowMenu } from './image-row-menu'
 import { LinkPopover } from './link-popover'
 import { ToolButton, ToolSeparator, toolLook } from './parts'
 import type { Roving } from './roving'
@@ -43,6 +45,11 @@ interface Props {
   onComment?: () => void
   /** 画像を選んでいるときの、代替の文字の窓（T2b-5）。 */
   alt: { open: boolean; onOpenChange(open: boolean): void }
+  /** 画像を選んでいるときの、キャプションの窓と並びのメニュー（TE-3）。 */
+  caption: { open: boolean; onOpenChange(open: boolean): void }
+  row: { open: boolean; onOpenChange(open: boolean): void }
+  /** 画像を選ぶ窓（並びの「画像を足す」。上げられるときだけ）。 */
+  onImage?: () => void
 }
 
 export function SelectionToolbar({
@@ -56,6 +63,9 @@ export function SelectionToolbar({
   formatting = true,
   onComment,
   alt,
+  caption,
+  row,
+  onImage,
 }: Props) {
   // 画像を1つ選んでいる（T2b-5）: 書式とリンクの代わりに、代替の文字を出す（画像には書式を付けられない）。
   const image = editor.selectedImage() !== null
@@ -118,7 +128,13 @@ export function SelectionToolbar({
         </Button>
       ) : null}
       {onComment && formatting && !image ? <ToolSeparator /> : null}
-      {formatting && image ? <ImageAltPopover editor={editor} {...alt} /> : null}
+      {formatting && image ? (
+        <>
+          <ImageAltPopover editor={editor} {...alt} />
+          <ImageCaptionPopover editor={editor} {...caption} />
+          <ImageRowMenu editor={editor} {...row} onImage={onImage} />
+        </>
+      ) : null}
       {formatting && !image ? (
         <>
           <ToolButton tool="bold" label={t('toolbar.bold')} showLabel={showLabels} {...mark('bold')}>

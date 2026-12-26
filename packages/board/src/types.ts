@@ -1,5 +1,8 @@
 // 外に見せる形。Excalidraw の型は使わない（このパッケージは Excalidraw に頼らない）。要素は素の JSON。
 // 項目の名前と意味は、@excalidraw/excalidraw 0.18.1 の要素（dist/types/excalidraw/element/types.d.ts）に合わせてある。
+import type { IconName } from './icon-names'
+
+export type { IconName } from './icon-names'
 
 /** 矢印の端の結びつけ。 */
 export interface BoardBinding {
@@ -92,13 +95,14 @@ export type SemKind =
   | 'tl-arrow'
   | 'unit-title'
   | 'text'
+  | 'icon'
 
 /** 意味の単位の印。要素の `customData.sem` に入れる（SPEC v06 2.1）。 */
 export interface Sem {
   kind: SemKind
   /** 属する単位（セクション、流れ、年表、付箋、文字）の ID */
   unit: string
-  /** 重ねて置く相手の箱（年表のカードの中の文字） */
+  /** 重ねて置く相手の箱（年表のカードの中の文字。アイコンの線は、付けた相手） */
   box?: string
   /** 色の名前（付箋、セクション、流れの箱） */
   color?: NoteColor
@@ -106,6 +110,8 @@ export interface Sem {
   placed: [number, number, number, number]
   /** セクションの中の付箋の並べ方（追加のときに使う） */
   grid?: { cols: number; noteW: number }
+  /** アイコンの名前（kind が icon の線だけ） */
+  icon?: IconName
 }
 
 // ---- 頼み方（board_create と、board_edit の「足す」の入力。位置と大きさは受けない） ----
@@ -121,6 +127,8 @@ export interface NoteInput {
   id?: string
   text: string
   color?: NoteColor
+  /** 文の上に出すアイコン（絵文字の代わり） */
+  icon?: IconName
 }
 
 export interface SectionUnit {
@@ -129,6 +137,8 @@ export interface SectionUnit {
   title: string
   /** 中の付箋の色（付箋ごとの color が先） */
   color?: NoteColor
+  /** セクションの左上に出すアイコン */
+  icon?: IconName
   layout?: LayoutHint
   notes?: (string | NoteInput)[]
 }
@@ -143,6 +153,8 @@ export interface FlowStepInput {
   color?: NoteColor
   /** この箱から次の箱への矢印に付ける言葉 */
   label?: string
+  /** 文の上に出すアイコン */
+  icon?: IconName
 }
 
 export interface FlowUnit {
@@ -161,6 +173,8 @@ export interface TimelineItemInput {
   date: string
   title: string
   owner?: string
+  /** カードの左上に出すアイコン */
+  icon?: IconName
 }
 
 export interface TimelineUnit {
@@ -185,6 +199,8 @@ export type Unit = SectionUnit | NoteUnit | FlowUnit | TimelineUnit | TextUnit
 
 export interface BoardRequest {
   title?: string
+  /** ボードの題の左に出すアイコン */
+  titleIcon?: IconName
   layout?: LayoutHint
   units: Unit[]
 }

@@ -189,12 +189,14 @@ export const TEST_PERSON_HEADER = 'x-test-person'
 export const TEST_LOGIN_DOWN_HEADER = 'x-test-login-down'
 /** 申し込みの門に断られた（403。クラウド版の招待制、TK-7）にするヘッダー。 */
 export const TEST_NOT_ADMITTED_HEADER = 'x-test-not-admitted'
+export const TEST_SIGNUP_LIMITED_HEADER = 'x-test-signup-limited'
 /** 退会の猶予の間の人として答える（TK-5）。 */
 export const TEST_DELETION_PENDING_HEADER = 'x-test-deletion-pending'
 
 async function personFromHeader(c: { req: { header(name: string): string | undefined } }): Promise<PersonResult> {
   if (c.req.header(TEST_LOGIN_DOWN_HEADER)) return { ok: false, reason: 'unavailable', detail: 'test_login_down' }
   if (c.req.header(TEST_NOT_ADMITTED_HEADER)) return { ok: false, reason: 'not_admitted' }
+  if (c.req.header(TEST_SIGNUP_LIMITED_HEADER)) return { ok: false, reason: 'signup_limited' }
   if (c.req.header(TEST_DELETION_PENDING_HEADER))
     return { ok: false, reason: 'deletion_pending', userId: 'u-pending', requestedAt: 1, purgeAt: 2 }
   const value = c.req.header(TEST_PERSON_HEADER)

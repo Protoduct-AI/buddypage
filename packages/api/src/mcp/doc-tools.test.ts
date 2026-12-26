@@ -2,7 +2,7 @@
 // 本物の OAuth の層と `/mcp` の入口（mcp-kit）に、本物の部屋（room.ts を偽の実行環境に載せたもの。test/doc-kit.ts）を
 // つなぐ。行き先の形は、新しい形（エディター）にして試す（判定の決まり）。切り替え前の動きは、最後の describe で見る。
 import { describe, expect, mock, test } from 'bun:test'
-import { DOC_RULES } from '@app/shared'
+import { DOC_RULES, DOC_EDITOR_RULES } from '@app/shared'
 import { READ_NOTES, textOf } from '@app/editor'
 import { readRoom } from '../doc/read/room'
 import { eq } from 'drizzle-orm'
@@ -456,7 +456,7 @@ describe('doc_edit: checking base_version per block', () => {
     const s = await setup()
     const read = await fill(s, '本文')
     const h = s.rooms.harness(s.cast.doc)
-    const watcher = await h.connect(s.cast.viewer, { rules: EDITOR })
+    const watcher = await h.connect(s.cast.viewer, { rules: DOC_EDITOR_RULES })
     const before = watcher.docMessages
     // 画面（T2a-5）が読む形: `user.kind === 'agent'` と、`cursor` の anchor・head（Yjs の相対位置の JSON）。
     const agentStates: Record<string, unknown>[] = []
@@ -968,7 +968,7 @@ describe('idempotency marks in the room are cleaned up (review 2)', () => {
 
 describe('markdown_losses: Markdown that documents do not support is named, not refused (T2b-6, SPEC v08 2d B7)', () => {
   const UNSUPPORTED =
-    '本文[^1]です。\n\n[^1]: 出典\n\n<details>\n<summary>開く</summary>\n\n中身\n\n</details>\n\n> [!NOTE]\n> 注意'
+    '本文[^1]です。\n\n[^1]: 出典\n\n<details>\n<summary>開く</summary>\n\n中身\n\n</details>\n\n> [!DANGER]\n> 注意'
 
   test('doc_create: written, and the answer has every kind with its count', async () => {
     const s = await setup()
@@ -1150,5 +1150,126 @@ describe('タブ（T2b-9）', () => {
       [null, '新しいタブ'],
     ])
     expect(blocks.some((b) => b.tabTitle === undefined && b.after === '新しい文')).toBe(true)
+  })
+})
+
+describe('callouts, captions, image rows and images in cells (TE-2, SPEC_doc_rich_v01 S3)', () => {
+  const ids = ['aa', 'bb', 'cc', 'dd', 'ee', 'ff'].map((x) => `${x.repeat(4)}-${x.repeat(2)}-4aaa-8aaa-${x.repeat(6)}`)
+  const RICH = [
+    '> [!WARNING]',
+    '> Take a backup first.',
+    '',
+    `![Home](attachment:${ids[0]} "The home screen") ![List](attachment:${ids[1]}) ![Settings](attachment:${ids[2]})`,
+    `![Search](attachment:${ids[3]}) ![Share](attachment:${ids[4]}) ![Notices](attachment:${ids[5]})`,
+    '',
+    '| Screen | About |',
+    '| --- | --- |',
+    `| ![Home](attachment:${ids[0]}) | The first screen |`,
+  ].join('\n')
+
+  test('doc_create with the spec example makes the parts with no markdown_losses; doc_read gives the same form back', async () => {
+    const s = await setup()
+    const owner = await s.key(s.cast.owner)
+    const made = await s.w.callTool(owner, 'doc_create', { orgId: s.cast.orgId, markdown: RICH })
+    expect(made.error).toBeNull()
+    expect(made.data).not.toHaveProperty('markdown_losses')
+    const docId = String(made.data?.id)
+    const nodes = (await s.raw(docId)).tabs?.[0]?.nodes ?? []
+    expect(nodes.map((n) => n.type)).toEqual(['callout', 'gallery', 'table'])
+    expect(nodes[0]?.attrs?.kind).toBe('warning')
+    expect(nodes[1]?.attrs?.columns).toBe(3)
+    expect(nodes[1]?.content).toHaveLength(6)
+    expect(nodes[1]?.content?.[0]?.attrs?.caption).toBe('The home screen')
+    const cell = nodes[2]?.content?.[1]?.content?.[0]
+    expect(cell?.content?.[0]?.type).toBe('image')
+    const read = await s.w.callTool(owner, 'doc_read', { id: docId })
+    const blocks = (read.data?.blocks ?? []) as { type: string; markdown_losses?: string[] }[]
+    expect(blocks.map((b) => b.type)).toEqual(['callout', 'gallery', 'table'])
+    for (const b of blocks) expect(b.markdown_losses).toBeUndefined()
+    const body = String(read.data?.markdown).replace(/<!-- b:[^ ]+ -->\n/g, '')
+    expect(body.trim()).toBe(
+      [
+        '> [!WARNING]',
+        '> Take a backup first.',
+        '',
+        `![Home](attachment:${ids[0]} "The home screen") ![List](attachment:${ids[1]}) ![Settings](attachment:${ids[2]})`,
+        `![Search](attachment:${ids[3]}) ![Share](attachment:${ids[4]}) ![Notices](attachment:${ids[5]})`,
+        '',
+        '| Screen | About |',
+        '| --- | --- |',
+        `| ![Home](attachment:${ids[0]}) | The first screen |`,
+      ].join('\n'),
+    )
+  })
+
+  test('a callout and an image row are blocks with IDs: replace_block on them works; read back and written back changes nothing', async () => {
+    const s = await setup()
+    const owner = await s.key(s.cast.owner)
+    const made = await s.w.callTool(owner, 'doc_create', { orgId: s.cast.orgId, markdown: RICH })
+    const docId = String(made.data?.id)
+    const read = await s.w.callTool(owner, 'doc_read', { id: docId })
+    const [calloutId, galleryId] = blockIds(read.data)
+    const before = (await s.raw(docId)).tabs?.[0]?.nodes ?? []
+    // 読んだ各ブロックの Markdown を、そのまま書き戻す: 中身は一字も変わらない（ID・種類・列・キャプションも）。
+    // 読んだ Markdown を、ID の印（`<!-- b:ID -->`）で、ブロックごとに分ける。
+    const parts = String(read.data?.markdown)
+      .split(/<!-- b:([^ ]+) -->\n/)
+      .slice(1)
+    const ops: { op: string; id: string; markdown: string }[] = []
+    for (let i = 0; i < parts.length; i += 2) ops.push({ op: 'replace_block', id: parts[i]!, markdown: parts[i + 1]!.trim() })
+    expect(ops.map((o) => o.id)).toEqual(blockIds(read.data))
+    const back = await s.w.callTool(owner, 'doc_edit', { id: docId, base_version: read.data?.version, ops, stream: false })
+    expect(back.isError).toBeFalsy()
+    expect(back.error).toBeNull()
+    expect((await s.raw(docId)).tabs?.[0]?.nodes ?? []).toEqual(before)
+    const reread = await s.w.callTool(owner, 'doc_read', { id: docId })
+    expect(reread.data?.markdown).toBe(read.data?.markdown)
+    // 変わらない書き戻しは、版も増やさない。
+    expect(reread.data?.version).toBe(read.data?.version)
+    // replace_text は、画像の代替の文字・キャプションを探さない（並びには文字が無い）。
+    const text = await s.w.callTool(owner, 'doc_edit', {
+      id: docId,
+      base_version: reread.data?.version,
+      ops: [{ op: 'replace_text', id: galleryId, find: 'The home screen', replace: 'Home' }],
+      stream: false,
+    })
+    expect(text.error?.problems).toEqual([{ op: 0, reason: 'find_not_found', block: galleryId }])
+    // 囲みの種類と中身、並び（2枚。1行めの枚数が列の数）を replace_block で入れ替える。ID は同じ。
+    const edit = await s.w.callTool(owner, 'doc_edit', {
+      id: docId,
+      base_version: reread.data?.version,
+      ops: [
+        { op: 'replace_block', id: calloutId, markdown: '> [!TIP]\n> Back up every day.' },
+        {
+          op: 'replace_block',
+          id: galleryId,
+          markdown: `![Home](attachment:${ids[0]} "Home") ![List](attachment:${ids[1]})`,
+        },
+      ],
+      stream: false,
+    })
+    expect(edit.isError).toBeFalsy()
+    expect(edit.error).toBeNull()
+    const nodes = (await s.raw(docId)).tabs?.[0]?.nodes ?? []
+    expect(nodes[0]?.type).toBe('callout')
+    expect(nodes[0]?.attrs?.kind).toBe('tip')
+    expect(nodes[0]?.attrs?.id).toBe(calloutId)
+    expect(nodes[1]?.type).toBe('gallery')
+    expect(nodes[1]?.attrs?.id).toBe(galleryId)
+    expect(nodes[1]?.attrs?.columns).toBe(2)
+    expect(nodes[1]?.content?.map((n) => n.attrs?.attachment)).toEqual([ids[0], ids[1]])
+    expect(nodes[1]?.content?.[0]?.attrs?.caption).toBe('Home')
+  })
+
+  test('get_guide teaches callouts, captions, image rows and images in cells (English only)', async () => {
+    const s = await setup()
+    const guide = await s.w.callTool(await s.key(s.cast.owner, ['artifacts:read']), 'get_guide', { kind: 'doc' })
+    const docs = ((guide.data?.docs ?? []) as string[]).join('\n')
+    expect(docs).toContain('[!WARNING]')
+    expect(docs).toContain('"Caption"')
+    expect(docs).toContain('side by side')
+    expect(docs).toContain('| ![alt](attachment:ID) | text |')
+    expect(docs).not.toContain('callouts > [!NOTE] ("callout_as_quote"')
+    expect(/[぀-ヿ一-鿿]/.test(docs)).toBe(false)
   })
 })

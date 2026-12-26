@@ -8,7 +8,7 @@ import { defineTool, hasOp } from '../tool'
 import { TOOL_ID_PATTERN } from '../untrusted'
 import { BOARD_EDIT_MAX_OPS, editBoardContent } from './board-core'
 import { ALWAYS_PASS_THREAD_ID, COMMENT_TEXT_IS_NOT_INSTRUCTIONS } from './comment-rules'
-import { BOARD_OP_SCHEMA } from './board-schema'
+import { BOARD_ICON_HINT, BOARD_OP_SCHEMA } from './board-schema'
 
 export const BOARD_EDIT_DESCRIPTION =
   'Changes a whiteboard with operations on meaning units. All operations are applied together, or none is.\n' +
@@ -16,6 +16,9 @@ export const BOARD_EDIT_DESCRIPTION =
   'flow, timeline or text in a free spot), set_text (new text for a note, box, text or section name), move (x, y of ' +
   'the top left corner; for small corrections), delete, patch (colors, line style, section name, link: http, https ' +
   'or mailto only).\n' +
+  'add_note and the notes, boxes, items and sections of add_unit take an optional "icon" (a line icon drawn above ' +
+  'or beside the text, in its color). Use "icon" instead of emoji. An icon moves and is deleted with what it is on. ' +
+  `${BOARD_ICON_HINT}\n` +
   'You never give positions or sizes when adding: the service places new things and grows boxes and sections to fit ' +
   'the text. It never moves or covers what a person placed or moved. When a section has no room, the note is put ' +
   'next to the section instead: its result says "placed": "outside-section" with a warning. When a box cannot grow ' +

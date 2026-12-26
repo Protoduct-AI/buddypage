@@ -10,7 +10,8 @@ import type { RoomNotice } from '../room/notify'
 import { makeDb, makeR2 } from '../test/harness'
 import type { AppEnv, Person, SessionPerson } from '../types'
 import { createArtifactRoutes } from './artifacts'
-import { folders } from './folders'
+import { type LimitsSlot, limitsSlot } from '../slots'
+import { createFolderRoutes } from './folders'
 
 export const ORIGIN = 'https://app.example.com'
 export const NOW = Date.now()
@@ -87,7 +88,9 @@ export async function routeFixture(db = makeDb()) {
       },
     } as Parameters<typeof createArtifactRoutes>[0]),
   )
-  app.route('/api', folders)
+  /** 上限の差し込み口（クラウド版の代わり。null なら、起動のときに差し込んだもの = テストでは無し）。 */
+  const limits: { slot: LimitsSlot | null } = { slot: null }
+  app.route('/api', createFolderRoutes({ limits: () => limits.slot ?? limitsSlot() }))
 
   const apiKey = async (scopes: ApiKeyScope[], userId = cast.owner): Promise<Person> => ({
     via: 'api_key',
@@ -127,5 +130,21 @@ export async function routeFixture(db = makeDb()) {
       people.delete(name)
     }
   }
-  return { db, cast, folder, otherFolder, bucket, clock, notices, room, rate, snapshot, env, apiKey, oauth, request }
+  return {
+    db,
+    cast,
+    folder,
+    otherFolder,
+    bucket,
+    clock,
+    notices,
+    room,
+    rate,
+    snapshot,
+    env,
+    limits,
+    apiKey,
+    oauth,
+    request,
+  }
 }

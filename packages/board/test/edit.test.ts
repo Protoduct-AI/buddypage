@@ -199,7 +199,7 @@ describe('人が置いた・動かした要素があるボードへの追加', (
     const humans = [humanRect('below', f.x + 20, f.y + f.height + 20), humanRect('right', f.x + f.width + 20, f.y + 20)]
     const { plan, live } = apply([...els, ...humans], [{ op: 'add_note', section: 'top', text: '置き場が無い付箋' }])
     expect(plan.report[0]!.placed).toBe('outside-section')
-    expect(plan.report[0]!.warnings![0]).toContain('枠の外')
+    expect(plan.report[0]!.warnings![0]).toContain('outside the section')
     expect(plan.puts.every((p) => p.id !== 'below' && p.id !== 'right' && p.id !== 'top')).toBe(true)
     const added = live.find((e) => e.id === plan.report[0]!.ids[0])!
     expect(added.frameId).toBe(null)
@@ -367,7 +367,7 @@ describe('直す・動かす・消す・見た目', () => {
     expect(r.live.find((e) => e.id === child0.id)!.y).toBe(child0.y + 900)
     const k = els.find((e) => e.id === 'komatta')!
     const bad = apply(els, [{ op: 'move', id: 'umaku', x: k.x + 10, y: k.y + 10 }])
-    expect(bad.plan.report[0]!.warnings![0]).toContain('重なっています')
+    expect(bad.plan.report[0]!.warnings![0]).toContain('overlaps other elements')
     // 流れの箱を名指ししても、流れ全体が動く
     const fl = build(SAMPLES.flow!)
     const r2 = apply(fl, [{ op: 'move', id: 's2', x: 0, y: 3000 }])

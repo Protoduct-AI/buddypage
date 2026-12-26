@@ -7,6 +7,7 @@
 // - サーバーの古い答え（`orgs` の無い答え）は、組織を送らない（前と同じ動き）。
 import { useSyncExternalStore } from 'react'
 import { api } from './api'
+import { memoOwner } from './memo'
 
 export interface OrgChoice {
   id: string
@@ -47,6 +48,9 @@ const isChoice = (value: unknown): value is OrgChoice => {
 /** `/api/me` の答えを入れる。形が違えば、組織は空（組織を送らない）。 */
 export function seedCurrentOrg(me: unknown): void {
   const v = typeof me === 'object' && me !== null ? (me as Record<string, unknown>) : {}
+  // 別の人になっていたら（ほかのタブでログインし直した）、前の人の控えと画面を残さない。
+  const user = v.user as { id?: unknown } | null | undefined
+  if (user !== undefined) memoOwner(typeof user?.id === 'string' ? user.id : null)
   const orgs = Array.isArray(v.orgs) ? v.orgs.filter(isChoice) : []
   const asked = typeof v.currentOrgId === 'string' ? v.currentOrgId : null
   const currentOrgId = asked !== null && orgs.some((o) => o.id === asked) ? asked : null

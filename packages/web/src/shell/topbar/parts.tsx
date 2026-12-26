@@ -136,7 +136,7 @@ export function StatusText({ status, readOnly }: { status: ConnectionStatus | nu
       {view ? (
         <span className={cn('flex min-w-0 items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:flex-none', view.tone)}>
           {view.icon}
-          <span className="truncate">{view.text}</span>
+          <span className="min-w-0 break-words">{view.text}</span>
         </span>
       ) : null}
     </p>

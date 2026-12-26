@@ -1,6 +1,7 @@
 // 一覧を読む。条件が変わったら最初から読み直し、「続きを見る」で次のページを足す。
 // 古い答え（前の条件の答え）が後から届いても、番号で比べて捨てる。
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { memoDrop, memoRead, memoTicket, memoWrite } from '@/lib/memo'
 import { type ArtifactItem, type ListedOrg, type ListQuery, listApi, listSearch } from './api'
 
 export const PAGE_SIZE = 24
@@ -10,11 +11,22 @@ export type ListState =
   | { status: 'error'; items: ArtifactItem[] }
   | { status: 'ready'; items: ArtifactItem[]; nextCursor: string | null; loadingMore: boolean; moreFailed: boolean }
 
+interface Kept {
+  items: ArtifactItem[]
+  orgs: ListedOrg[]
+}
+const memoKey = (key: string) => `list:${key}`
+/** 控えがあれば、その並びを出したまま読む（空だった並びは「ありません」のまま）。無ければ骨組み。 */
+const startFrom = (kept: Kept | null): ListState =>
+  kept && kept.items.length === 0
+    ? { status: 'ready', items: [], nextCursor: null, loadingMore: false, moreFailed: false }
+    : { status: 'loading', items: kept?.items ?? [] }
+
 export function useArtifactList(query: Omit<ListQuery, 'cursor' | 'limit'>) {
   const key = listSearch({ ...query, limit: PAGE_SIZE })
-  const [state, setState] = useState<ListState>({ status: 'loading', items: [] })
+  const [state, setState] = useState<ListState>(() => startFrom(memoRead<Kept>(memoKey(key))))
   // 答えに付いてきた組織（TK-1b。ほかの組織のものに名前を添える）。続きを読むたびに足す。
-  const [orgs, setOrgs] = useState<ListedOrg[]>([])
+  const [orgs, setOrgs] = useState<ListedOrg[]>(() => memoRead<Kept>(memoKey(key))?.orgs ?? [])
   const [tick, setTick] = useState(0)
   const seq = useRef(0)
   const lastKey = useRef<string | null>(null)
@@ -24,12 +36,20 @@ export function useArtifactList(query: Omit<ListQuery, 'cursor' | 'limit'>) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: 条件の文字（key）と読み直しの合図（tick）で読み直す
   useEffect(() => {
     const mine = ++seq.current
-    // 同じ条件の読み直し（操作のあと）は、今の並びを出したまま読む。条件が変わったら空にして骨組みを出す。
+    // 同じ条件の読み直し（操作のあと）は、今の並びを出したまま読む。条件が変わったら、控え（lib/memo.ts）があればそれを、
+    // 無ければ骨組みを出す。どちらでも必ず読み直す。
     const same = lastKey.current === key
     lastKey.current = key
-    setState((prev) => ({ status: 'loading', items: same ? prev.items : [] }))
+    const ticket = memoTicket()
+    if (same) setState((prev) => ({ status: 'loading', items: prev.items }))
+    else {
+      const kept = memoRead<Kept>(memoKey(key))
+      setState(startFrom(kept))
+      if (kept) setOrgs(kept.orgs)
+    }
     listApi.list({ ...queryRef.current, limit: PAGE_SIZE }).then(
       (page) => {
+        memoWrite(memoKey(key), { items: page.items, orgs: page.orgs ?? [] } satisfies Kept, ticket)
         if (mine !== seq.current) return
         setOrgs(page.orgs ?? [])
         setState({
@@ -41,6 +61,7 @@ export function useArtifactList(query: Omit<ListQuery, 'cursor' | 'limit'>) {
         })
       },
       () => {
+        memoDrop(memoKey(key))
         if (mine === seq.current) setState({ status: 'error', items: [] })
       },
     )

@@ -73,6 +73,44 @@ describe('limits from the deployment settings (self-host)', () => {
   })
 })
 
+describe('the largest file (TD-1: LIMIT_FILE_MB and the slot fields fileMaxBytes, publicLinkFiles)', () => {
+  test('self-host: not set is no limit (the 95 MiB technical limit still applies elsewhere); MiB is read; bad closes', () => {
+    expect(limitsFromConfig({}).fileMaxBytes).toBeNull()
+    expect(limitsFromConfig({}).publicLinkFiles).toBe(true)
+    const l = limitsFromConfig({ LIMIT_FILE_MB: '25' })
+    expect(l.fileMaxBytes).toBe(25 * 1024 * 1024)
+    expect(l.source).toBe('config')
+    expect(l.publicLinkFiles).toBe(true)
+    const bad = limitsFromConfig({ LIMIT_FILE_MB: 'big' })
+    expect(bad.fileMaxBytes).toBe(0)
+    expect(bad.problems).toEqual([LIMIT_SETTINGS.fileMb])
+  })
+
+  test('the slot: fileMaxBytes is read like the other numbers; publicLinkFiles is true only when the slot says true', () => {
+    const base = { source: 'plan', plan: 'p', artifacts: null, attachmentBytes: null, publicLinks: null, members: null }
+    expect(sanitizeLimits(base)).toMatchObject({ fileMaxBytes: null, publicLinkFiles: false, problems: [] })
+    expect(sanitizeLimits({ ...base, fileMaxBytes: 1000, publicLinkFiles: true })).toMatchObject({
+      fileMaxBytes: 1000,
+      publicLinkFiles: true,
+      problems: [],
+    })
+    const bad = sanitizeLimits({ ...base, fileMaxBytes: -5, publicLinkFiles: 'yes' })
+    expect(bad.fileMaxBytes).toBe(0)
+    expect(bad.publicLinkFiles).toBe(false)
+    expect([...bad.problems].sort()).toEqual(['fileMaxBytes', 'publicLinkFiles'])
+  })
+
+  test('the allowance never shows more than the technical limit (95 MiB); no limit stays null', async () => {
+    const db = makeDb()
+    const orgId = await seedOrg(db)
+    const MIB = 1024 * 1024
+    expect((await orgAllowance({ LIMIT_FILE_MB: '200' }, db, orgId)).fileMaxBytes).toBe(95 * MIB)
+    expect((await orgAllowance({ LIMIT_FILE_MB: '96' }, db, orgId)).fileMaxBytes).toBe(95 * MIB)
+    expect((await orgAllowance({ LIMIT_FILE_MB: '25' }, db, orgId)).fileMaxBytes).toBe(25 * MIB)
+    expect((await orgAllowance({}, db, orgId)).fileMaxBytes).toBeNull()
+  })
+})
+
 describe('limits from the plug-in slot (cloud plans)', () => {
   const db = makeDb()
   test('the slot answers; the core checks the shape again (bad values close)', async () => {
@@ -131,8 +169,24 @@ describe('usage is counted from the tables at once (no stored counters to drift)
     await seedLinkShare(db, { artifactId: a, createdBy: owner })
     await seedLinkShare(db, { artifactId: b, createdBy: owner, revokedAt: 9 })
     await seedLinkShare(db, { artifactId: trashed, createdBy: owner, expiresAt: 1 })
-    expect(await orgUsage(db, orgId)).toEqual({ artifacts: 2, attachmentBytes: 1300, publicLinks: 2, members: 3 })
-    expect(await orgUsage(db, other)).toEqual({ artifacts: 1, attachmentBytes: 0, publicLinks: 0, members: 0 })
+    expect(await orgUsage(db, orgId)).toEqual({
+      artifacts: 2,
+      attachmentBytes: 1300,
+      publicLinks: 2,
+      members: 3,
+      topFolders: 0,
+      sharedProjects: 0,
+      pausedProjects: 0,
+    })
+    expect(await orgUsage(db, other)).toEqual({
+      artifacts: 1,
+      attachmentBytes: 0,
+      publicLinks: 0,
+      members: 0,
+      topFolders: 0,
+      sharedProjects: 0,
+      pausedProjects: 0,
+    })
 
     const allowance = await orgAllowance({ LIMIT_ARTIFACTS: '2', LIMIT_MEMBERS: '10' }, db, orgId)
     expect(allowance.items.artifacts).toEqual({ used: 2, max: 2, remaining: 0 })
@@ -161,6 +215,44 @@ describe('usage is counted from the tables at once (no stored counters to drift)
     expect((await checkLimits({}, db, orgId, { artifact: 'doc' })).ok).toBe(true)
   })
 
+  test('T3a: topFolders and sharedProjects are read from the slot; config sets neither; 0 says the plan cannot', () => {
+    expect(limitsFromConfig({})).toMatchObject({ topFolders: null, sharedProjects: null })
+    const plan = sanitizeLimits({ source: 'plan', plan: 'Free', topFolders: 0, sharedProjects: 3 })
+    expect(plan).toMatchObject({ topFolders: 0, sharedProjects: 3, problems: [] })
+    const bad = sanitizeLimits({ source: 'plan', topFolders: -1, sharedProjects: 'x' })
+    expect(bad).toMatchObject({ topFolders: 0, sharedProjects: 0 })
+    expect([...bad.problems].sort()).toEqual(['sharedProjects', 'topFolders'])
+    const zero = limitReachedBody('topFolders', plan, { used: 2 })
+    expect(zero).toMatchObject({ error: 'limit_reached', limit: 'topFolders', max: 0, used: 2 })
+    expect(zero.message).toContain('cannot create projects or folders on the Free plan')
+    expect(zero.message).toContain('Existing projects still work.')
+    const full = limitReachedBody('sharedProjects', plan, { used: 3 })
+    expect(full).toMatchObject({ limit: 'sharedProjects', max: 3, used: 3 })
+    expect(full.message).toContain('projects shared with members (3 of 3)')
+  })
+
+  test('TU-5: the new-account link cap is for new links only; a bad shape closes; the refusal says until when', () => {
+    const until = Date.UTC(2026, 11, 27, 1, 2, 3)
+    const base = { source: 'plan', plan: 'Free', publicLinks: 3 }
+    expect(sanitizeLimits(base).newAccountLinks).toBeUndefined()
+    const limits = sanitizeLimits({ ...base, newAccountLinks: { max: 1, until } })
+    expect(limits).toMatchObject({ publicLinks: 3, newAccountLinks: { max: 1, until }, problems: [] })
+    const body = limitReachedBody('publicLinks', limits, { used: 1 })
+    expect(body).toMatchObject({ error: 'limit_reached', limit: 'publicLinks', max: 1, used: 1, until })
+    expect(body.message).toContain('1 public link until 2026-12-27T01:02:03.000Z')
+    expect(body.message).toContain('Links you already have keep working.')
+    // プランの数にも届いているときは、待っても作れないので、いつもの断り。
+    const full = limitReachedBody('publicLinks', limits, { used: 3 })
+    expect(full).toMatchObject({ max: 3, used: 3 })
+    expect(full.until).toBeUndefined()
+    for (const bad of [5, 'x', {}, { max: -1, until }, { max: 1 }, { max: 1.5, until }]) {
+      const l = sanitizeLimits({ ...base, newAccountLinks: bad })
+      expect(l.newAccountLinks?.max).toBe(0)
+      expect(l.publicLinks).toBe(3)
+      expect(l.problems).toEqual(['newAccountLinks'])
+    }
+  })
+
   test('the refusal says which limit, the numbers, that reading still works, and the fix fits the source', () => {
     const config = limitsFromConfig({ LIMIT_ATTACHMENT_MB: '1' })
     const body = limitReachedBody('attachmentBytes', config, { used: 1024 * 1024 })
@@ -171,6 +263,17 @@ describe('usage is counted from the tables at once (no stored counters to drift)
     const planBody = limitReachedBody('artifacts', plan, { used: 30 })
     expect(planBody.fix).toContain('plan')
     expect(planBody).toMatchObject({ limit: 'artifacts', max: 30, used: 30 })
+    expect(planBody.seats).toBeUndefined()
+    // メンバーの上限が買った人数で決まる（クラウド版のチーム）: 人数を増やす案内と印。ほかの上限には付けない。
+    const seats = sanitizeLimits({ source: 'plan', plan: 'team', members: 2, membersBySeats: true })
+    expect(seats.membersBySeats).toBe(true)
+    const seatsBody = limitReachedBody('members', seats, { used: 2 })
+    expect(seatsBody).toMatchObject({ limit: 'members', max: 2, used: 2, seats: true })
+    expect(seatsBody.fix).toContain('Add people to the plan')
+    expect(limitReachedBody('members', plan, { used: 1 }).seats).toBeUndefined()
+    expect(
+      sanitizeLimits({ source: 'plan', plan: 'team', members: 2, membersBySeats: 'yes' }).membersBySeats,
+    ).toBeUndefined()
   })
 })
 

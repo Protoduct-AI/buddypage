@@ -5,6 +5,7 @@
 // 元にしたもの: 試作D の auth/src/worker.ts（社内）。3回目のレビューの条件を入れて書き直した。
 //
 // この層が答える道（それ以外は、本体のアプリ `inner` に渡す）:
+//   /mcp/upload                                            → エージェントの上げる券の道（TD-6。mcp/upload.ts。券を自分で確かめる）
 //   /mcp、/mcp/…、/.well-known/oauth-protected-resource…  → トークン（か API キー）を確かめてから mcp/server.ts
 //   /.well-known/oauth-authorization-server…              → ライブラリ（発行元の案内）
 //   /oauth/register                                        → ライブラリ（DCR）。頻度の制限つき
@@ -35,12 +36,14 @@ import { primaryDb, primaryOnly } from '../db/client'
 import { sha256Hex } from '../db/hash'
 import { checkApiKey, looksLikeApiKey } from '../lib/api-key'
 import { mcpHandler } from '../mcp/server'
+import { MCP_UPLOAD_PATH, mcpUpload } from '../mcp/upload'
 import type { Bindings, OAuthPerson, Person } from '../types'
 import { presentedClientId } from './client-id'
 import {
   GRANTABLE_SCOPES,
+  GRANT_IDLE_TTL_MS,
+  GRANT_IDLE_TTL_SECONDS,
   GRANT_LAST_USED_THROTTLE_MS,
-  REFRESHABLE_GRANT_TTL_MS,
   SCOPE_OFFLINE,
   SCOPE_READ,
 } from './constants'
@@ -48,7 +51,15 @@ import { makeIssuer, publicOrigin, resourceOf } from './issuer'
 import { oauthLibrary } from './library'
 import { type Ledger, ledger } from './ledger'
 import { allow, clientAddress } from './rate-limit'
-import { maintenance, oauthError, rateLimited, refreshBusy, unavailable, withSecurityHeaders } from './responses'
+import {
+  accountUnavailable,
+  maintenance,
+  oauthError,
+  rateLimited,
+  refreshBusy,
+  unavailable,
+  withSecurityHeaders,
+} from './responses'
 import { sqlOf } from './sql'
 
 export type WorkerHandler = ExportedHandler<Bindings> & { fetch: NonNullable<ExportedHandler<Bindings>['fetch']> }
@@ -60,6 +71,11 @@ export interface McpTarget {
 
 export interface OAuthLayerOptions {
   mcp?: McpTarget
+  /**
+   * `PUT /mcp/upload`（TD-6。エージェントの上げる券。mcp/upload.ts）。券は OAuth の券でも API キーでもないので、
+   * `/mcp` の守り（トークンの確かめ）の前で分けて、ここへ渡す。テストが差し替えられるように、引数にしてある。
+   */
+  upload?: McpTarget
   /** 今の時刻（ミリ秒）。既定は Date.now。 */
   now?: () => number
 }
@@ -91,6 +107,8 @@ interface TokenContext {
   codeClaimed?: boolean
   reservationId?: string
   busy?: boolean
+  /** 利用者が無効で、更新を断った（SPEC v08 2g.10 の D4）。 */
+  inactive?: boolean
   refused: { category: string; reason: string }[]
 }
 
@@ -169,7 +187,7 @@ async function tokenEndpoint(
         context.codeClaimed = true
         // 更新券は「離れている間も使い続ける」に同意した人だけ（SPEC 7.3）。
         if (!o.scope.includes(SCOPE_OFFLINE)) return { refreshTokenTTL: 0 }
-        return { refreshTokenTTL: REFRESHABLE_GRANT_TTL_MS / 1000 }
+        return { refreshTokenTTL: GRANT_IDLE_TTL_SECONDS }
       }
 
       if (o.grantType === 'refresh_token') {
@@ -183,6 +201,16 @@ async function tokenEndpoint(
         if (claim.kind === 'claimed') {
           context.reservationId = claim.reservationId
           return undefined
+        }
+        if (claim.kind === 'inactive') {
+          // 利用者が無効（退会の猶予の間、運営が止めた）: 券を出さず、期限も延ばさず、許可は止めない（SPEC v08
+          // 2g.10 の D4）。予約はしていない。temporarily_unavailable なので、ライブラリも KV の許可を消さない。
+          context.inactive = true
+          throw new OAuthError('temporarily_unavailable', {
+            description: 'This account cannot use agents right now.',
+            statusCode: 503,
+            internal: { category: 'ledger', reason: 'user_inactive' },
+          })
         }
         if (claim.kind === 'busy') {
           // 同じ券を、ほかの要求が今使っている。まだ再利用ではない: 何も止めない（SPEC 7.3）。
@@ -273,7 +301,7 @@ async function tokenEndpoint(
           accessHash: await sha256Hex(issued.access_token),
           accessExpiresAt: at + ms(issued.expires_in),
           refreshHash: refresh ? await sha256Hex(refresh) : null,
-          grantExpiresAt: at + (refresh ? REFRESHABLE_GRANT_TTL_MS : ms(issued.expires_in)),
+          grantExpiresAt: at + (refresh ? GRANT_IDLE_TTL_MS : ms(issued.expires_in)),
           now: at,
         })
         // 台帳が知らない券は `/mcp` で通らないので、渡しても役に立たない。コードは使い切ったので、同意し直し。
@@ -316,9 +344,13 @@ async function tokenEndpoint(
           newRefreshHash: await sha256Hex(issued.refresh_token),
           accessHash: await sha256Hex(issued.access_token),
           accessExpiresAt: at + ms(issued.expires_in),
+          // ライブラリは、この更新で KV の許可の期限を「今から30日」にした（発行元の `refreshTokenIdleTTL`）。台帳も、
+          // 同じ取引で同じだけ延ばす（SPEC v08 2g.10 の D2）。書けなければ券は渡さないので、KV だけ延びた許可は、
+          // 台帳の期限（短いほう）で切れる。
+          grantExpiresAt: at + GRANT_IDLE_TTL_MS,
           now: at,
         })
-        // 記録できない（予約を引き継がれた、許可が止まった）: 何も渡さない。予約がまだ自分のものなら、
+        // 記録できない（予約を引き継がれた、許可が止まった、利用者が無効になった）: 何も渡さない。予約がまだ自分のものなら、
         // 30秒たてば、元の券でやり直せる（その間は「待って」）。
         if (!done) return unavailable()
       } catch {
@@ -326,6 +358,7 @@ async function tokenEndpoint(
       }
       return response
     }
+    if (context.inactive) return accountUnavailable()
     if (context.busy) return refreshBusy()
     // ライブラリが出さなかった。予約していたら、自分の予約だけ戻す。
     if (context.reservationId) {
@@ -451,7 +484,8 @@ export function mcpCaller(ctx: ExecutionContext): Person | null {
 /** OAuth の層が答える道か（完全一致）。 */
 export function oauthLayerRoute(
   pathname: string,
-): 'mcp' | 'resource-metadata' | 'as-metadata' | 'register' | 'token' | 'revoke' | null {
+): 'mcp-upload' | 'mcp' | 'resource-metadata' | 'as-metadata' | 'register' | 'token' | 'revoke' | null {
+  if (pathname === MCP_UPLOAD_PATH) return 'mcp-upload'
   if (pathname === '/mcp' || pathname.startsWith('/mcp/')) return 'mcp'
   if (
     pathname === '/.well-known/oauth-protected-resource' ||
@@ -474,6 +508,7 @@ export function oauthLayerRoute(
 export function createWithOAuth(options: OAuthLayerOptions = {}) {
   const resolved: Required<OAuthLayerOptions> = {
     mcp: options.mcp ?? mcpHandler,
+    upload: options.upload ?? mcpUpload,
     now: options.now ?? (() => Date.now()),
   }
   return function withOAuth(inner: WorkerHandler): WorkerHandler {
@@ -508,6 +543,8 @@ async function answer(
   options: Required<OAuthLayerOptions>,
 ): Promise<Response> {
   switch (route) {
+    case 'mcp-upload':
+      return options.upload.fetch(request, env, ctx)
     case 'mcp':
     case 'resource-metadata':
       return (await resourceServer(origin, options)).fetch(request, env, ctx)

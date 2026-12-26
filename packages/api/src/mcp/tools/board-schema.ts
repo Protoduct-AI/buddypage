@@ -2,13 +2,22 @@
 // 意味の単位（セクション、付箋、流れ、年表、文字）で受ける。**位置と大きさは受けない**（TC-5 から: 形に無い
 // 項目は、どの階層でも `unknown_field` で断る。黙って落とさない）。細かい確かめ（字数、数、合計、ID の重なり）は `@app/board` が配置の前にする（ここで2つ書かない）。
 
-import { NOTE_COLOR_NAMES } from '@app/board'
+import { BOARD_ICON_NAMES, NOTE_COLOR_NAMES } from '@app/board'
 import { z } from 'zod'
 import { TOOL_ID_PATTERN } from '../untrusted'
 
 const elementId = z.string().regex(TOOL_ID_PATTERN)
 const color = z.enum(NOTE_COLOR_NAMES as unknown as [string, ...string[]])
 const direction = z.enum(['row', 'column'])
+// アイコンの名前。形では文字列として受け、知らない名前は `@app/board` が、使える名前を並べて断る（答えに名前の一覧が出る）。
+// 一覧は道具の説明と get_guide に1度だけ書く（項目ごとに並べると、形が長くなるので）。
+export const BOARD_ICON_HINT = `Icon names: ${BOARD_ICON_NAMES.join(', ')}.`
+const icon = z
+  .string()
+  .max(40)
+  .describe(
+    'Optional line icon drawn with it, by name (see the icon names in the tool description). Use it instead of emoji.',
+  )
 
 export const LAYOUT_HINT_SCHEMA = z
   .strictObject({
@@ -22,8 +31,13 @@ export const LAYOUT_HINT_SCHEMA = z
 
 const noteInput = z.union([
   z.string(),
-  z.strictObject({ id: elementId.optional(), text: z.string(), color: color.optional() }),
+  z.strictObject({ id: elementId.optional(), text: z.string(), color: color.optional(), icon: icon.optional() }),
 ])
+
+/** 題の左のアイコン（board_create の `titleIcon`）。 */
+export const BOARD_TITLE_ICON_SCHEMA = icon.describe(
+  'Optional line icon left of the title, by name (see the icon names in the tool description). Needs "title".',
+)
 
 /** 意味の単位（board_create の `units`、board_edit の add_unit の `unit`）。 */
 export const BOARD_UNIT_SCHEMA = z.discriminatedUnion('type', [
@@ -31,11 +45,18 @@ export const BOARD_UNIT_SCHEMA = z.discriminatedUnion('type', [
     type: z.literal('section'),
     id: elementId.optional(),
     title: z.string().describe('The section name.'),
+    icon: icon.optional(),
     color: color.optional().describe('Default color of its notes.'),
     layout: LAYOUT_HINT_SCHEMA.optional(),
-    notes: z.array(noteInput).optional().describe('Notes in the section (text, or { text, color }).'),
+    notes: z.array(noteInput).optional().describe('Notes in the section (text, or { text, color, icon }).'),
   }),
-  z.strictObject({ type: z.literal('note'), id: elementId.optional(), text: z.string(), color: color.optional() }),
+  z.strictObject({
+    type: z.literal('note'),
+    id: elementId.optional(),
+    text: z.string(),
+    color: color.optional(),
+    icon: icon.optional(),
+  }),
   z.strictObject({
     type: z.literal('flow'),
     id: elementId.optional(),
@@ -50,6 +71,7 @@ export const BOARD_UNIT_SCHEMA = z.discriminatedUnion('type', [
             id: elementId.optional(),
             text: z.string(),
             color: color.optional(),
+            icon: icon.optional(),
             label: z.string().optional().describe('Words on the arrow to the next box.'),
           }),
         ]),
@@ -63,7 +85,13 @@ export const BOARD_UNIT_SCHEMA = z.discriminatedUnion('type', [
     direction: direction.optional(),
     wrap: z.number().int().min(1).max(50).optional(),
     items: z.array(
-      z.strictObject({ id: elementId.optional(), date: z.string(), title: z.string(), owner: z.string().optional() }),
+      z.strictObject({
+        id: elementId.optional(),
+        date: z.string(),
+        title: z.string(),
+        owner: z.string().optional(),
+        icon: icon.optional(),
+      }),
     ),
   }),
   z.strictObject({
@@ -94,6 +122,7 @@ export const BOARD_OP_SCHEMA = z.discriminatedUnion('op', [
     section: elementId.optional().describe('Add it inside this section (its id). Without it: in a free spot.'),
     text: z.string(),
     color: color.optional(),
+    icon: icon.optional(),
     id: elementId.optional().describe('Optional id for the new note. Default: chosen by the service.'),
   }),
   z.strictObject({ op: z.literal('add_unit'), unit: BOARD_UNIT_SCHEMA.describe('A new unit, placed in a free spot.') }),

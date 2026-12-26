@@ -3,6 +3,8 @@
 import type { ArtifactKind, ArtifactRole, PageWidth } from '@app/shared'
 import { ApiError } from '@/lib/api'
 import { artifactPathFor } from '@/lib/kinds'
+import { settleRoom } from '@/lib/room-settle'
+import { memoGuard } from '@/lib/memo'
 
 /** `GET /api/artifacts/:id` の答え（packages/api/API.md）。 */
 export interface ArtifactInfo {
@@ -13,7 +15,8 @@ export interface ArtifactInfo {
   folderId: string | null
   role: ArtifactRole
   owner: { id: string; name: string | null; avatarUrl: string | null }
-  pinned: boolean
+  /** 自分がスターを付けたか（SPEC_projects T1。前の名前は `pinned`）。 */
+  starred: boolean
   metaRev: number
   currentVersion?: number
   url: string
@@ -43,13 +46,15 @@ export async function request<T>(
   if (method !== 'GET') headers['idempotency-key'] = crypto.randomUUID()
   if (init.body !== undefined) headers['content-type'] = 'application/json'
   if (init.accept) headers.accept = init.accept
-  const res = await fetch(path, {
-    method,
-    credentials: 'include',
-    cache: 'no-store',
-    headers,
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-  })
+  const res = await memoGuard(path, method, () =>
+    fetch(path, {
+      method,
+      credentials: 'include',
+      cache: 'no-store',
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    }),
+  )
   if (!res.ok) {
     let message = res.statusText
     let body: unknown
@@ -84,17 +89,47 @@ export const frameApi = {
     }),
   /** 複製。`orgId` は置き先（TK-1b。ほかの組織のものを、今の組織に置くとき。無ければ元の組織＝サーバーの既定）。 */
   duplicate: (artifactId: string, orgId?: string | null) =>
-    request<ArtifactInfo>(`/api/artifacts/${id(artifactId)}/duplicate`, {
-      method: 'POST',
-      body: orgId ? { orgId } : {},
-    }),
-  pin: (artifactId: string, pinned: boolean) =>
-    request<{ id: string; pinned: boolean }>(`/api/artifacts/${id(artifactId)}/pin`, {
-      method: pinned ? 'PUT' : 'DELETE',
+    // TY-1 の S4: 複製は今の中身を写す。送り切って、部屋が受け取るのを待ってから（上限 3 秒）。
+    settleRoom(artifactId).then(() =>
+      request<ArtifactInfo>(`/api/artifacts/${id(artifactId)}/duplicate`, {
+        method: 'POST',
+        body: orgId ? { orgId } : {},
+      }),
+    ),
+  /** スターを付ける／外す（SPEC_projects T1。前の `/pin` と同じ行を書く）。 */
+  star: (artifactId: string, starred: boolean) =>
+    request<{ id: string; starred: boolean }>(`/api/artifacts/${id(artifactId)}/star`, {
+      method: starred ? 'PUT' : 'DELETE',
     }),
   trash: (artifactId: string) => request<unknown>(`/api/artifacts/${id(artifactId)}`, { method: 'DELETE' }),
   restore: (artifactId: string) =>
     request<ArtifactInfo>(`/api/artifacts/${id(artifactId)}/restore`, { method: 'POST', body: {} }),
+}
+
+/** 同じものを続けて開いたとき、記録を送り直さない間（ミリ秒）。サーバーも 10 秒は時刻を進めない。 */
+export const OPENED_RESEND_MS = 60_000
+let lastOpened: { id: string; at: number } | null = null
+
+/**
+ * 開いたことを記録する（左のメニューの「最近使ったもの」。`PUT /api/artifacts/:id/opened`）。
+ * 中身を開けたときに外枠が呼ぶ。同じものの読み直しは `OPENED_RESEND_MS` の間は送らない。答えは待たず、失敗は黙って捨てる
+ * （記録できなくても、開くことには関係しない）。重複を防ぐ鍵は付けない（何度送っても同じ結果）。
+ */
+export function noteOpened(artifactId: string, now = Date.now()): void {
+  if (lastOpened?.id === artifactId && now - lastOpened.at < OPENED_RESEND_MS) return
+  lastOpened = { id: artifactId, at: now }
+  try {
+    void Promise.resolve(
+      fetch(`/api/artifacts/${id(artifactId)}/opened`, { method: 'PUT', credentials: 'include', keepalive: true }),
+    ).catch(() => {})
+  } catch {
+    /* 送れなくても、開くことには関係しない */
+  }
+}
+
+/** 試験用: 送った記録を忘れる。 */
+export function resetNoteOpened(): void {
+  lastOpened = null
 }
 
 /** 画面の中の道（`/d/:id`、`/b/:id`。router.tsx と同じ）。 */

@@ -3,7 +3,14 @@
 import { describe, expect, test } from 'bun:test'
 import { parseMarkdown, textOf } from '@app/editor'
 import {
+  addSlide,
   createDeck,
+  HTML_SLIDE_STARTER,
+  NOTES_SLOT,
+  readAllSlides,
+  readSlideHtml,
+  setChapter,
+  setSlideHtml,
   deletedSlideIds,
   filledSlots,
   readSlides,
@@ -54,6 +61,23 @@ function pair(titles: string[]) {
 }
 
 describe('deck operations', () => {
+  test('an HTML slide can be added with its own source (a template, TJ-12); undo removes it, redo brings the source back', () => {
+    const { doc, ids } = deck(['一'])
+    const h = new DeckHistory(doc)
+    const added = h.run({ type: 'add', layout: 'html', html: '<section><h1>見本</h1></section>', after: ids[0] })
+    if (!('select' in added)) throw new Error('not added')
+    expect(readAllSlides(doc).map((s) => s.layout)).toEqual(['content', 'html'])
+    expect(readSlideHtml(doc, added.select!)).toBe('<section><h1>見本</h1></section>')
+    h.undo()
+    expect(readAllSlides(doc).map((s) => s.layout)).toEqual(['content'])
+    h.redo()
+    const again = readAllSlides(doc)[1]!
+    expect(readSlideHtml(doc, again.id)).toBe('<section><h1>見本</h1></section>')
+    // 書かなければ、今までどおりのひな形。
+    h.run({ type: 'add', layout: 'html', after: undefined })
+    expect(readSlideHtml(doc, readAllSlides(doc).at(-1)!.id)).toBe(HTML_SLIDE_STARTER)
+  })
+
   test('add, duplicate, move, layout and delete, each undone and redone', () => {
     const { doc, ids } = deck(['一', '二', '三'])
     const h = new DeckHistory(doc)
@@ -264,5 +288,53 @@ describe('undoing an add does not silently delete what someone else wrote on it'
     setSlotNodes(b, copy, 'title', md('はるかが直した'))
     expect(h.undo()).toEqual({ failed: 'changed' })
     expect(readSlides(a)).toHaveLength(2)
+  })
+})
+
+// TG-5: HTML のスライドも、同じ操作と取り消しで扱う。
+describe('HTML slides in the deck operations', () => {
+  const kinds = (doc: Y.Doc) => readAllSlides(doc).map((s) => s.layout)
+
+  test('add (starter), duplicate, move, delete and undo all work; undoing a delete brings back the source, notes and chapter', () => {
+    const { doc, ids } = deck(['一', '二'])
+    const h = new DeckHistory(doc)
+    const r = h.run({ type: 'add', layout: 'html', after: ids[0] })
+    const html = 'select' in r ? r.select! : ''
+    expect(kinds(doc)).toEqual(['content', 'html', 'content'])
+    expect(readSlideHtml(doc, html)).toBe(HTML_SLIDE_STARTER)
+    setSlideHtml(doc, html, '<h1>表</h1>')
+    setSlotNodes(doc, html, NOTES_SLOT, md('話すこと'))
+    setChapter(doc, html, '第一章')
+    h.run({ type: 'duplicate', id: html })
+    expect(kinds(doc)).toEqual(['content', 'html', 'html', 'content'])
+    expect(readSlideHtml(doc, readAllSlides(doc)[2]!.id)).toBe('<h1>表</h1>')
+    h.run({ type: 'move', id: html, after: ids[1]! })
+    expect(readAllSlides(doc).at(-1)!.id).toBe(html)
+    h.run({ type: 'delete', id: html })
+    expect(kinds(doc)).toEqual(['content', 'html', 'content'])
+    h.undo()
+    const back = readAllSlides(doc).at(-1)!
+    expect(back.layout).toBe('html')
+    expect(back.id).not.toBe(html)
+    expect(readSlideHtml(doc, back.id)).toBe('<h1>表</h1>')
+    expect(readSlotNodes(doc, back.id, NOTES_SLOT).map(textOf).join('')).toBe('話すこと')
+    expect(back.chapter).toBe('第一章')
+  })
+
+  test('the layout of an HTML slide is not changed', () => {
+    const doc = new Y.Doc()
+    const id = addSlide(doc, { layout: 'html', html: '<p>x</p>' })
+    expect(applyDeckOp(doc, { type: 'layout', id, layout: 'content' })).toEqual({ failed: 'gone' })
+    expect(readAllSlides(doc)[0]!.layout).toBe('html')
+  })
+
+  test('undoing an add is skipped when someone else edited the HTML source after it', () => {
+    const { a, b } = pair(['一'])
+    const h = new DeckHistory(a)
+    const r = h.run({ type: 'add', layout: 'html', after: undefined })
+    const added = 'select' in r ? r.select! : ''
+    setSlideHtml(b, added, '<h1>はるかの表</h1>')
+    expect(h.undo()).toEqual({ failed: 'changed' })
+    expect(readAllSlides(a)).toHaveLength(2)
   })
 })

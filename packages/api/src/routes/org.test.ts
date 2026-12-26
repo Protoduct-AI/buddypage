@@ -1066,3 +1066,67 @@ describe('fix 60: removing someone stops everything they had in the org', () => 
     expect('removeRevokesCredentials' in member.body).toBe(false)
   })
 })
+
+// SPEC_open_abuse_v01 の TU-2（9.2 の未確認）: チームの組織の、ただ1人の owner を運営が無効にしたとき、ほかのメンバーに何が起きるか。
+// 無効は users.is_active = 0 だけ（所属の行は変えない）。結果を報告に書くため、今の動きをそのまま確かめる。
+describe('TU-2: the only owner of a team org is disabled by the operators', () => {
+  test('members keep working; admins still manage; nobody can become owner; nobody can demote or remove the disabled owner (TU-2b)', async () => {
+    const t = await fixture()
+    await t.db.update(users).set({ isActive: false, deactivatedAt: NOW }).where(eq(users.id, t.cast.orgOwner))
+    // メンバーと管理者は、今までどおり組織を開ける。管理者は設定を変えられる。
+    expect((await t.request('GET', '/org', undefined, as(t, 'member'))).status).toBe(200)
+    const admin = await t.request('GET', '/org', undefined, as(t, 'admin'))
+    expect(admin.body).toMatchObject({ role: 'admin', canManage: true })
+    expect((await t.request('PATCH', '/org', { externalSharingEnabled: false }, as(t, 'admin'))).status).toBe(200)
+    // 持ち主のアーティファクトも、共有された人・メンバーは今までどおり読める（持ち主が無効でも、判定は変わらない）。
+    expect(await authorize(t.db, session(t.cast.editor), t.cast.doc, 'artifact.read', NOW)).toMatchObject({ ok: true })
+    // だれも owner になれない（owner に上げられるのは、生きている owner だけ）。
+    const promote = await t.request('POST', '/org/members', { userId: t.cast.member, role: 'owner' }, as(t, 'admin'))
+    expect(promote.status).toBeGreaterThanOrEqual(400)
+    expect((await t.roleOf(t.cast.member)).role).toBe('member')
+    // TU-2b: ほかに生きている owner が居ないので、無効の owner を下げる・外すのは断る（owner の居ない組織を作らない）。
+    const before = await t.snapshot()
+    const demote = await t.request('POST', '/org/members', { userId: t.cast.orgOwner, role: 'member' }, as(t, 'admin'))
+    expect([demote.status, demote.body.error]).toEqual([409, 'last_owner'])
+    const remove = await t.request('DELETE', `/org/members/${t.cast.orgOwner}`, { transferTo: t.cast.admin }, as(t, 'admin'))
+    expect([remove.status, remove.body.error]).toEqual([409, 'last_owner'])
+    const guest = await t.request('POST', '/org/members', { userId: t.cast.orgOwner, role: 'guest' }, as(t, 'admin'))
+    expect(guest.status).toBe(409)
+    expect(await t.snapshot()).toBe(before)
+    expect((await t.roleOf(t.cast.orgOwner)).role).toBe('owner')
+  })
+
+  test('TU-2b: with another live owner, an admin can still demote or remove the disabled owner', async () => {
+    const t = await fixture()
+    await t.db
+      .update(orgMembers)
+      .set({ role: 'owner' })
+      .where(and(eq(orgMembers.orgId, t.cast.orgId), eq(orgMembers.userId, t.cast.member)))
+    await t.db.update(users).set({ isActive: false, deactivatedAt: NOW }).where(eq(users.id, t.cast.orgOwner))
+    const demote = await t.request('POST', '/org/members', { userId: t.cast.orgOwner, role: 'member' }, as(t, 'admin'))
+    expect(demote.status).toBe(200)
+    expect((await t.roleOf(t.cast.orgOwner)).role).toBe('member')
+  })
+
+  test('TU-2b: the only live owner still cannot step down (unchanged), and a second disabled owner does not count', async () => {
+    const t = await fixture()
+    // 2人目の owner が居ても、無効なら数えない。
+    await t.db
+      .update(orgMembers)
+      .set({ role: 'owner' })
+      .where(and(eq(orgMembers.orgId, t.cast.orgId), eq(orgMembers.userId, t.cast.member)))
+    await t.db.update(users).set({ isActive: false }).where(eq(users.id, t.cast.member))
+    const res = await t.request('POST', '/org/members', { userId: t.cast.orgOwner, role: 'admin' }, as(t, 'orgOwner'))
+    expect([res.status, res.body.error]).toEqual([409, 'last_owner'])
+    // 無効の2人目の owner は、生きている owner（orgOwner）が下げられる。
+    const down = await t.request('POST', '/org/members', { userId: t.cast.member, role: 'member' }, as(t, 'orgOwner'))
+    expect(down.status).toBe(200)
+  })
+
+  test('when the disabled owner is restored without being demoted, they are the owner again', async () => {
+    const t = await fixture()
+    await t.db.update(users).set({ isActive: false, deactivatedAt: NOW }).where(eq(users.id, t.cast.orgOwner))
+    await t.db.update(users).set({ isActive: true, deactivatedAt: null }).where(eq(users.id, t.cast.orgOwner))
+    expect((await t.request('GET', '/org', undefined, as(t, 'orgOwner'))).body).toMatchObject({ role: 'owner' })
+  })
+})

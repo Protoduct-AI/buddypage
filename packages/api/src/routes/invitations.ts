@@ -1,5 +1,12 @@
 // 招待（TM-2。SPEC v08 6.2、12章の「招待」）。
 //
+// プロジェクトへの招待（SPEC_projects v08 の 5.6。T3b）は、別の表 `project_invitations` に持つ。招く・一覧・取り消す・作り直すは
+// routes/projects.ts（`/api/projects/:id/invitations`）。開く・受ける・自分あての一覧（下の3つの口）は、両方の表で印を探す。
+// メールの印は `pinvite:<招待の ID>`（送る前の見直しが、正しい表を見るため。mail/deliver.ts）。
+// 切り替え `PROJECTS_MODE` が `off` の間は、この3つの口は、プロジェクトへの招待を無いものとして扱う（SPEC_projects v10 の
+// 10章「切り替えと判定」）。開く・受けるは無い招待と同じ答え、一覧には出さない。`off` の間は取り消す口もメンバーを外す口も
+// 404 なので、管理の人が止められないまま人が増えないように。行は消さず、期限も延ばさない（`on` に戻れば、期限の内なら受けられる）。
+//
 // 経路（app.ts が `/api` の下に付ける。ここでは `/api` を除いた道を書く）:
 //   GET    /api/artifacts/:id/invitations   文書などへの招待の一覧（持ち主だけ。画面でログインした人だけ）
 //   POST   /api/artifacts/:id/invitations   メールで招く（本文 { email, role }）
@@ -34,7 +41,15 @@
 // - 監査の記録に、宛先のメールと印は入れない（招待の ID・種類・役割だけ）。
 
 import { orgHoldOf, sharingHeldResponse, sharingHoldOf } from '../lib/moderation'
-import { API_STATUS, type ShareRole, apiError, emailDomain, isOrgAdmin, isShareRole } from '@app/shared'
+import {
+  API_STATUS,
+  type ProjectRole,
+  type ShareRole,
+  apiError,
+  emailDomain,
+  isOrgAdmin,
+  isShareRole,
+} from '@app/shared'
 import { type SQL, and, desc, eq, gt, isNull, sql } from 'drizzle-orm'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { type Context, Hono } from 'hono'
@@ -56,18 +71,31 @@ import { actorOf } from '../db/actor'
 import { appendEventWhenStatement, displayName } from '../db/comments'
 import { sha256Hex } from '../db/hash'
 import { addGuestIfAbsentStatement, namedShareAllowedSql, namedShareTarget } from '../db/members'
-import { artifacts, invitations, mailOutbox, orgMembers, orgs, shares as sharesTable, users } from '../db/schema'
+import {
+  artifacts,
+  folders,
+  invitations,
+  mailOutbox,
+  orgMembers,
+  orgs,
+  projectInvitations,
+  projectMembers,
+  shares as sharesTable,
+  users,
+} from '../db/schema'
 import { InputError, isId, notFound, onlyFields, readJsonObject } from '../lib/artifact-input'
 import { type AuditAction, type AuditDetail, auditWhenStatement } from '../lib/audit'
 import { batchAll } from '../lib/d1'
-import { checkLimits, limitProblem, memberSeatSql } from '../lib/limits'
+import { PROJECT_MEMBERS_MAX, checkLimits, limitProblem, memberSeatSql } from '../lib/limits'
+import { projectsMode } from '../lib/projects'
 import { writeLimit } from '../lib/write-limit'
 import { isEmailShape } from '../mail/config'
-import { DAY_MS, MAIL_LIMITS, emailHash, enqueueMail, normalizeEmail } from '../mail/outbox'
-import type { MailLocale } from '../mail/templates'
+import { DAY_MS, type EnqueueResult, MAIL_LIMITS, emailHash, enqueueMail, normalizeEmail } from '../mail/outbox'
+import { type MailLocale, mailLocaleOf } from '../mail/locale'
 import { notifyRoom } from '../room/notify'
 import type { AppEnv, Person } from '../types'
 import { guarded, refuse } from './artifacts'
+import { projectMemberCountSql } from '../db/members'
 import { generateLinkToken } from './public'
 import { pickOrgId } from './org'
 
@@ -126,7 +154,9 @@ export const INVITATION_ROUTE_DEPS: InvitationRouteDeps = {
 
 export interface InvitationView {
   id: string
-  kind: 'artifact' | 'org'
+  kind: 'artifact' | 'org' | 'project'
+  /** プロジェクトへの招待のときだけ: プロジェクト（いちばん上のフォルダ）の ID。 */
+  projectId?: string
   /** 宛先のメール（招いた側の一覧と、作った答えにだけ入る）。 */
   email?: string
   role: string
@@ -141,6 +171,14 @@ export interface InvitationView {
 export type InviteMailState = 'queued' | 'delayed' | 'off' | 'not_sent'
 
 type InvitationRow = typeof invitations.$inferSelect
+/** プロジェクトへの招待の行（SPEC_projects 5.6）。受ける側の流れでは、種類 `project` の印を付けて、今の招待の行と並べて扱う。 */
+export type ProjectInvitationRow = typeof projectInvitations.$inferSelect & { kind: 'project'; artifactId: null }
+type AnyInvitationRow = InvitationRow | ProjectInvitationRow
+const asProjectRow = (row: typeof projectInvitations.$inferSelect): ProjectInvitationRow => ({
+  ...row,
+  kind: 'project',
+  artifactId: null,
+})
 
 function stateOf(
   row: Pick<InvitationRow, 'revokedAt' | 'acceptedAt' | 'expiresAt'>,
@@ -151,10 +189,15 @@ function stateOf(
   return row.expiresAt > now ? 'pending' : 'expired'
 }
 
-function toView(row: InvitationRow & { inviterName?: string | null }, now: number, withEmail: boolean): InvitationView {
+export function toView(
+  row: AnyInvitationRow & { inviterName?: string | null },
+  now: number,
+  withEmail: boolean,
+): InvitationView {
   return {
     id: row.id,
     kind: row.kind,
+    ...(row.kind === 'project' ? { projectId: row.projectId } : {}),
     ...(withEmail ? { email: row.email } : {}),
     role: row.role,
     state: stateOf(row, now),
@@ -167,12 +210,20 @@ function toView(row: InvitationRow & { inviterName?: string | null }, now: numbe
 export const inviteUrl = (publicOrigin: string, token: string) => `${publicOrigin.replace(/\/+$/, '')}/invite#${token}`
 export const inviteLinkPath = (token: string) => `/invite#${token}`
 export const inviteDedupeKey = (id: string) => `invite:${id}`
+/** プロジェクトへの招待のメールの印（SPEC_projects 5.6。今の `invite:` と分ける）。 */
+export const projectInviteDedupeKey = (id: string) => `pinvite:${id}`
+
+/** 招待のメールを入れた結果の、答えに出す様子。 */
+export function inviteMailState(result: EnqueueResult): InviteMailState {
+  if (result.status === 'queued') return result.delayed ? 'delayed' : 'queued'
+  return result.status === 'off' ? 'off' : 'not_sent'
+}
 
 // ---------------------------------------------------------------------------------------------
 // 入力
 // ---------------------------------------------------------------------------------------------
 
-function parseEmail(value: unknown): string {
+export function parseEmail(value: unknown): string {
   const email = typeof value === 'string' ? normalizeEmail(value) : null
   if (email === null || email.length > EMAIL_MAX_CHARS || !isEmailShape(email)) {
     throw new InputError('invalid_email', '"email" is not an email address.', 'Send the address as text.')
@@ -180,7 +231,7 @@ function parseEmail(value: unknown): string {
   return email
 }
 
-function parseArtifactRole(value: unknown): ShareRole {
+export function parseArtifactRole(value: unknown): ShareRole {
   if (value === undefined) return 'viewer'
   if (!isShareRole(value)) {
     throw new InputError('invalid_role', '"role" must be "viewer", "commenter" or "editor".', 'Send one of them.')
@@ -207,25 +258,28 @@ function parseToken(value: unknown): string {
   return value
 }
 
-/** 招く人の言葉（メールの言葉）。設定（`preferences.mailLocale`）が en なら英語、ほかは日本語。 */
-async function localeOf(db: DrizzleD1Database, userId: string): Promise<MailLocale> {
+/**
+ * 招く人の言葉（メールの言葉。SPEC_i18n_v01 4.5 M3）。設定（`preferences.mailLocale`）の 10 の言語。無ければ英語。
+ * 相手の言語は分からないので、英語でないときは、ひな形が英語の1行を添える（mail/templates.ts）。
+ */
+export async function localeOf(db: DrizzleD1Database, userId: string): Promise<MailLocale> {
   const rows = await db.all<{ locale: string | null }>(
     sql`SELECT json_extract("preferences", '$.mailLocale') AS "locale" FROM "users" WHERE "id" = ${userId}`,
   )
-  return rows[0]?.locale === 'en' ? 'en' : 'ja'
+  return mailLocaleOf(rows[0]?.locale, 'invite')
 }
 
 // ---------------------------------------------------------------------------------------------
 // 断るときの答え
 // ---------------------------------------------------------------------------------------------
 
-const sessionRequired = (c: Ctx) =>
+export const sessionRequired = (c: Ctx) =>
   c.json(
     apiError('session_required', 'Only a signed-in person can do this.', 'Do this in the app, signed in.'),
     API_STATUS.forbidden,
   )
 
-const inviteLimit = (c: Ctx) =>
+export const inviteLimit = (c: Ctx) =>
   c.json(
     apiError(
       'invite_limit',
@@ -252,7 +306,8 @@ const membersInviteMembersOnly = (c: Ctx) =>
     API_STATUS.forbidden,
   )
 
-const cannotInviteSelf = () => new InputError('cannot_invite_self', 'This is your own address.', 'Invite someone else.')
+export const cannotInviteSelf = () =>
+  new InputError('cannot_invite_self', 'This is your own address.', 'Invite someone else.')
 
 /** 受ける側に出す断り。どれも、招いたメールを出さない。 */
 const ACCEPT_REFUSALS = {
@@ -288,6 +343,10 @@ const ACCEPT_REFUSALS = {
     'Ask an administrator of the organization.',
   ],
   personal_org: [409, 'This invitation can no longer be used.', 'Ask for a new invitation.'],
+  // プロジェクトへの招待（SPEC_projects 5.6）: 共有が止まっている間は受けられない（答えの印は `project_paused`）。
+  project_paused: [409, 'Sharing of this project is paused.', 'Ask a manager of the project to resume sharing.'],
+  // プロジェクトのメンバーが上限（200 人）に達している。
+  project_full: [409, 'This project already has as many members as it can have.', 'Ask a manager of the project.'],
   // クラウド版で、確かめ済みのメールを、ログインの提供元に聞き直せなかった（TM-4。閉じる側）。
   email_check_unavailable: [503, 'We could not check your email address just now.', 'Try again in a minute.'],
 } as const
@@ -295,7 +354,8 @@ type AcceptRefusal = keyof typeof ACCEPT_REFUSALS
 
 function refuseAccept(c: Ctx, reason: AcceptRefusal) {
   const [status, message, fix] = ACCEPT_REFUSALS[reason]
-  return c.json(apiError(`invite_${reason}`, message, fix), status)
+  // 止まっている間の断りは、ほかの口と同じ印（409 `project_paused`。SPEC_projects 6章）。
+  return c.json(apiError(reason === 'project_paused' ? reason : `invite_${reason}`, message, fix), status)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -340,8 +400,159 @@ function canInviteToOrgSql(inviterId: string, orgId: string, role: OrgInviteRole
   )`
 }
 
+// ---------------------------------------------------------------------------------------------
+// プロジェクトのメンバーの条件（routes/projects.ts と招待で使う。所属の表を直に読む所を、見た上での一覧
+// authz/table-reads.test.ts に載っているこのファイルにまとめる）
+// ---------------------------------------------------------------------------------------------
+
+/** SQL: その人が、外されていない管理の人で、組織の生きているメンバー（ゲストでない）で、有効な利用者。 */
+export function projectManagerSql(projectId: string, orgId: string, userId: string): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM "project_members" xm
+    JOIN "org_members" xo ON xo."org_id" = ${orgId} AND xo."user_id" = xm."user_id" AND xo."removed_at" IS NULL
+      AND xo."role" IN ('member', 'admin', 'owner')
+    JOIN "users" xu ON xu."id" = xm."user_id" AND xu."is_active" = 1
+    WHERE xm."project_id" = ${projectId} AND xm."user_id" = ${userId} AND xm."role" = 'manager' AND xm."removed_at" IS NULL
+  )`
+}
+
+/** SQL: `exceptUserId` のほかに、管理の人が居る（外されていない、組織の生きているメンバーで、有効な利用者）。 */
+export function otherProjectManagerSql(projectId: string, orgId: string, exceptUserId: string): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM "project_members" om2
+    JOIN "org_members" oo2 ON oo2."org_id" = ${orgId} AND oo2."user_id" = om2."user_id" AND oo2."removed_at" IS NULL
+      AND oo2."role" IN ('member', 'admin', 'owner')
+    JOIN "users" ou2 ON ou2."id" = om2."user_id" AND ou2."is_active" = 1
+    WHERE om2."project_id" = ${projectId} AND om2."user_id" <> ${exceptUserId} AND om2."role" = 'manager'
+      AND om2."removed_at" IS NULL
+  )`
+}
+
+/** SQL: 管理の人が居ない（authz の `hasManager` と同じ決まり: 外されていない manager で、組織に居て、有効な利用者）。 */
+export function noProjectManagerSql(projectId: string, orgId: string): SQL {
+  return sql`NOT EXISTS (
+    SELECT 1 FROM "project_members" nm
+    JOIN "org_members" no ON no."org_id" = ${orgId} AND no."user_id" = nm."user_id" AND no."removed_at" IS NULL
+    JOIN "users" nu ON nu."id" = nm."user_id" AND nu."is_active" = 1
+    WHERE nm."project_id" = ${projectId} AND nm."role" = 'manager' AND nm."removed_at" IS NULL
+  )`
+}
+
+/** SQL: その人が、組織の生きている管理者（admin・owner）で、有効な利用者。 */
+export function liveOrgAdminSql(orgId: string, userId: string): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM "org_members" am JOIN "users" au ON au."id" = am."user_id" AND au."is_active" = 1
+    WHERE am."org_id" = ${orgId} AND am."user_id" = ${userId} AND am."removed_at" IS NULL AND am."role" IN ('admin', 'owner')
+  )`
+}
+
+/**
+ * SQL: 管理の人を決める相手になれる人（9.1）: 外されていないプロジェクトのメンバーで、組織の生きているメンバー
+ * （ゲストでない）で、有効な利用者。`userId` を渡せば、その人がなれるか。渡さなければ、1人でも居るか。
+ */
+export function appointCandidateSql(projectId: string, orgId: string, userId?: string): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM "project_members" cm
+    JOIN "org_members" co ON co."org_id" = ${orgId} AND co."user_id" = cm."user_id" AND co."removed_at" IS NULL
+      AND co."role" IN ('member', 'admin', 'owner')
+    JOIN "users" cu ON cu."id" = cm."user_id" AND cu."is_active" = 1
+    WHERE cm."project_id" = ${projectId} AND cm."removed_at" IS NULL
+      ${userId === undefined ? sql`` : sql`AND cm."user_id" = ${userId}`}
+  )`
+}
+
+/** SQL: その人が、組織の外されていない人（`guest` なら ゲスト、そうでなければ メンバー以上）で、有効な利用者。 */
+export function orgPersonSql(orgId: string, userId: string, guest: boolean): SQL {
+  return sql`EXISTS (SELECT 1 FROM "org_members" to2 JOIN "users" tu2 ON tu2."id" = to2."user_id" AND tu2."is_active" = 1
+    WHERE to2."org_id" = ${orgId} AND to2."user_id" = ${userId} AND to2."removed_at" IS NULL
+      AND to2."role" IN (${guest ? sql`'guest'` : sql`'member', 'admin', 'owner'`}))`
+}
+
+/**
+ * SQL: その人が、今もピン留めを直せる（authz の `project.pins.manage` と同じ: 編集より上のメンバーか、「組織の全員」が編集で
+ * その人が組織のメンバー）。書く文の条件で、判定の後にもう一度見る（狭めるだけ）。
+ */
+export function projectEditorSql(projectId: string, orgId: string, userId: string): SQL {
+  return sql`(EXISTS (
+    SELECT 1 FROM "project_members" rm
+    JOIN "org_members" ro ON ro."org_id" = ${orgId} AND ro."user_id" = rm."user_id" AND ro."removed_at" IS NULL
+    WHERE rm."project_id" = ${projectId} AND rm."user_id" = ${userId} AND rm."removed_at" IS NULL
+      AND rm."role" IN ('editor', 'manager')
+  ) OR (EXISTS (SELECT 1 FROM "projects" rp WHERE rp."folder_id" = ${projectId} AND rp."org_role" = 'editor')
+    AND EXISTS (SELECT 1 FROM "org_members" ro2 WHERE ro2."org_id" = ${orgId} AND ro2."user_id" = ${userId}
+      AND ro2."removed_at" IS NULL AND ro2."role" IN ('member', 'admin', 'owner'))))`
+}
+
+/** プロジェクトのメンバーの一覧の行（見せてよいかは、呼ぶ側が先に `decideFolder` で決める）。 */
+export interface ProjectMemberListRow {
+  userId: string
+  name: string | null
+  email: string | null
+  role: ProjectRole
+  orgRole: string
+  active: number
+}
+
+/**
+ * プロジェクトの外されていないメンバー（今も組織に居る人。ゲストも）。`candidatesOnly` なら、管理の人を決める相手になれる
+ * 人だけ（組織のメンバーで、有効な利用者）。管理の人が先、足した順。
+ */
+export function listProjectMemberRows(
+  db: DrizzleD1Database,
+  projectId: string,
+  orgId: string,
+  candidatesOnly: boolean,
+) {
+  return db.all<ProjectMemberListRow>(sql`
+    SELECT lm."user_id" AS "userId", lu."name" AS "name", lu."email" AS "email", lm."role" AS "role",
+      lo."role" AS "orgRole", lu."is_active" AS "active"
+    FROM "project_members" lm
+    JOIN "org_members" lo ON lo."org_id" = ${orgId} AND lo."user_id" = lm."user_id" AND lo."removed_at" IS NULL
+    JOIN "users" lu ON lu."id" = lm."user_id"
+    WHERE lm."project_id" = ${projectId} AND lm."removed_at" IS NULL
+      ${candidatesOnly ? sql`AND lo."role" IN ('member', 'admin', 'owner') AND lu."is_active" = 1` : sql``}
+    ORDER BY CASE lm."role" WHEN 'manager' THEN 0 ELSE 1 END, lm."created_at", lm."user_id"
+    LIMIT ${PROJECT_MEMBERS_MAX}`)
+}
+
+/** 役割を変える相手の今: プロジェクトの役割（外されていない行）、組織の役割（外されていない行）、有効か。 */
+export async function projectMemberTargetOf(
+  db: DrizzleD1Database,
+  projectId: string,
+  orgId: string,
+  userId: string,
+): Promise<{ memberRole: ProjectRole | null; orgRole: string | null; active: number | null }> {
+  const [row] = await db.all<{ memberRole: ProjectRole | null; orgRole: string | null; active: number | null }>(sql`
+    SELECT
+      (SELECT tm."role" FROM "project_members" tm WHERE tm."project_id" = ${projectId} AND tm."user_id" = ${userId}
+        AND tm."removed_at" IS NULL) AS "memberRole",
+      (SELECT tor."role" FROM "org_members" tor WHERE tor."org_id" = ${orgId} AND tor."user_id" = ${userId}
+        AND tor."removed_at" IS NULL) AS "orgRole",
+      (SELECT tu."is_active" FROM "users" tu WHERE tu."id" = ${userId}) AS "active"`)
+  return row ?? { memberRole: null, orgRole: null, active: null }
+}
+
+/**
+ * 「この人が、この共有のプロジェクトに、このメールを招ける」（SPEC_projects 5.6。書く文の条件）: 招く人は、外されていない
+ * 管理の役割で、組織の生きているメンバー（ゲストでない。`project.widen` はゲストに通さない）で、有効な利用者。プロジェクトは
+ * 共有で、止まっていない、いちばん上のフォルダで、組織が合う。招ける相手のドメインも見る（招く時と受ける時の両方）。
+ */
+export function canInviteToProjectSql(inviterId: string, projectId: string, orgId: string, email: string): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM "projects" ip
+    JOIN "folders" iff ON iff."id" = ip."folder_id" AND iff."org_id" = ${orgId} AND iff."parent_id" IS NULL
+    JOIN "project_members" ipm ON ipm."project_id" = ip."folder_id" AND ipm."user_id" = ${inviterId}
+      AND ipm."removed_at" IS NULL AND ipm."role" = 'manager'
+    JOIN "org_members" iom ON iom."org_id" = ${orgId} AND iom."user_id" = ${inviterId} AND iom."removed_at" IS NULL
+      AND iom."role" IN ('member', 'admin', 'owner')
+    JOIN "users" iu ON iu."id" = ${inviterId} AND iu."is_active" = 1
+    WHERE ip."folder_id" = ${projectId} AND ip."shared_at" IS NOT NULL AND ip."paused_at" IS NULL
+      AND ${inviteDomainOkSql(orgId, emailDomain(email))}
+  )`
+}
+
 /** 組織の、招く決まりとドメイン（TC-3。読むのは authz/org-settings.ts）。 */
-async function inviteRulesOf(db: DrizzleD1Database, orgId: string) {
+export async function inviteRulesOf(db: DrizzleD1Database, orgId: string) {
   const [row] = await db
     .select({ invitePolicy: orgSettingsColumns.invitePolicy, inviteDomains: orgSettingsColumns.inviteDomains })
     .from(orgs)
@@ -354,22 +565,24 @@ async function inviteRulesOf(db: DrizzleD1Database, orgId: string) {
 }
 
 /** 招ける相手のドメインの外（TC-3）。メールそのものは答えに入れない。 */
-const domainNotAllowed = () =>
+export const domainNotAllowed = () =>
   new InputError(
     'invite_domain_not_allowed',
     'Your organization only allows invitations to some email domains, and this address is not one of them.',
     'Invite an address at an allowed domain, or ask an administrator.',
   )
 
-/** 1日の上限（作る文の条件）。 */
-function underDailyLimitSql(inviterId: string, orgId: string, now: number): SQL {
+/** 1日の上限（作る文の条件）。プロジェクトへの招待（表 `project_invitations`）と合わせて数える（SPEC_projects 5.6）。 */
+export function underDailyLimitSql(inviterId: string, orgId: string, now: number): SQL {
   const since = now - DAY_MS
-  return sql`(SELECT count(*) FROM "invitations" WHERE "invited_by" = ${inviterId} AND "created_at" > ${since}) < ${INVITE_LIMITS.perActorPerDay}
-    AND (SELECT count(*) FROM "invitations" WHERE "org_id" = ${orgId} AND "created_at" > ${since}) < ${INVITE_LIMITS.perOrgPerDay}`
+  return sql`((SELECT count(*) FROM "invitations" WHERE "invited_by" = ${inviterId} AND "created_at" > ${since})
+      + (SELECT count(*) FROM "project_invitations" WHERE "invited_by" = ${inviterId} AND "created_at" > ${since})) < ${INVITE_LIMITS.perActorPerDay}
+    AND ((SELECT count(*) FROM "invitations" WHERE "org_id" = ${orgId} AND "created_at" > ${since})
+      + (SELECT count(*) FROM "project_invitations" WHERE "org_id" = ${orgId} AND "created_at" > ${since})) < ${INVITE_LIMITS.perOrgPerDay}`
 }
 
 /** 招待の監査の記録（`when` が成り立つときだけ）。 */
-function inviteAuditStatement(
+export function inviteAuditStatement(
   db: DrizzleD1Database,
   entry: {
     orgId: string
@@ -399,12 +612,46 @@ function inviteAuditStatement(
   )
 }
 
-/** 招待のメールのうち、まだ送っていないものをやめる（取り消し・受け取り・作り直しの時。印を消す）。 */
-function skipPendingMailStatement(db: DrizzleD1Database, invitationId: string, now: number, when: SQL) {
+/**
+ * 招待のメールのうち、まだ送っていないものをやめる（取り消し・受け取り・作り直しの時。印を消す）。
+ * `dedupeKey` は `inviteDedupeKey(id)` か `projectInviteDedupeKey(id)`。
+ */
+export function skipPendingMailStatement(db: DrizzleD1Database, dedupeKey: string, now: number, when: SQL) {
   return db
     .update(mailOutbox)
     .set({ status: 'skipped', finishedAt: now, lastError: 'invite_closed', linkPath: '/invite' })
-    .where(and(eq(mailOutbox.dedupeKey, inviteDedupeKey(invitationId)), eq(mailOutbox.status, 'pending'), when))
+    .where(and(eq(mailOutbox.dedupeKey, dedupeKey), eq(mailOutbox.status, 'pending'), when))
+}
+
+/** プロジェクトへの招待の一覧の行（招いた人の名前つき）。 */
+export async function listProjectInvitationRows(
+  db: DrizzleD1Database,
+  where: SQL | undefined,
+): Promise<(ProjectInvitationRow & { inviterName: string | null })[]> {
+  const rows = await db
+    .select({
+      id: projectInvitations.id,
+      orgId: projectInvitations.orgId,
+      projectId: projectInvitations.projectId,
+      role: projectInvitations.role,
+      email: projectInvitations.email,
+      emailHash: projectInvitations.emailHash,
+      tokenHash: projectInvitations.tokenHash,
+      invitedBy: projectInvitations.invitedBy,
+      createdAt: projectInvitations.createdAt,
+      expiresAt: projectInvitations.expiresAt,
+      revokedAt: projectInvitations.revokedAt,
+      revokedBy: projectInvitations.revokedBy,
+      acceptedAt: projectInvitations.acceptedAt,
+      acceptedBy: projectInvitations.acceptedBy,
+      inviterName: users.name,
+    })
+    .from(projectInvitations)
+    .innerJoin(users, eq(users.id, projectInvitations.invitedBy))
+    .where(where)
+    .orderBy(desc(projectInvitations.createdAt), desc(projectInvitations.id))
+    .limit(INVITE_LIMITS.listMax)
+  return rows.map((row) => ({ ...asProjectRow(row), inviterName: row.inviterName }))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -581,14 +828,7 @@ export function createInvitationRoutes(deps: InvitationRouteDeps = INVITATION_RO
       dedupeKey: inviteDedupeKey(id),
       now,
     })
-    const mail: InviteMailState =
-      result.status === 'queued'
-        ? result.delayed
-          ? 'delayed'
-          : 'queued'
-        : result.status === 'off'
-          ? 'off'
-          : 'not_sent'
+    const mail = inviteMailState(result)
     return c.json(
       { invitation: toView(row, now, true), url: inviteUrl(c.env.PUBLIC_ORIGIN, token), mail, ...mailNote(c) },
       201,
@@ -840,7 +1080,7 @@ export function createInvitationRoutes(deps: InvitationRouteDeps = INVITATION_RO
           .set({ revokedAt: now, revokedBy: person.userId })
           .where(and(live, cond))
           .returning({ id: invitations.id }),
-        skipPendingMailStatement(db, id, now, done),
+        skipPendingMailStatement(db, inviteDedupeKey(id), now, done),
       ] as const
       const results = await batchAll(db, statements as never)
       if ((results[1] as unknown[]).length === 0) return notFound(c)
@@ -889,7 +1129,7 @@ export function createInvitationRoutes(deps: InvitationRouteDeps = INVITATION_RO
           cond,
         ),
         // 送る前のメールは、前の印を持っている。やめる（新しいリンクは、作った人が渡す）。
-        skipPendingMailStatement(db, id, now, cond),
+        skipPendingMailStatement(db, inviteDedupeKey(id), now, cond),
         db.update(invitations).set({ tokenHash }).where(and(live, cond)).returning({ id: invitations.id }),
       ] as const
       const results = await batchAll(db, statements as never)
@@ -933,11 +1173,26 @@ export function createInvitationRoutes(deps: InvitationRouteDeps = INVITATION_RO
     }
     const email = await verifiedEmailOf(db, person.userId)
     if (email === null) return c.json({ items: [], emailVerified: false }, 200, { 'Cache-Control': 'no-store' })
-    const rows = await listRows(
-      db,
-      and(eq(invitations.emailHash, await emailHash(email)), openWhere(), gt(invitations.expiresAt, now)),
-    )
-    return c.json({ items: rows.map((row) => toView(row, now, false)), emailVerified: true }, 200, {
+    const hash = await emailHash(email)
+    const rows = await listRows(db, and(eq(invitations.emailHash, hash), openWhere(), gt(invitations.expiresAt, now)))
+    // プロジェクトへの招待（SPEC_projects 5.6）も並べる。新しい順。切り替えが `off` の間は出さない（10章）。
+    const projectRows =
+      projectsMode(c.env) === 'on'
+        ? await listProjectInvitationRows(
+            db,
+            and(
+              eq(projectInvitations.emailHash, hash),
+              isNull(projectInvitations.revokedAt),
+              isNull(projectInvitations.acceptedAt),
+              gt(projectInvitations.expiresAt, now),
+            ),
+          )
+        : []
+    const items = [...rows, ...projectRows]
+      .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))
+      .slice(0, INVITE_LIMITS.listMax)
+      .map((row) => toView(row, now, false))
+    return c.json({ items, emailVerified: true }, 200, {
       'Cache-Control': 'no-store',
     })
   })
@@ -949,14 +1204,34 @@ export function createInvitationRoutes(deps: InvitationRouteDeps = INVITATION_RO
   async function check(
     c: Ctx,
     locate: { token: string } | { id: string },
-  ): Promise<{ ok: true; row: InvitationRow; email: string; rawEmail: string } | { ok: false; res: Response }> {
+  ): Promise<{ ok: true; row: AnyInvitationRow; email: string; rawEmail: string } | { ok: false; res: Response }> {
     const db = c.get('db')
     const person = c.get('person')
     const now = deps.now()
     if (person.via !== 'session') return { ok: false, res: sessionRequired(c) }
-    const where =
-      'token' in locate ? eq(invitations.tokenHash, await sha256Hex(locate.token)) : eq(invitations.id, locate.id)
-    const [row] = await db.select().from(invitations).where(where).limit(1)
+    // 印（か ID）を、今の表とプロジェクトへの招待の表の両方で探す（SPEC_projects 5.6）。切り替えが `off` の間は、
+    // プロジェクトへの招待の表を見ない（無い招待と同じ答え。10章）。
+    const tokenHash = 'token' in locate ? await sha256Hex(locate.token) : null
+    const [artifactOrOrg] = await db
+      .select()
+      .from(invitations)
+      .where(
+        tokenHash !== null ? eq(invitations.tokenHash, tokenHash) : eq(invitations.id, (locate as { id: string }).id),
+      )
+      .limit(1)
+    let row: AnyInvitationRow | undefined = artifactOrOrg
+    if (!row && projectsMode(c.env) === 'on') {
+      const [projectRow] = await db
+        .select()
+        .from(projectInvitations)
+        .where(
+          tokenHash !== null
+            ? eq(projectInvitations.tokenHash, tokenHash)
+            : eq(projectInvitations.id, (locate as { id: string }).id),
+        )
+        .limit(1)
+      row = projectRow ? asProjectRow(projectRow) : undefined
+    }
     if (!row) return { ok: false, res: refuseAccept(c, 'not_found') }
     // 確かめ済みのメールを、ログインの提供元に聞き直してから比べる（TM-4。メールを変えた人に、前のメールあての招待が効かない）。
     // セルフホスト（Access）は、この要求の印のメールが、もう行にある（何もしない）。
@@ -981,15 +1256,35 @@ export function createInvitationRoutes(deps: InvitationRouteDeps = INVITATION_RO
     if (!inviteEmailAllowed((await inviteRulesOf(db, row.orgId)).domains, row.email)) {
       return { ok: false, res: refuseAccept(c, 'domain_not_allowed') }
     }
+    // プロジェクトへの招待: 共有が止まっている間は受けられない（招いた人の確かめより先に。SPEC_projects 5.5・5.6）。
+    if (row.kind === 'project') {
+      const [project] = await db.all<{ sharedAt: number | null; pausedAt: number | null }>(sql`
+        SELECT cp."shared_at" AS "sharedAt", cp."paused_at" AS "pausedAt" FROM "folders" cf
+        LEFT JOIN "projects" cp ON cp."folder_id" = cf."id"
+        WHERE cf."id" = ${row.projectId} AND cf."org_id" = ${row.orgId} AND cf."parent_id" IS NULL`)
+      if (!project) return { ok: false, res: refuseAccept(c, 'not_found') }
+      if (project.sharedAt !== null && project.pausedAt !== null) {
+        return { ok: false, res: refuseAccept(c, 'project_paused') }
+      }
+    }
     const inviterOk = await db.all<{ ok: number }>(
       sql`SELECT (${
-        row.kind === 'artifact' && row.artifactId
-          ? canInviteToArtifactSql(row.invitedBy, row.artifactId, row.role as ShareRole, now, row.email)
-          : canInviteToOrgSql(row.invitedBy, row.orgId, row.role as OrgInviteRole, row.email)
+        row.kind === 'project'
+          ? canInviteToProjectSql(row.invitedBy, row.projectId, row.orgId, row.email)
+          : row.kind === 'artifact' && row.artifactId
+            ? canInviteToArtifactSql(row.invitedBy, row.artifactId, row.role as ShareRole, now, row.email)
+            : canInviteToOrgSql(row.invitedBy, row.orgId, row.role as OrgInviteRole, row.email)
       }) AS "ok"`,
     )
     if (!inviterOk[0]?.ok) return { ok: false, res: refuseAccept(c, 'inviter_lost') }
-    if (row.kind === 'artifact' && row.artifactId) {
+    if (row.kind === 'project') {
+      // 組織の外の人なら、外部共有とドメイン（今の項目への招待と同じ確かめ）。
+      const target = await namedShareTarget(db, row.orgId, person.userId)
+      if (target.block === 'removed') return { ok: false, res: refuseAccept(c, 'removed') }
+      if (target.block === 'external_sharing_off') return { ok: false, res: refuseAccept(c, 'external_sharing_off') }
+      if (target.block === 'domain_not_allowed') return { ok: false, res: refuseAccept(c, 'domain_not_allowed') }
+      if (target.block === 'user_unavailable') return { ok: false, res: refuseAccept(c, 'email_unverified') }
+    } else if (row.kind === 'artifact' && row.artifactId) {
       const [art] = await db
         .select({ ownerId: artifacts.ownerId })
         .from(artifacts)
@@ -1014,7 +1309,15 @@ export function createInvitationRoutes(deps: InvitationRouteDeps = INVITATION_RO
   }
 
   /** 招待の先の様子（受けられると分かった人にだけ出す）。 */
-  async function targetOf(db: DrizzleD1Database, row: InvitationRow) {
+  async function targetOf(db: DrizzleD1Database, row: AnyInvitationRow) {
+    if (row.kind === 'project') {
+      const [folder] = await db
+        .select({ id: folders.id, name: folders.name })
+        .from(folders)
+        .where(eq(folders.id, row.projectId))
+        .limit(1)
+      return folder ? { type: 'project' as const, projectId: folder.id, orgId: row.orgId, name: folder.name } : null
+    }
     if (row.kind === 'artifact' && row.artifactId) {
       const [art] = await db
         .select({ id: artifacts.id, kind: artifacts.kind, title: artifacts.title })
@@ -1067,6 +1370,96 @@ export function createInvitationRoutes(deps: InvitationRouteDeps = INVITATION_RO
     )
   }
 
+  /**
+   * プロジェクトへの招待を受ける（SPEC_projects 5.6）。1つの取引で: 招待を使用済みにする、組織に居なければゲストで足す、
+   * `project_members` に招待の役割で入れる（もう居れば強いほうを残す。外されていた行は、招待の役割で戻す）、記録、送る前の
+   * メールをやめる。条件（書く文の中）: 招待が生きている、受ける人のメールが同じ、招いた人が今も管理の役割で招ける（止まって
+   * いない共有のプロジェクト）、相手に指名の共有を作れる（外部共有とドメイン）、メンバーが上限より少ない（もう居る人は数えない）。
+   */
+  async function acceptProject(
+    c: Ctx,
+    locate: { token: string } | { id: string },
+    row: ProjectInvitationRow,
+    email: string,
+    rawEmail: string,
+  ): Promise<Response> {
+    const db = c.get('db')
+    const person = c.get('person')
+    const now = deps.now()
+    const hash = await emailHash(email)
+    const live = sql`EXISTS (
+      SELECT 1 FROM "project_invitations" lv
+      WHERE lv."id" = ${row.id} AND lv."revoked_at" IS NULL AND lv."accepted_at" IS NULL AND lv."expires_at" > ${now}
+        AND lv."email_hash" = ${hash} AND lv."role" = ${row.role} AND lv."invited_by" = ${row.invitedBy}
+    )`
+    const meOk = sql`EXISTS (
+      SELECT 1 FROM "users" mu WHERE mu."id" = ${person.userId} AND mu."is_active" = 1 AND mu."email" = ${rawEmail}
+    )`
+    const alreadyMember = sql`EXISTS (
+      SELECT 1 FROM "project_members" am WHERE am."project_id" = ${row.projectId} AND am."user_id" = ${person.userId}
+        AND am."removed_at" IS NULL
+    )`
+    const room = sql`(${alreadyMember} OR ${projectMemberCountSql(row.projectId, row.orgId)} < ${PROJECT_MEMBERS_MAX})`
+    const cond = and(
+      live,
+      meOk,
+      canInviteToProjectSql(row.invitedBy, row.projectId, row.orgId, row.email),
+      namedShareAllowedSql(row.orgId, person.userId),
+      room,
+    ) as SQL
+    const accepted = sql`EXISTS (
+      SELECT 1 FROM "project_invitations" av WHERE av."id" = ${row.id} AND av."accepted_by" = ${person.userId} AND av."accepted_at" = ${now}
+    )`
+    const rank = (role: SQL) =>
+      sql`(CASE ${role} WHEN 'manager' THEN 4 WHEN 'editor' THEN 3 WHEN 'commenter' THEN 2 WHEN 'viewer' THEN 1 ELSE 0 END)`
+    const statements = [
+      db
+        .update(projectInvitations)
+        .set({ acceptedAt: now, acceptedBy: person.userId })
+        .where(and(eq(projectInvitations.id, row.id), cond))
+        .returning({ id: projectInvitations.id }),
+      addGuestIfAbsentStatement(db, row.orgId, person.userId, now, accepted),
+      db
+        .insert(projectMembers)
+        .select(
+          sql`SELECT ${row.projectId}, ${person.userId}, ${row.role}, ${row.invitedBy}, ${now}, NULL WHERE ${accepted}`,
+        )
+        .onConflictDoUpdate({
+          target: [projectMembers.projectId, projectMembers.userId],
+          // 外されていた行は、招待の役割で戻す。居る行は、弱いときだけ上げる（SQLite の SET は、どれも元の行の値で計算する）。
+          set: {
+            role: sql`CASE WHEN ${projectMembers.removedAt} IS NOT NULL THEN excluded."role"
+              WHEN ${rank(sql`${projectMembers.role}`)} < ${rank(sql`excluded."role"`)} THEN excluded."role"
+              ELSE ${projectMembers.role} END`,
+            addedBy: sql`CASE WHEN ${projectMembers.removedAt} IS NOT NULL THEN excluded."added_by" ELSE ${projectMembers.addedBy} END`,
+            createdAt: sql`CASE WHEN ${projectMembers.removedAt} IS NOT NULL THEN excluded."created_at" ELSE ${projectMembers.createdAt} END`,
+            removedAt: sql`NULL`,
+          },
+        }),
+      inviteAuditStatement(
+        db,
+        {
+          orgId: row.orgId,
+          person,
+          action: INVITE_AUDIT.accept,
+          invitationId: row.id,
+          artifactId: null,
+          detail: { kind: 'project', role: row.role, invitedBy: row.invitedBy, projectId: row.projectId },
+          now,
+        },
+        accepted,
+      ),
+      skipPendingMailStatement(db, projectInviteDedupeKey(row.id), now, accepted),
+    ] as const
+    const results = await batchAll(db, statements as never)
+    if ((results[0] as unknown[]).length === 0) {
+      const full = await db.all<{ full: number }>(sql`SELECT NOT ${room} AS "full"`)
+      if (full[0]?.full) return refuseAccept(c, 'project_full')
+      return conflictAfterAccept(c, locate)
+    }
+    return c.json({ accepted: true, again: false, target: await targetOf(db, row) })
+  }
+
   app.post(
     '/invitations/accept',
     writeLimit,
@@ -1102,6 +1495,7 @@ export function createInvitationRoutes(deps: InvitationRouteDeps = INVITATION_RO
           ? await orgHoldOf(c.env, db, row.orgId)
           : null
       if (held !== null) return sharingHeldResponse(c, held)
+      if (row.kind === 'project') return acceptProject(c, locate, row, email, rawEmail)
 
       // 書く文の条件（読んでから書く、をしない）。受ける人のメールは、読んだ素の値とそのまま比べる（読んだ後の変更も捕まえる）。
       const hash = await emailHash(email)
@@ -1135,7 +1529,7 @@ export function createInvitationRoutes(deps: InvitationRouteDeps = INVITATION_RO
         },
         accepted,
       )
-      const skipMail = skipPendingMailStatement(db, row.id, now, accepted)
+      const skipMail = skipPendingMailStatement(db, inviteDedupeKey(row.id), now, accepted)
 
       if (row.kind === 'artifact' && row.artifactId) {
         const artifactId = row.artifactId

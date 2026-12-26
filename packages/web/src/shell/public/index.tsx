@@ -19,6 +19,7 @@ import { BrandMark } from '@/components/brand-mark'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { t } from '@/i18n'
+import { seedContentOrigin } from '@/doc/diagram/render'
 import { publicAttachmentUrl } from '@/doc/images'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -31,6 +32,7 @@ import { PublicSheet } from './sheet'
 import { PublicPageKind } from './page'
 import { PublicSlides } from './slides'
 import { ReportButton } from './report'
+import { LanguageFooter } from '@/components/language-footer'
 
 /** `GET /s/:token` の答え（packages/api/src/routes/public.ts の PublicView）。 */
 /** 公開リンクの文書の紙の幅（T2b-13。文書の画面と同じ本文の幅＋左右の余白 24px ずつ）。 */
@@ -52,7 +54,7 @@ export interface PublicView {
   content:
     | { type: 'text'; text: string; blocks?: unknown[]; tabs?: { title?: unknown; blocks?: unknown[] }[] }
     | { type: 'board'; elements: unknown[] }
-    | { type: 'slides'; slides: unknown[] }
+    | { type: 'slides'; slides: unknown[]; theme?: unknown; css?: unknown }
     | { type: 'sheet'; book: unknown }
     | { type: 'page'; format: unknown; source: unknown }
     | { type: 'unsupported' }
@@ -60,12 +62,14 @@ export interface PublicView {
   files?: Record<string, string>
   /** 署名の道の期限（T2b-8）。 */
   filesExpireAt?: string | null
+  /** 中身のオリジン（無い配置は null。前のサーバーの答えには無い。そのときは `/api/config` を読む）。 */
+  contentOrigin?: unknown
   savedAt: string
   expiresAt: string | null
   notice: 'unverified_user_content'
   /** 文書のページの幅（T2b-13。文書だけ。古い答えには無い＝ふつう）。 */
   pageWidth?: PageWidth
-  /** ページだけ（TP-4）: 作った組織の名前（人ごとの組織は null）。 */
+  /** ページと、HTML のスライドがあるデッキ（TP-4・TG-5）: 作った組織の名前（人ごとの組織は null）。 */
   orgName?: string | null
   /** 通報の宛先（TC-3・A4。組織の管理者が設定したときだけ）。`https://` か `mailto:`。 */
   report?: string
@@ -187,7 +191,12 @@ export function PublicPage() {
       }
       if (!quiet) setState({ status: 'loading' })
       readPublic(link).then(
-        (view) => mine === seq.current && setState({ status: 'ready', view }),
+        (view) => {
+          if (mine !== seq.current) return
+          // 描く前に決める。サインインしていない人は、`/api/config` を読めないことがある（Cloudflare Access の後ろ）。
+          if (view.contentOrigin !== undefined) seedContentOrigin(view.contentOrigin)
+          setState({ status: 'ready', view })
+        },
         (error) => {
           if (mine !== seq.current) return
           // 静かな取り直しが失敗したら、今の中身を残し、少し後にもう一度取り直す（期限の時計は、答えが変わらないと
@@ -284,6 +293,7 @@ export function PublicPage() {
           <PublicContent view={state.view} link={link} onImageError={imageFailed} />
         )}
       </main>
+      <LanguageFooter className="pb-8" />
     </div>
   )
 }
@@ -301,7 +311,8 @@ export function PublicContent({
   const text = view.content.type === 'text' ? view.content.text : ''
   const images = useMemo(() => publicImageSource(view, link), [view, link])
   return (
-    <article className="grid gap-6 pt-4">
+    // 列は minmax(0, 1fr)（grid-cols-1）。長い行のコードで本文とページが横に広がらない（2026-12-07）。
+    <article className="grid grid-cols-1 gap-6 pt-4">
       {view.review ? (
         <p
           role="note"
@@ -355,7 +366,7 @@ export function PublicContent({
               const name = (typeof tab.title === 'string' && tab.title.trim()) || t('doc.tabs.untitled', { n: i + 1 })
               return (
                 // biome-ignore lint/suspicious/noArrayIndexKey: 読むだけの並び（並べ替えない）
-                <section key={i} aria-label={name} className="grid gap-4">
+                <section key={i} aria-label={name} className="grid grid-cols-1 gap-4">
                   <h2 className="text-h3 break-words">{name}</h2>
                   <PublicBlocks
                     nodes={Array.isArray(tab.blocks) ? tab.blocks : []}
@@ -374,7 +385,14 @@ export function PublicContent({
           </div>
         )
       ) : view.content.type === 'slides' ? (
-        <PublicSlides slides={view.content.slides} title={publicTitle(view)} images={images} />
+        <PublicSlides
+          slides={view.content.slides}
+          title={publicTitle(view)}
+          images={images}
+          theme={view.content.theme}
+          css={view.content.css}
+          orgName={typeof view.orgName === 'string' ? view.orgName : null}
+        />
       ) : view.content.type === 'sheet' ? (
         <PublicSheet book={view.content.book} />
       ) : view.content.type === 'page' ? (

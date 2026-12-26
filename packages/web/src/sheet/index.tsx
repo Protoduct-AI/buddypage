@@ -13,12 +13,11 @@
 // - 計算は Web Worker（calc/）。正は Yjs。止める決まりは 6.2（5 秒で「計算中」、30 秒で止めて切り分け）。
 // - 取り消しは、この画面が書いたセルだけ（write.ts）。ほかの人が後から書いたセルは戻さない。
 // - 閲覧・コメントの人、部屋が書くのを止めているときは、読むだけ（帯を出さない。選ぶ・コピーはできる）。
-import { SHEET_RULES_TARGET } from '@app/sheet'
+import { SHEET_RULES_TARGET, MAX_CELL_CHARS } from '@app/sheet'
 import { CompactButton, RebaseNotice } from '@/doc/compact'
 import { sheetRebase } from './rebase'
 import {
   crashMarkKey,
-  FORMULA_PROBLEM_TEXT,
   MAX_CRASH_MARKS,
   parseCellKey,
   readCrashMarks,
@@ -54,7 +53,7 @@ import { toast } from 'sonner'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 import { Button } from '@/components/ui/button'
-import { getLocale, t } from '@/i18n'
+import { t, formatNumber, type MessageKey } from '@/i18n'
 import { RoomHint, RoomStopped } from '@/doc/room-notice'
 import { toneOf } from '@/doc/tones'
 import { UnsentText } from '@/doc/unsent'
@@ -188,7 +187,7 @@ export function writeErrorText(error: WriteError): string {
   const e = error.error
   if (e.code === 'formula') {
     const code = e.problems[0]?.code
-    const reason = code ? (getLocale() === 'ja' ? FORMULA_PROBLEM_TEXT[code] : code) : ''
+    const reason = code ? t(`sheet.formulaProblem.${code}` as MessageKey, { max: formatNumber(MAX_CELL_CHARS) }) : ''
     return t('sheet.error.formula', { address: addressOf({ r: error.row, c: error.col }), reason })
   }
   if (e.code === 'ref_out_of_range' || e.code === 'needs_growth') return t('sheet.error.outOfRange')
@@ -957,7 +956,7 @@ function SheetEditorView({
           onDone={(r) => {
             record(r.entry)
             switchSheet(r.sheetId)
-            toast.success(t('sheet.csv.import.done', { name: r.name, cells: r.cells.toLocaleString(getLocale()) }))
+            toast.success(t('sheet.csv.import.done', { name: r.name, cells: formatNumber(r.cells) }))
             if (r.formulaTexts > 0) toast.message(t('sheet.csv.import.formulaTexts', { n: r.formulaTexts }))
           }}
           returnFocus={() => {

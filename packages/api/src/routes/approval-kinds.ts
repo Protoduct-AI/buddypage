@@ -12,14 +12,16 @@
 // 違うため）。
 
 import { type RoomBoardEditAnswer, editBoardRoom } from '../board/ops/room-edit'
-import type { SlideChangeRow } from '../slides/ops/plan'
+import { DECK_BOUND_ID, type DeckChange, layoutRemoved, type SlideChangeRow } from '../slides/ops/plan'
+import { layoutRemovedProblems } from '../slides/ops/request'
+import { workerHtmlOnly } from '../slides/gate'
 import { editSlidesRoom } from '../slides/ops/room-edit'
 import { SHEET_UNIT_RE, type SheetChangeRow, type SheetSummary, SUMMARY_KEYS } from '../sheet/ops/plan'
 import { editSheetRoom } from '../sheet/ops/room-edit'
 import { editPageRoom } from '../page/ops/room-edit'
 import type { PageHunk } from '../page/ops/diff'
 import { type PageAnchor, readPageAnchors } from '../page/ops/request'
-import { isLayoutName, isSlideId, isSlotName, SLOT_NAMES } from '@app/slides'
+import { isLayoutName, isSlideId, isSlideLayout, isTabSlot, TAB_SLOTS, THEME_KEYS, type ThemeKey } from '@app/slides'
 import { isPageFormat, type PageFormat } from '@app/shared'
 import type { Bindings, Person } from '../types'
 
@@ -141,12 +143,16 @@ export interface BoardEditView {
 export interface SlidesEditChange {
   kind: 'slides.edit'
   /** 部屋に送る依頼（slides_edit は `{ base_version, ops }`、slides_create の中身は `{ create: { slides } }`）。 */
-  request: { base_version: number; ops: Record<string, unknown>[] } | { create: { slides: Record<string, unknown>[] } }
+  request:
+    | { base_version: number; ops: Record<string, unknown>[] }
+    | { create: { slides: Record<string, unknown>[]; theme?: Record<string, unknown>; css?: string } }
   idem: IdemBinding | null
   /** 承認に結びつける番号（スライドの ID・欄のタブの ID → 番号。部屋の下見の `slide_revs`）。 */
   slideRevs: Record<string, number>
   preview: SlideChangeRow[]
   summary: { added: number; edited: number; moved: number; deleted: number }
+  /** テーマ・共通の CSS の変化（TG-3。無ければ無い）。 */
+  deck?: DeckChange
 }
 
 export interface SlidesEditView {
@@ -155,20 +161,57 @@ export interface SlidesEditView {
   baseVersion: number | null
   changes: SlideChangeRow[]
   summary: SlidesEditChange['summary']
+  deck?: DeckChange
 }
 
 const SLIDE_CHANGES = new Set(['add', 'edit', 'move', 'delete'])
-const SLOT_TAB = /^l[0-9A-Za-z]{10}-(title|subtitle|body|body2|image)$/
+const SLOT_TAB = /^l[0-9A-Za-z]{10}-(title|subtitle|body|body2|image|notes)$/
+
+const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string'
+
+/** ソースの「違う所」の並び（HTML のスライド・共通の CSS。TG-3）。形が違えば null。 */
+function parseHunks(v: unknown): PageHunk[] | null {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 500) return null
+  const out: PageHunk[] = []
+  for (const h of v) {
+    const hunk = parseHunk(h)
+    if (!hunk) return null
+    out.push(hunk)
+  }
+  return out
+}
+
+function parseDeckChange(v: unknown): DeckChange | null {
+  if (!isRecord(v) || Object.keys(v).some((k) => k !== 'theme' && k !== 'css')) return null
+  const out: DeckChange = {}
+  if (v.theme !== undefined) {
+    if (!Array.isArray(v.theme) || v.theme.length === 0 || v.theme.length > THEME_KEYS.length) return null
+    const theme: NonNullable<DeckChange['theme']> = []
+    for (const t of v.theme) {
+      if (!isRecord(t) || !(THEME_KEYS as readonly unknown[]).includes(t.key)) return null
+      if (!(t.before === null || typeof t.before === 'string') || !(t.after === null || typeof t.after === 'string'))
+        return null
+      theme.push({ key: t.key as ThemeKey, before: t.before as string | null, after: t.after as string | null })
+    }
+    out.theme = theme
+  }
+  if (v.css !== undefined) {
+    const css = parseHunks(v.css)
+    if (!css) return null
+    out.css = css
+  }
+  return out.theme || out.css ? out : null
+}
 
 function parseSlideRow(r: unknown): SlideChangeRow | null {
   if (!isRecord(r) || !isSlideId(r.slide) || typeof r.change !== 'string' || !SLIDE_CHANGES.has(r.change)) return null
-  if (!(isCount(r.number) && r.number >= 1) || !isLayoutName(r.layout)) return null
+  if (!(isCount(r.number) && r.number >= 1) || !isSlideLayout(r.layout)) return null
   if (r.layoutBefore !== undefined && !isLayoutName(r.layoutBefore)) return null
   if (r.moved !== undefined && r.moved !== true) return null
-  if (!Array.isArray(r.slots) || r.slots.length > SLOT_NAMES.length) return null
+  if (!Array.isArray(r.slots) || r.slots.length > TAB_SLOTS.length) return null
   const slots: SlideChangeRow['slots'] = []
   for (const s of r.slots) {
-    if (!isRecord(s) || !isSlotName(s.name)) return null
+    if (!isRecord(s) || !isTabSlot(s.name)) return null
     if (!(s.before === null || typeof s.before === 'string') || !(s.after === null || typeof s.after === 'string'))
       return null
     if (s.hidden !== undefined && s.hidden !== true) return null
@@ -179,14 +222,30 @@ function parseSlideRow(r: unknown): SlideChangeRow | null {
       ...(s.hidden === true ? { hidden: true as const } : {}),
     })
   }
+  // 章の印の変化（TQ-11）。
+  let chapter: SlideChangeRow['chapter']
+  if (r.chapter !== undefined) {
+    const c = r.chapter
+    if (!isRecord(c) || !isTextOrNull(c.before) || !isTextOrNull(c.after) || Object.keys(c).length !== 2) return null
+    chapter = { before: c.before, after: c.after }
+  }
+  let html: PageHunk[] | null = null
+  if (r.html !== undefined) {
+    html = parseHunks(r.html)
+    if (!html) return null
+  }
   return {
     slide: r.slide,
     change: r.change as SlideChangeRow['change'],
     number: r.number,
     layout: r.layout,
-    ...(r.layoutBefore !== undefined ? { layoutBefore: r.layoutBefore as SlideChangeRow['layout'] } : {}),
+    ...(r.layoutBefore !== undefined
+      ? { layoutBefore: r.layoutBefore as NonNullable<SlideChangeRow['layoutBefore']> }
+      : {}),
     ...(r.moved === true ? { moved: true as const } : {}),
     slots,
+    ...(chapter ? { chapter } : {}),
+    ...(html ? { html } : {}),
   }
 }
 
@@ -198,14 +257,23 @@ function parseSlidesChange(value: Record<string, unknown>): SlidesEditChange | n
   if (req.create !== undefined) {
     if (!isRecord(req.create) || Object.keys(req).length !== 1) return null
     const slides = req.create.slides
+    const { theme, css } = req.create
     if (
       !Array.isArray(slides) ||
       slides.length > 200 ||
       !slides.every(isRecord) ||
-      Object.keys(req.create).length !== 1
+      Object.keys(req.create).some((k) => k !== 'slides' && k !== 'theme' && k !== 'css') ||
+      (theme !== undefined && !isRecord(theme)) ||
+      (css !== undefined && typeof css !== 'string')
     )
       return null
-    request = { create: { slides: slides as Record<string, unknown>[] } }
+    request = {
+      create: {
+        slides: slides as Record<string, unknown>[],
+        ...(theme !== undefined ? { theme: theme as Record<string, unknown> } : {}),
+        ...(css !== undefined ? { css: css as string } : {}),
+      },
+    }
   } else {
     if (!isCount(req.base_version) || !Array.isArray(req.ops) || req.ops.length === 0 || req.ops.length > 100)
       return null
@@ -213,7 +281,8 @@ function parseSlidesChange(value: Record<string, unknown>): SlidesEditChange | n
     request = { base_version: req.base_version, ops: req.ops as Record<string, unknown>[] }
   }
   const slideRevs = parseRevs(value.slideRevs, 1000)
-  if (!slideRevs || !Object.keys(slideRevs).every((id) => isSlideId(id) || SLOT_TAB.test(id))) return null
+  if (!slideRevs || !Object.keys(slideRevs).every((id) => isSlideId(id) || SLOT_TAB.test(id) || id === DECK_BOUND_ID))
+    return null
   if (!Array.isArray(value.preview) || value.preview.length > 400) return null
   const preview: SlideChangeRow[] = []
   for (const r of value.preview) {
@@ -223,7 +292,12 @@ function parseSlidesChange(value: Record<string, unknown>): SlidesEditChange | n
   }
   const summary = parseSummary(value.summary)
   if (!summary) return null
-  return { kind: 'slides.edit', request, idem, slideRevs, preview, summary }
+  let deck: DeckChange | null = null
+  if (value.deck !== undefined) {
+    deck = parseDeckChange(value.deck)
+    if (!deck) return null
+  }
+  return { kind: 'slides.edit', request, idem, slideRevs, preview, summary, ...(deck ? { deck } : {}) }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -517,15 +591,28 @@ export const ROOM_EDIT_KINDS: { [K in RoomEditAction]: KindSpec<Extract<RoomEdit
       baseVersion: 'base_version' in c.request ? c.request.base_version : null,
       changes: c.preview,
       summary: c.summary,
+      ...(c.deck ? { deck: c.deck } : {}),
     }),
     bound: (c) => c.slideRevs,
-    run: (c, o) =>
-      (o.deps.editSlidesRoom ?? editSlidesRoom)(o.env, o.artifactId, o.requester, {
+    run: async (c, o) => {
+      // TJ-11（7.7）: 版 5（M4 の後）に、型と欄の形の操作が残った承認待ちは、部屋に頼まずに断る（何も書かない）。
+      // 承認は使えなくなり（`approval_invalid`、cause `layout_removed`）、人には AI にもう一度頼むよう出る。
+      const gone = layoutRemovedProblems('create' in c.request ? c.request.create : c.request, workerHtmlOnly())
+      if (gone.length) {
+        // 人に出る文は、承認の経路（approvals.ts）が一般の approval_invalid の文に替える。画面の出し分けは cause で（TJ-12）。
+        const no = layoutRemoved(gone)
+        return {
+          status: no.status,
+          body: { ok: false, error: no.error, message: no.message, fix: no.fix, problems: no.problems },
+        }
+      }
+      return (o.deps.editSlidesRoom ?? editSlidesRoom)(o.env, o.artifactId, o.requester, {
         ...c.request,
         idem: o.idem,
         expect_meta_rev: o.baseMetaRev,
         expect_slides: c.slideRevs,
-      }),
+      })
+    },
     audit: 'slides.edit',
   },
   'sheet.edit': {

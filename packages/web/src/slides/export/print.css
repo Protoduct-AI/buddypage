@@ -1,0 +1,63 @@
+/* スライドの印刷用の見た目（TQ-13。PDF の書き出し）。1ページに1枚、紙はスライドと同じ 13.333×7.5 in（1280×720 px）、余白なし。
+   紙の大きさは名前つきのページ（slides）で決める: 文書の印刷（doc/export/print.css）の名前の無い @page（A4）が同じ画面に
+   読み込まれていても、スライドのページは、この大きさになる。1枚の中の見た目は、見せる画面と同じ（slides.css の .slide-static）。 */
+
+@media screen {
+  .slides-print {
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    display: none !important;
+  }
+}
+
+@media print {
+  @page slides {
+    size: 13.333in 7.5in;
+    margin: 0;
+  }
+
+  body.slides-printing > *:not(.slides-print) {
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    display: none !important;
+  }
+
+  body.slides-printing {
+    /* 画面の幅の決まり（最小の幅など）を紙に持ち込まない。 */
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    min-width: 0 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    width: auto !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    margin: 0 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    padding: 0 !important;
+  }
+
+  .slides-print {
+    /* biome-ignore lint/complexity/noImportantStyles: 印刷の間だけ、画面の部品の決まりより先に効かせる */
+    display: block !important;
+    margin: 0;
+    padding: 0;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .slides-print-page {
+    page: slides;
+    width: 1280px;
+    height: 720px;
+    margin: 0;
+    overflow: hidden;
+    break-inside: avoid;
+    break-after: page;
+  }
+
+  .slides-print-page:last-child {
+    break-after: auto;
+  }
+
+  /* 紙の上では、角の丸みと影を付けない（紙いっぱいに描く）。 */
+  .slides-print .slide-paper {
+    border-radius: 0;
+    box-shadow: none;
+  }
+}

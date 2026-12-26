@@ -111,6 +111,7 @@ describe('runner.html のヘッダー（4.2。1つずつ）', () => {
         'referrer-policy',
         'x-content-type-options',
         'x-dns-prefetch-control',
+        'x-robots-tag',
       ].sort(),
     )
   })
@@ -122,7 +123,7 @@ describe('runner.html のヘッダー（4.2。1つずつ）', () => {
 })
 
 describe('束（/lib/…）のヘッダー', () => {
-  test.each(['runner', 'react', 'sucrase', 'mermaid'])('%s', async (name) => {
+  test.each(['runner', 'react', 'sucrase', 'mermaid', 'pdfjs', 'pdfjs-worker', 'slide'])('%s', async (name) => {
     const res = await get(lib(name))
     expect(res.status).toBe(200)
     const h = res.headers
@@ -140,7 +141,7 @@ describe('束（/lib/…）のヘッダー', () => {
 })
 
 describe('決まったファイル以外は 404', () => {
-  test('dist/public にあるのは、決まった5つだけ（どれも配れる）', async () => {
+  test('dist/public にあるのは、決まったファイルだけ（runner・PDF の枠・スライドの枠の HTML と束 10、pdf.js の付属のファイル 171、書体 253。どれも配れる）', async () => {
     const all: string[] = []
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true }))
@@ -148,7 +149,9 @@ describe('決まったファイル以外は 404', () => {
     }
     walk(PUBLIC)
     expect(all.sort()).toEqual(meta.files.map((f) => f.path).sort())
-    expect(all.length).toBe(5)
+    // 10 = runner.html・pdf.html・slide.html と7つの束。171 = cMap 168・wasm 3（標準の書体は配らない。src/pdf/files.ts）。
+    // 253 = 書体の woff2 250 と OFL.txt 3（fonts.css は配らない。src/slide/fonts.ts）。
+    expect(all.length).toBe(10 + 171 + 253)
     for (const path of all) expect((await get(path)).status).toBe(200)
   })
 
@@ -228,6 +231,25 @@ describe('決まったファイル以外は 404', () => {
     expect(res.status).toBe(421)
     const res2 = await handle(new Request('http://content.example.net/runner.html'), env())
     expect(res2.status).toBe(421)
+  })
+})
+
+// 検索よけ（SPEC_LP_v01 の 7.2・TW-4）: 中身の Worker の答えの全部に付ける。
+describe('どの答えにも X-Robots-Tag: noindex, nofollow', () => {
+  test('200（runner・束）、304、404、405、421、503', async () => {
+    const first = await get('/runner.html')
+    const answers: [string, Response][] = [
+      ['runner', first],
+      ['lib', await get(lib('react'))],
+      ['304', await get('/runner.html', { headers: { 'If-None-Match': first.headers.get('ETag') ?? '' } })],
+      ['404', await get('/nope')],
+      ['405', await get('/runner.html', { method: 'POST' })],
+      ['421', await handle(new Request('https://other.example.net/runner.html'), env())],
+      ['503', await get('/runner.html', {}, env({ CONTENT_ORIGIN: undefined } as never))],
+    ]
+    for (const [name, res] of answers)
+      expect({ name, robots: res.headers.get('X-Robots-Tag') }).toEqual({ name, robots: 'noindex, nofollow' })
+    expect(answers.map(([, r]) => r.status)).toEqual([200, 200, 304, 404, 405, 421, 503])
   })
 })
 

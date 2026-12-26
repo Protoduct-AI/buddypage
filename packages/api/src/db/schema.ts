@@ -204,9 +204,17 @@ export const folders = sqliteTable(
       .references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
+    /**
+     * プロジェクト（いちばん上のフォルダ）の ID の写し（SPEC_projects 5章）。いちばん上のフォルダは自分の ID。
+     * 移行 0022 で、今の全部の行に入れた。**写しなので、ずれると権限がずれる**: 書くのはフォルダを作る・動かす口だけで、
+     * 同じまとまり（batch）の中で直す。空の行（入れ忘れ）は、プロジェクトの役割が効かない（狭い側）。CHECK は付けない
+     * （列を足す移行。0004 と同じ理由）。
+     */
+    projectId: text('project_id').references((): AnySQLiteColumn => folders.id),
   },
   (t) => [
     index('folders_org_parent').on(t.orgId, t.parentId),
+    index('folders_project').on(t.projectId),
     check('folders_not_own_parent_chk', sql`${t.parentId} IS NULL OR ${t.parentId} <> ${t.id}`),
   ],
 )
@@ -443,6 +451,30 @@ export const pins = sqliteTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.artifactId] }), index('pins_artifact').on(t.artifactId)],
+)
+
+/**
+ * 最後に開いた時刻（左のメニューの「最近使ったもの」）。本人だけの印（ピン留めと同じ。権限の意味は無い）。
+ * - 書くのは、人がブラウザーで開いたときだけ（`PUT /api/artifacts/:id/opened`）。エージェントの読みは数えない。
+ * - 1人あたりの行は `RECENT_OPENS_KEEP` まで（書くのと同じ batch で、古いものから消す。`lib/recent-opens.ts`）。
+ * - 見せるときは、一覧と同じ権限の条件で絞る（ごみ箱の中・もう開けないものは出ない）。
+ */
+export const recentOpens = sqliteTable(
+  'recent_opens',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    artifactId: text('artifact_id')
+      .notNull()
+      .references(() => artifacts.id, { onDelete: 'cascade' }),
+    openedAt: integer('opened_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.artifactId] }),
+    index('recent_opens_user_opened').on(t.userId, t.openedAt),
+    index('recent_opens_artifact').on(t.artifactId),
+  ],
 )
 
 /**
@@ -1064,7 +1096,17 @@ export const mailOutbox = sqliteTable(
     template: text('template').notNull(),
     /** 止めるときの種類（通知の種類ごとに切れる。招待は 'invite'）。 */
     category: text('category').notNull(),
+    /**
+     * メールの言語の古い列（ja・en だけ。CHECK つき）。前の版のコードが読むので残す。ほかの言語の行は 'en' を入れる
+     * （コードだけを前の版に戻しても、英語で送れる）。正は `locale_v2`。
+     */
     locale: text('locale', { enum: ['ja', 'en'] }).notNull(),
+    /**
+     * メールの言語（SPEC_i18n_v01 4.5・5章。`@app/shared` の LOCALES の 10 の言語）。CHECK は付けない（言語を足すたびに
+     * 移行を作らないため。値は src/mail/locale.ts が読むときに確かめ、知らない値は英語）。空は移行の前の行と、前の版の
+     * コードが入れた行（`locale` を読む）。drizzle/0017_mail_locale.sql。
+     */
+    localeV2: text('locale_v2'),
     /** 宛先が利用者なら、その人（送る時に、今のメールを読む）。 */
     recipientUserId: text('recipient_user_id').references(() => users.id),
     /** 宛先のメール（招待だけ。利用者あては空）。送り終えて 30 日で消す。 */
@@ -1113,6 +1155,8 @@ export const mailOutbox = sqliteTable(
     index('mail_outbox_org_created').on(t.orgId, t.purpose, t.createdAt),
     index('mail_outbox_finished').on(t.finishedAt),
     index('mail_outbox_artifact').on(t.artifactId),
+    // 全体の招待メールの数（SPEC_open_abuse_v01 の TU-3。MAIL_CAPS.invitesPerDay）を、表を全部読まずに数える。
+    index('mail_outbox_purpose_created').on(t.purpose, t.createdAt),
     check('mail_outbox_purpose_chk', sql`${t.purpose} IN ('invite', 'notify')`),
     check('mail_outbox_locale_chk', sql`${t.locale} IN ('ja', 'en')`),
     check('mail_outbox_status_chk', sql`${t.status} IN ('pending', 'sending', 'sent', 'failed', 'skipped')`),
@@ -1228,6 +1272,140 @@ export const invitations = sqliteTable(
   ],
 )
 
+// ---------------------------------------------------------------------------------------------
+// プロジェクト（SPEC_projects v06 の5章。T2）。プロジェクト = いちばん上のフォルダ（`folders.parent_id` が空）。
+// 項目がどのプロジェクトに居るかは、「項目のフォルダ」→「そのフォルダの `project_id`」でたどる（`artifacts` に列は足さない）。
+// 4つの表の `project_id`・`folder_id` は、いちばん上のフォルダの ID。フォルダを消すと一緒に消える（CASCADE）。
+// 権限の決まりは src/authz/README.md。移行は 0022_projects。
+// ---------------------------------------------------------------------------------------------
+
+/** プロジェクトに付く役割。弱い順（@app/shared の `PROJECT_ROLES` と同じ。ここは CHECK の網）。 */
+const PROJECT_ROLES_STORED = ['viewer', 'commenter', 'editor', 'manager'] as const
+
+/**
+ * プロジェクトの設定。**共有や説明を持つプロジェクトにだけ行がある**（行が無い = 整理だけ）。
+ * - `shared_at`: 空 = 整理だけ。時刻 = 共有（メンバーと使う）。
+ * - `paused_at`: 空 = 止まっていない。時刻 = 共有が止まっている（SPEC 5.5。上限を確かめ直す処理だけが書く）。
+ *   **権限の判定が見るのは `shared_at` と `paused_at` の2つだけ**（プランは見ない）。
+ * - `org_role`: 空 = メンバーだけ。`viewer`・`commenter`・`editor` = 組織の全員（ゲストを除く）にその役割。
+ */
+export const projects = sqliteTable(
+  'projects',
+  {
+    folderId: text('folder_id')
+      .primaryKey()
+      .references(() => folders.id, { onDelete: 'cascade' }),
+    /** 説明（500字まで）。 */
+    description: text('description'),
+    sharedAt: integer('shared_at'),
+    sharedBy: text('shared_by').references(() => users.id),
+    pausedAt: integer('paused_at'),
+    orgRole: text('org_role', { enum: ['viewer', 'commenter', 'editor'] }),
+    /** 照合の番号（書くたびに1つ進める）。 */
+    rev: integer('rev').notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('projects_org_role_chk', sql`${t.orgRole} IS NULL OR ${t.orgRole} IN ('viewer', 'commenter', 'editor')`),
+    check('projects_description_chk', sql`${t.description} IS NULL OR length(${t.description}) <= 500`),
+  ],
+)
+
+/** プロジェクトのメンバー（組織のメンバーか、ゲスト）。外すときは `removed_at` を入れる（行は残す）。 */
+export const projectMembers = sqliteTable(
+  'project_members',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => folders.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    role: text('role', { enum: PROJECT_ROLES_STORED }).notNull(),
+    addedBy: text('added_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    removedAt: integer('removed_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.userId] }),
+    index('project_members_user').on(t.userId, t.projectId),
+    check('project_members_role_chk', sql`${t.role} IN ('viewer', 'commenter', 'editor', 'manager')`),
+  ],
+)
+
+/** みんな用のピン留め（プロジェクトの上の段。6件までは口が守る）。項目を完全に消すと一緒に消える。 */
+export const projectPins = sqliteTable(
+  'project_pins',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => folders.id, { onDelete: 'cascade' }),
+    artifactId: text('artifact_id')
+      .notNull()
+      .references(() => artifacts.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    pinnedBy: text('pinned_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.artifactId] })],
+)
+
+/**
+ * プロジェクトへの招待（SPEC 5.6）。今の `invitations` と同じ列の形（`kind`、`artifact_id`、`target_key` は持たない）。
+ * - **印は、照らす値（SHA-256 の16進）だけを持つ**（`token_hash`）。元の印はリンクの中だけ。
+ * - 生きている（取り消しておらず、受けていない）招待は、同じプロジェクト・同じ宛先に1つ。
+ * - プロジェクト（いちばん上のフォルダ）を消すと、一緒に消える。
+ */
+export const projectInvitations = sqliteTable(
+  'project_invitations',
+  {
+    id: id(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => orgs.id),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => folders.id, { onDelete: 'cascade' }),
+    /** viewer・commenter・editor（管理の役割では招かない）。 */
+    role: text('role', { enum: ['viewer', 'commenter', 'editor'] }).notNull(),
+    /** 宛先のメール（小文字にしたもの）。 */
+    email: text('email').notNull(),
+    /** 宛先のメールの SHA-256（mail/outbox.ts の `emailHash` と同じ作り方）。 */
+    emailHash: text('email_hash').notNull(),
+    /** 印の SHA-256。 */
+    tokenHash: text('token_hash').notNull(),
+    invitedBy: text('invited_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    expiresAt: integer('expires_at').notNull(),
+    revokedAt: integer('revoked_at'),
+    revokedBy: text('revoked_by').references(() => users.id),
+    acceptedAt: integer('accepted_at'),
+    acceptedBy: text('accepted_by').references(() => users.id),
+  },
+  (t) => [
+    uniqueIndex('project_invitations_token_unq').on(t.tokenHash),
+    uniqueIndex('project_invitations_live_unq')
+      .on(t.projectId, t.emailHash)
+      .where(sql`${t.revokedAt} IS NULL AND ${t.acceptedAt} IS NULL`),
+    index('project_invitations_email').on(t.emailHash),
+    index('project_invitations_org_created').on(t.orgId, t.createdAt),
+    index('project_invitations_inviter_created').on(t.invitedBy, t.createdAt),
+    check('project_invitations_role_chk', sql`${t.role} IN ('viewer', 'commenter', 'editor')`),
+    check('project_invitations_email_chk', sql`length(${t.email}) BETWEEN 3 AND 254`),
+    check('project_invitations_hash_chk', sql`${isSha256Hex(t.tokenHash)} AND ${isSha256Hex(t.emailHash)}`),
+    check('project_invitations_expires_chk', sql`${t.expiresAt} > ${t.createdAt}`),
+    check('project_invitations_accepted_chk', sql`(${t.acceptedAt} IS NULL) = (${t.acceptedBy} IS NULL)`),
+    check('project_invitations_revoked_chk', sql`(${t.revokedAt} IS NULL) = (${t.revokedBy} IS NULL)`),
+  ],
+)
+
 /**
  * 送る仕組みの全体の状態（行は `key = 'sending'` の1つだけ）。
  * - `paused_reason`: アカウントが止められた・送り元の設定が壊れた → 全部止める（管理者が戻すまで）。
@@ -1296,6 +1474,66 @@ export const accountDeletions = sqliteTable(
   ],
 )
 
+/**
+ * 一覧のカードの下見の要約（SPEC_thumbs_v01 5.1。TH-2）。文書ごとに1行、今の中身の分だけ。部屋（中身が変わって約 30 秒後）と
+ * cron（後から埋める）が書く。書くときの勝ち負け（部屋は必ず勝ち番号は下がらない、cron は新しい方が勝つ）は `lib/preview/store.ts`。完全削除・退会で一緒に消える（CASCADE）。
+ * `json` は 4096 バイトまでの要約（形は `@app/shared/preview`）。作れなかったときは NULL（一覧は飾りに落ちる）。
+ * CHECK は付けない（形と大きさは、書く前と描く前の両方で `checkPreview` が守る。決まりを変えるたびに表を作り直さないため）。
+ */
+export const artifactPreviews = sqliteTable('artifact_previews', {
+  artifactId: text('artifact_id')
+    .primaryKey()
+    .references(() => artifacts.id, { onDelete: 'cascade' }),
+  /** 元にした中身の改訂番号（部屋の rev。版から作ったときは、その版の rev）。 */
+  rev: integer('rev').notNull(),
+  /** 要約の形の版（`PREVIEW_VERSION`）。 */
+  v: integer('v').notNull(),
+  json: text('json'),
+  updatedAt: integer('updated_at').notNull(),
+})
+
+/**
+ * エージェントの上げる券（TD-6。SPEC_files_v02 の 5.1・6.4）。移行 0019。
+ * `upload_file` が、申告（中身の SHA-256・大きさ・名前）と、出したエージェント（鍵・許可）と、文書に結び付けて出す。
+ * 券そのものは持たない（`token_hash` は SHA-256 だけ）。使うのは1回（`used_at`）、30 分まで（`expires_at`）。
+ * 使う時に、出したエージェントの権限を確かめ直す（mcp/upload.ts）。期限の切れた行は、毎時の定期実行が消す。
+ */
+export const uploadTickets = sqliteTable(
+  'upload_tickets',
+  {
+    id: id(),
+    tokenHash: text('token_hash').notNull(),
+    artifactId: text('artifact_id')
+      .notNull()
+      .references(() => artifacts.id, { onDelete: 'cascade' }),
+    /** 出したエージェント（API キーか OAuth）と、頼んだ人。人は出せない。 */
+    ...actorColumns(),
+    /** OAuth のクライアントの ID（`Person.clientId`。OAuth のときだけ）。使う時に「誰か」を作り直すのに要る。 */
+    clientId: text('client_id'),
+    /** 申告の中身の SHA-256（16進64字）。これと違う中身は受けない。 */
+    contentHash: text('content_hash').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    /** 申告の名前（掃除した後）。 */
+    fileName: text('file_name').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    /** 使った時刻（使ったら印。2回目は断る）。 */
+    usedAt: integer('used_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('upload_tickets_token_unq').on(t.tokenHash),
+    index('upload_tickets_expires').on(t.expiresAt),
+    index('upload_tickets_artifact').on(t.artifactId),
+    check('upload_tickets_token_hash_chk', isSha256Hex(t.tokenHash)),
+    check('upload_tickets_content_hash_chk', isSha256Hex(t.contentHash)),
+    check('upload_tickets_size_chk', sql`${t.sizeBytes} > 0`),
+    check('upload_tickets_name_chk', sql`length(${t.fileName}) BETWEEN 1 AND 200`),
+    check('upload_tickets_agent_chk', sql`${t.actorVia} IN ('api_key', 'oauth')`),
+    check('upload_tickets_client_chk', sql`(${t.actorVia} = 'oauth') = (${t.clientId} IS NOT NULL)`),
+    ...actorChecks('upload_tickets', t),
+  ],
+)
+
 // ---------------------------------------------------------------------------------------------
 // 型
 // ---------------------------------------------------------------------------------------------
@@ -1309,12 +1547,14 @@ export type NewOrgMember = typeof orgMembers.$inferInsert
 export type Folder = typeof folders.$inferSelect
 export type NewFolder = typeof folders.$inferInsert
 export type Artifact = typeof artifacts.$inferSelect
+export type ArtifactPreviewRow = typeof artifactPreviews.$inferSelect
 export type NewArtifact = typeof artifacts.$inferInsert
 export type Version = typeof versions.$inferSelect
 export type NewVersion = typeof versions.$inferInsert
 export type Attachment = typeof attachments.$inferSelect
 export type NewAttachment = typeof attachments.$inferInsert
 export type Pin = typeof pins.$inferSelect
+export type RecentOpen = typeof recentOpens.$inferSelect
 export type Share = typeof shares.$inferSelect
 export type NewShare = typeof shares.$inferInsert
 export type CommentThread = typeof commentThreads.$inferSelect
@@ -1346,6 +1586,12 @@ export type IdempotencyKeyRow = typeof idempotencyKeys.$inferSelect
 export type NewIdempotencyKeyRow = typeof idempotencyKeys.$inferInsert
 export type AuditLogRow = typeof auditLog.$inferSelect
 export type NewAuditLogRow = typeof auditLog.$inferInsert
+export type ProjectRow = typeof projects.$inferSelect
+export type NewProjectRow = typeof projects.$inferInsert
+export type ProjectMemberRow = typeof projectMembers.$inferSelect
+export type NewProjectMemberRow = typeof projectMembers.$inferInsert
+export type ProjectPinRow = typeof projectPins.$inferSelect
+export type ProjectInvitationRow = typeof projectInvitations.$inferSelect
 
 /** 移行が作る表の名前（SPEC 5.2 の24個と、T2a-10 の `questions`）。テストが、移行の中身と突き合わせる。 */
 export const TABLE_NAMES = [
@@ -1379,4 +1625,11 @@ export const TABLE_NAMES = [
   'mail_state',
   'invitations',
   'account_deletions',
+  'artifact_previews',
+  'upload_tickets',
+  'recent_opens',
+  'projects',
+  'project_members',
+  'project_pins',
+  'project_invitations',
 ] as const

@@ -23,7 +23,12 @@ import { IDEMPOTENCY_HEADER, IDEMPOTENCY_REPLAY_HEADER } from '../lib/idempotenc
 import { writeLimit } from '../lib/write-limit'
 import type { ToolOutcome } from '../mcp/tool'
 import { type BoardContext, createBoardContent, editBoardContent, readBoardContent } from '../mcp/tools/board-core'
-import { BOARD_OP_SCHEMA, BOARD_UNIT_SCHEMA, LAYOUT_HINT_SCHEMA } from '../mcp/tools/board-schema'
+import {
+  BOARD_OP_SCHEMA,
+  BOARD_TITLE_ICON_SCHEMA,
+  BOARD_UNIT_SCHEMA,
+  LAYOUT_HINT_SCHEMA,
+} from '../mcp/tools/board-schema'
 import { TOOL_ID_PATTERN } from '../mcp/untrusted'
 import type { AppEnv } from '../types'
 
@@ -39,6 +44,7 @@ const EDIT_BODY = z.strictObject({
 
 const CREATE_BODY = z.strictObject({
   title: z.string().optional(),
+  titleIcon: BOARD_TITLE_ICON_SCHEMA.optional(),
   layout: LAYOUT_HINT_SCHEMA.optional(),
   units: z.array(BOARD_UNIT_SCHEMA).optional(),
   orgId: z.string().regex(TOOL_ID_PATTERN).optional(),

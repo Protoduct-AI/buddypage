@@ -1,9 +1,9 @@
 // 使用量の画面（TK-2。SPEC v08 の 7.2）。数と上限はサーバーの答え（/api/org/limits）だけから出す。
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { type OrgAllowance, orgKindRules } from '@app/shared'
-import { screen, within } from '@testing-library/react'
-import { setLocale } from '@/i18n'
-import { fakeServer, ORG, renderSettings } from './testing'
+import { screen, waitFor, within } from '@testing-library/react'
+import { formatDate, setLocale, t } from '@/i18n'
+import { fakeServer, ORG, openSettingsTab, renderSettings } from './testing'
 import { formatUsageBytes } from './usage'
 
 beforeEach(() => {
@@ -24,6 +24,7 @@ function allowance(fields: Partial<OrgAllowance> = {}): OrgAllowance {
       publicLinks: { used: 5, max: 3, remaining: 0 },
       members: { used: 1, max: 1, remaining: 0 },
     },
+    fileMaxBytes: 25 * MIB,
     kinds: { ...orgKindRules({ create: true, publicLink: true }), page: { create: true, publicLink: false } },
     problems: [],
     ...fields,
@@ -33,6 +34,7 @@ function allowance(fields: Partial<OrgAllowance> = {}): OrgAllowance {
 const region = () => screen.findByRole('region', { name: '使用量' })
 
 describe('settings > usage (TK-2)', () => {
+  beforeEach(() => openSettingsTab('usage'))
   test('a plan: the plan, each item with numbers, limits shown in words, paused links and kinds off', async () => {
     await renderSettings(fakeServer({ limits: allowance() }))
     const usage = await region()
@@ -53,6 +55,37 @@ describe('settings > usage (TK-2)', () => {
     expect(usage.textContent).toContain('公開リンクを作れない種類: ページ')
     expect(usage.textContent).toContain('使っていないものを消すと、また作れます。')
     expect(usage.textContent).toContain('読む・書き出す・消すはいつでもできます')
+  })
+
+  test('one file (TD-7): one line under the list, not a new item; nothing when the server has no file limit', async () => {
+    await renderSettings(fakeServer({ limits: allowance() }))
+    const usage = await region()
+    expect(within(usage).getAllByRole('listitem')).toHaveLength(4)
+    expect(usage.textContent).toContain('1つのファイルの大きさ（画像のほか）: 25 MiB まで')
+  })
+
+  test('one file: no line when fileMaxBytes is null (no file limit) or missing (an older server)', async () => {
+    const { unmount } = await renderSettings(fakeServer({ limits: allowance({ fileMaxBytes: null }) }))
+    expect((await region()).textContent).not.toContain('1つのファイルの大きさ')
+    unmount()
+    const older = allowance()
+    delete (older as Partial<OrgAllowance>).fileMaxBytes
+    await renderSettings(fakeServer({ limits: older }), '/settings?tab=usage')
+    expect((await region()).textContent).not.toContain('1つのファイルの大きさ')
+  })
+
+  test('TU-5: a new account sees how many links it can make until when; nothing without the field', async () => {
+    const until = new Date(2026, 11, 27, 9, 30).getTime()
+    const { unmount } = await renderSettings(fakeServer({ limits: allowance({ newAccountLinks: { max: 1, until } }) }))
+    const note = t('usage.newAccountLinks', {
+      max: 1,
+      date: formatDate(until, { dateStyle: 'medium', timeStyle: 'short' }),
+    })
+    expect(note).toContain('27')
+    expect((await region()).textContent).toContain(note)
+    unmount()
+    await renderSettings(fakeServer({ limits: allowance() }), '/settings?tab=usage')
+    expect((await region()).textContent).not.toContain('27日')
   })
 
   test('no limit: "no limit" instead of numbers and no bar', async () => {
@@ -77,8 +110,14 @@ describe('settings > usage (TK-2)', () => {
   })
 
   test('self-host with no limits (source none) shows no usage section; nor does a server without the route', async () => {
+    // R1: 使用量のタブごと出ない。そのタブの道でも「自分」が開く。
     await renderSettings(fakeServer({ limits: allowance({ source: 'none', plan: null }) }))
-    await screen.findByRole('region', { name: 'メンバー' })
+    const nav = screen.getByRole('navigation', { name: '設定の区分' })
+    await within(nav).findByRole('link', { name: 'メンバー' })
+    await waitFor(() =>
+      expect(within(nav).getByRole('link', { name: '自分' }).getAttribute('aria-current')).toBe('page'),
+    )
+    expect(within(nav).queryByRole('link', { name: '使用量' }) === null).toBe(true)
     expect(screen.queryByRole('region', { name: '使用量' }) === null).toBe(true)
   })
 
@@ -98,7 +137,11 @@ describe('settings > usage (TK-2)', () => {
 
   test('guests (no org settings) see no usage', async () => {
     await renderSettings(fakeServer({ org: null, limits: allowance() }))
-    await screen.findByRole('region', { name: 'API キー' })
+    const nav = screen.getByRole('navigation', { name: '設定の区分' })
+    await waitFor(() =>
+      expect(within(nav).getByRole('link', { name: '自分' }).getAttribute('aria-current')).toBe('page'),
+    )
+    expect(within(nav).queryByRole('link', { name: '使用量' }) === null).toBe(true)
     expect(screen.queryByRole('region', { name: '使用量' }) === null).toBe(true)
   })
 

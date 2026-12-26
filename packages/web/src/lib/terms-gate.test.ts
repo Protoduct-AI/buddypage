@@ -20,9 +20,21 @@ const TERMS: TermsDocument = {
   version: '2026-11-30',
   url: '/legal/terms',
   changes: null,
+  reference: null,
   state: 'first',
 }
 const PRIVACY: TermsDocument = { ...TERMS, kind: 'privacy', title: 'プライバシーポリシー', url: '/legal/privacy' }
+/** 英語の参考訳つき（i18n の仕様 4.2 A10）。 */
+const TERMS_EN: TermsDocument = {
+  ...TERMS,
+  changes: '第17条を足しました。',
+  reference: { title: 'Terms of Service', url: '/legal/en/terms', changes: 'We added Article 17.' },
+}
+const PRIVACY_EN: TermsDocument = {
+  ...PRIVACY,
+  changes: '2章を直しました。',
+  reference: { title: 'Privacy Policy', url: '/legal/en/privacy', changes: 'We changed section 2.' },
+}
 
 beforeEach(() => {
   localStorage.clear()
@@ -142,6 +154,61 @@ describe('同意の画面', () => {
     expect(gate().textContent).not.toContain('Japanese only')
   })
 
+  test('英語の画面: 題と「変わった所」は英語の参考訳から、両方へのリンク、参考訳の注記。記録するのは正本の版（A10）', async () => {
+    setLocale('en')
+    const d = deps()
+    showTermsGate(
+      [
+        { ...TERMS_EN, state: 'updated' },
+        { ...PRIVACY_EN, state: 'updated' },
+      ],
+      d,
+    )
+    const links = [...gate().querySelectorAll('a')]
+    expect(links.map((a) => [a.getAttribute('href'), a.target, a.hreflang])).toEqual([
+      ['/legal/en/terms', '_blank', 'en'],
+      ['/legal/terms', '_blank', 'ja'],
+      ['/legal/en/privacy', '_blank', 'en'],
+      ['/legal/privacy', '_blank', 'ja'],
+    ])
+    expect(links[0]?.textContent).toContain('Terms of Service')
+    expect(links[1]?.textContent).toContain('Japanese original')
+    const text = gate().textContent ?? ''
+    expect(text).toContain('What changed: We added Article 17.')
+    expect(text).not.toContain('第17条を足しました')
+    expect(text).not.toContain('利用規約')
+    expect(text).toContain('English is a reference translation; the Japanese text is authoritative.')
+    expect(text).not.toContain('Japanese only')
+    expect(text).toContain('I have read and agree to the Terms of Service and the Privacy Policy.')
+    // 版は正本の版。送るのも正本の版。
+    expect(text).toContain(`Version ${TERMS.version}`)
+    box().checked = true
+    box().dispatchEvent(new Event('change'))
+    buttons()[0]?.click()
+    await flush()
+    expect(d.log).toEqual([`accept terms@${TERMS.version},privacy@${PRIVACY.version}`, 'done'])
+  })
+
+  test('日本語の画面は今のまま: 参考訳があっても正本の題と「変わった所」、リンクは正本だけ、注記なし（A10）', () => {
+    showTermsGate([{ ...TERMS_EN, state: 'updated' }], deps())
+    const links = [...gate().querySelectorAll('a')]
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/legal/terms'])
+    const text = gate().textContent ?? ''
+    expect(text).toContain('変わった所: 第17条を足しました。')
+    expect(text).toContain('利用規約を読み、同意します')
+    expect(text).not.toContain('Terms of Service')
+    expect(text).not.toContain('参考訳')
+  })
+
+  test('英語の画面で参考訳の無い文は、正本の題と「日本語だけです」', () => {
+    setLocale('en')
+    showTermsGate([TERMS_EN, PRIVACY], deps())
+    const text = gate().textContent ?? ''
+    expect(text).toContain('English is a reference translation')
+    expect(text).toContain('These documents are in Japanese only.')
+    expect(text).toContain('I have read and agree to the Terms of Service and the プライバシーポリシー.')
+  })
+
   test('サーバーの文字は文字として出す（HTML として読まない）', () => {
     showTermsGate([{ ...TERMS, title: '<img src=x onerror=alert(1)>' }], deps())
     expect(gate().querySelector('img')).toBeNull()
@@ -152,6 +219,10 @@ describe('同意の画面', () => {
 describe('答えの読み方と送り方', () => {
   test('形の違う答え・ほかのオリジンへのリンクは使わない', () => {
     expect(parsePending({ pending: [TERMS] })).toEqual([TERMS])
+    expect(parsePending({ pending: [TERMS_EN] })).toEqual([TERMS_EN])
+    // 参考訳の項目が無い答え（参考訳の無い配置）は、参考訳なし。
+    const { reference: _omit, ...withoutReference } = TERMS
+    expect(parsePending({ pending: [withoutReference] })).toEqual([TERMS])
     for (const bad of [
       null,
       { pending: 'x' },
@@ -160,6 +231,11 @@ describe('答えの読み方と送り方', () => {
       { pending: [{ ...TERMS, url: 'javascript:alert(1)' }] },
       { pending: [{ ...TERMS, url: '/api/me' }] },
       { pending: [{ ...TERMS, state: 'x' }] },
+      // 参考訳の道は `/legal/en/<名前>` だけ。
+      { pending: [{ ...TERMS_EN, reference: { ...TERMS_EN.reference, url: '/legal/terms' } }] },
+      { pending: [{ ...TERMS_EN, reference: { ...TERMS_EN.reference, url: 'https://evil.test/' } }] },
+      { pending: [{ ...TERMS_EN, reference: { ...TERMS_EN.reference, title: '' } }] },
+      { pending: [{ ...TERMS_EN, reference: 'Terms' }] },
     ])
       expect(parsePending(bad)).toBeNull()
   })

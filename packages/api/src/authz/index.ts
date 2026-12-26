@@ -4,6 +4,7 @@
 //   authorizeMany(db, person, artifactIds, 'artifact.read') 1人 × 何個でも
 //   roomAccess(db, artifactId, userIds)                    何人でも × 1つ（部屋がつなぐとき・聞き直すとき）
 //   authorizeOrg(db, person, orgId, 'org.settings.manage') 組織に対する操作
+//   authorizeFolder(db, person, folderId, 'project.read')  フォルダ（プロジェクトと、その中のフォルダ）に対する操作
 //   authorizeAccount(db, person, 'api_key.manage')         自分のアカウントに対する操作
 //   authorizeLink(db, linkTokenHash)                       公開リンクだけで来た人
 //   visibleArtifacts(person, now)                          一覧用の条件（権限のあるものだけを1回で引く）
@@ -20,6 +21,7 @@ import {
   type ApiErrorBody,
   type ArtifactAction,
   type OrgAction,
+  type ProjectAction,
   apiError,
   canRole,
 } from '@app/shared'
@@ -28,11 +30,13 @@ import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import type { ArtifactRole } from '@app/shared'
 import {
   type AccessDecision,
+  type FolderDecision,
   type LinkDecision,
   type Principal,
   type TransferDecision,
   decideAccount,
   decideArtifact,
+  decideFolder,
   decideLink,
   decideOrg,
   decideOwnershipTransfer,
@@ -46,10 +50,15 @@ export type {
   ApprovalReason,
   DenyDetail,
   DenyReason,
+  FolderDecision,
+  FolderFact,
+  FolderGrant,
   LinkDecision,
   LinkDenyDetail,
   LinkFacts,
   Principal,
+  ProjectFact,
+  ProjectMemberFact,
   TransferDecision,
   TransferProblem,
 } from './access'
@@ -58,6 +67,7 @@ export {
   buildFacts,
   decideAccount,
   decideArtifact,
+  decideFolder,
   decideLink,
   decideOrg,
   decideOwnershipTransfer,
@@ -206,6 +216,21 @@ export async function authorizeOrg(
 }
 
 /**
+ * 「この人は、このフォルダ（プロジェクトそのもの、またはその中のフォルダ）に、これをしてよいか」。問い合わせは1回。
+ * プロジェクトの設定・メンバーの行も、同じ1回で読む。断るときは `folderDenyResponse(decision)`（止まっている間は 409）。
+ */
+export async function authorizeFolder(
+  db: DrizzleD1Database,
+  principal: Principal,
+  folderId: string,
+  action: ProjectAction,
+  now: number = Date.now(),
+): Promise<FolderDecision> {
+  const { facts } = await collectFacts(db, { principals: [principal], folderIds: [folderId] })
+  return decideFolder(facts, principal, folderId, action, now)
+}
+
+/**
  * 「この人は、この組織で、`fromUserId` の持ち物を `toUserId` に移してよいか」（人を外す・ゲストに替えるとき。
  * T1-10）。問い合わせは1回。通ったら、`db/members.ts` の `changeMembership` で、所属の変更と持ち主の移し替えを、
  * 1つの取引で流す（そこで、最後の owner・持ち物の有無・移す先を、もう1度、書き込みの中で確かめる）。
@@ -292,4 +317,25 @@ export function denyResponse(decision: Exclude<AccessDecision, { ok: true }> | E
   }
   const [message, fix] = FORBIDDEN_TEXT[decision.reason]
   return { status: API_STATUS.forbidden, body: apiError(decision.reason, message, fix) }
+}
+
+/**
+ * フォルダの判定で断るときの、状態コードと本文。共有が止まっている間にできない操作は 409 `project_paused`
+ * （SPEC_projects 5.5）。それ以外は `denyResponse` と同じ。
+ */
+export function folderDenyResponse(decision: Exclude<FolderDecision, { ok: true }>): {
+  status: 401 | 403 | 404 | 409
+  body: ApiErrorBody
+} {
+  if ('outcome' in decision && decision.outcome === 'project_paused') {
+    return {
+      status: API_STATUS.conflict,
+      body: apiError(
+        'project_paused',
+        'Sharing of this project is paused.',
+        'Ask a manager of the project to resume sharing.',
+      ),
+    }
+  }
+  return denyResponse(decision)
 }

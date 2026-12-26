@@ -82,9 +82,9 @@ describe('TO-5: the baseline sample data', () => {
     expect(Object.keys(released.migrations).sort()).toEqual(baselineFiles)
   })
 
-  test('the sample fills every table of the baseline shape (29 at 0013), one row or more each', async () => {
+  test('the sample fills every table of the baseline shape (30 at 0016, 1.0.0), one row or more each', async () => {
     const { before } = await upgrade([])
-    expect(before.tables.length).toBeGreaterThanOrEqual(29)
+    expect(before.tables.length).toBeGreaterThanOrEqual(30)
     expect(Object.entries(before.counts).filter(([, n]) => n === 0)).toEqual([])
     expect(before.foreignKeyCheck).toEqual([])
   })
@@ -164,5 +164,26 @@ describe('TO-5: the watcher is not blind (made-up migrations)', () => {
     const rewrite: Migration = { name: '9990_rewrite.sql', text: "UPDATE `orgs` SET `name` = 'renamed'" }
     const { before, after } = await upgrade([rewrite])
     expect(upgradeDifferences(before, after)).toContain('表 orgs の前からある列の値が変わった')
+  })
+
+  test('the one allowed fill (an empty mail language becomes "ja", 0017) is narrow: other values or keys are caught', async () => {
+    const fill = (
+      name: string,
+      value: string,
+      where = "json_extract(`preferences`, '$.mailLocale') IS NULL",
+    ): Migration => ({
+      name,
+      text: `UPDATE \`users\` SET \`preferences\` = json_set(coalesce(\`preferences\`, '{}'), ${value}) WHERE ${where}`,
+    })
+    const ok = await upgrade([fill('9990_ja.sql', "'$.mailLocale', 'ja'")])
+    expect(upgradeDifferences(ok.before, ok.after)).toEqual([])
+    for (const m of [
+      fill('9990_en.sql', "'$.mailLocale', 'en'"),
+      fill('9990_other.sql', "'$.theme', 'dark'"),
+      fill('9990_both.sql', "'$.mailLocale', 'ja', '$.theme', 'dark'"),
+    ]) {
+      const { before, after } = await upgrade([m])
+      expect(upgradeDifferences(before, after)).toContain('表 users の前からある列の値が変わった')
+    }
   })
 })

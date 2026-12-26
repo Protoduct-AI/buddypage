@@ -46,4 +46,15 @@ describe('画面の差し込み口', () => {
     expect(got?.provider).toBe('example')
     expect(Object.isFrozen(got)).toBe(true)
   })
+
+  test('links: 何も渡さなければ無い（OSS 版は外へのリンクを持たない）。settings が無いものは断る。渡したものは凍る', async () => {
+    expect((await fresh()).webSlots().links).toBeUndefined()
+    const bad = await fresh()
+    expect(() => bad.installWebSlots({ links: {} as never })).toThrow(/web links slot/)
+    const s = await fresh()
+    s.installWebSlots({ links: { settings: () => null } })
+    const got = s.webSlots().links
+    expect(typeof got?.settings).toBe('function')
+    expect(Object.isFrozen(got)).toBe(true)
+  })
 })

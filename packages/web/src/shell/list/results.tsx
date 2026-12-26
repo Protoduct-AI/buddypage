@@ -1,6 +1,6 @@
 // 一覧の中身: カードの格子（タイル表示）と、表（リスト表示）と、読み込み中の骨組み。
-import { Building2, Link as LinkIcon, Lock, Pin, Users } from 'lucide-react'
-import { type KeyboardEvent, type MouseEvent, useId } from 'react'
+import { Building2, Folder as FolderIcon, Link as LinkIcon, Lock, Star, Users } from 'lucide-react'
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useId } from 'react'
 import { Link } from 'react-router'
 import { Skeleton } from '@/components/ui/skeleton'
 import { t } from '@/i18n'
@@ -30,10 +30,38 @@ function editorOf(item: ArtifactItem): { by: LastEditor; at: string } {
   }
 }
 
-function EditedBy({ item, meId, timeClassName }: { item: ArtifactItem; meId: string | null; timeClassName?: string }) {
+function EditedBy({
+  item,
+  meId,
+  timeClassName,
+  timeSeparator,
+  whoClassName = 'contents',
+  tagClassName = 'flex-none',
+  tailClassName,
+  trailing,
+}: {
+  item: ArtifactItem
+  meId: string | null
+  timeClassName?: string
+  /** 前に付ける区切りの字（CSS の before で出す。読み上げで読まれることがある）。 */
+  timeSeparator?: string
+  /** 名前と「エージェント」の札を包む箱の class（既定は contents＝箱を作らない。カードでは、縮んで切れる箱にする）。 */
+  whoClassName?: string
+  /** 「エージェント」の札に足す class（カードでは、狭いカードで隠す）。 */
+  tagClassName?: string
+  /** 時刻と trailing を1つの箱に包むときの class（カードでは、時刻と共有の印を一緒に2行めへ回す）。無ければ包まない。 */
+  tailClassName?: string
+  /** 時刻の後ろに並べるもの（tailClassName があるときだけ。カードの共有の印）。 */
+  trailing?: ReactNode
+}) {
   const { by, at } = editorOf(item)
   const name = personName(by.userId, by.name, meId)
   const agentName = by.kind === 'agent' ? by.agentName?.trim() || null : null
+  const time = (
+    <time dateTime={at} className={timeClassName} data-separator={timeSeparator}>
+      {formatWhen(at)}
+    </time>
+  )
   return (
     <>
       {by.kind === 'agent' ? (
@@ -47,23 +75,38 @@ function EditedBy({ item, meId, timeClassName }: { item: ArtifactItem; meId: str
           <span className="sr-only">
             {agentName ? t('list.agentByNamed', { name, agent: agentName }) : t('list.agentBy', { name })}
           </span>
-          <span aria-hidden="true" className="min-w-0 truncate">
-            {name}
-          </span>
-          <span
-            aria-hidden="true"
-            title={agentName ?? undefined}
-            className="flex-none rounded-(--radius-chip) bg-secondary px-1.5 py-0.5 text-caption text-(--color-text-sub)"
-          >
-            {t('list.agentTag')}
+          <span className={whoClassName}>
+            <span aria-hidden="true" data-testid="editor-name" className="min-w-0 truncate">
+              {name}
+            </span>
+            <span
+              aria-hidden="true"
+              title={agentName ?? undefined}
+              data-testid="agent-tag"
+              className={cn(
+                'rounded-(--radius-chip) bg-secondary px-1.5 py-0.5 text-caption text-(--color-text-sub)',
+                tagClassName,
+              )}
+            >
+              {t('list.agentTag')}
+            </span>
           </span>
         </>
       ) : (
-        <span className="min-w-0 truncate">{name}</span>
+        <span className={whoClassName}>
+          <span data-testid="editor-name" className="min-w-0 truncate">
+            {name}
+          </span>
+        </span>
       )}
-      <time dateTime={at} className={timeClassName}>
-        {formatWhen(at)}
-      </time>
+      {tailClassName ? (
+        <span className={tailClassName}>
+          {time}
+          {trailing}
+        </span>
+      ) : (
+        time
+      )}
     </>
   )
 }
@@ -101,10 +144,27 @@ function OrgTag({ text }: { text: string }) {
   )
 }
 
-function PinMark({ className }: { className?: string }) {
+/** 入っているプロジェクトの札（SPEC_projects 4.3「カードに、入っているプロジェクトの名前を小さく添える」）。 */
+function ProjectTag({ name }: { name: string }) {
   return (
-    <span role="img" aria-label={t('list.pinned')} title={t('list.pinned')} className={className}>
-      <Pin className="size-3.5" aria-hidden="true" />
+    <span
+      data-testid="project-tag"
+      className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-(--radius-chip) bg-secondary px-2 py-0.5 text-caption text-(--color-text-sub)"
+    >
+      <FolderIcon className="size-3.5 flex-none" aria-hidden="true" />
+      <span className="sr-only">{t('list.inProject', { name })}</span>
+      <span aria-hidden="true" className="min-w-0 truncate">
+        {name}
+      </span>
+    </span>
+  )
+}
+
+/** スターの印（SPEC_projects T1。前はピン）。付いているときだけ出す。塗った星の形と、読み上げの名前で伝える。 */
+function StarMark({ className }: { className?: string }) {
+  return (
+    <span role="img" aria-label={t('list.starred')} title={t('list.starred')} className={className}>
+      <Star className="size-3.5" fill="currentColor" aria-hidden="true" />
     </span>
   )
 }
@@ -114,11 +174,14 @@ export function ArtifactGrid({
   actions,
   meId,
   fromOrg,
+  projectOf,
 }: {
   items: ArtifactItem[]
   actions: ArtifactActions
   meId: string | null
   fromOrg?: FromOrg
+  /** 入っているプロジェクトの名前（フォルダの一覧にある置き場だけ。無ければ null）。 */
+  projectOf?: (item: ArtifactItem) => string | null
 }) {
   return (
     <ul
@@ -127,7 +190,13 @@ export function ArtifactGrid({
     >
       {items.map((item) => (
         <li key={item.id} className="min-w-0">
-          <ArtifactCard item={item} actions={actions} meId={meId} from={fromOrg?.(item) ?? null} />
+          <ArtifactCard
+            item={item}
+            actions={actions}
+            meId={meId}
+            from={fromOrg?.(item) ?? null}
+            project={projectOf?.(item) ?? null}
+          />
         </li>
       ))}
     </ul>
@@ -139,26 +208,28 @@ function ArtifactCard({
   actions,
   meId,
   from,
+  project,
 }: {
   item: ArtifactItem
   actions: ArtifactActions
   meId: string | null
   from: string | null
+  project: string | null
 }) {
   return (
-    <article className="group relative flex flex-col rounded-(--radius-card) has-[a:focus-visible]:outline-3 has-[a:focus-visible]:outline-offset-4 has-[a:focus-visible]:outline-solid has-[a:focus-visible]:outline-(--color-focus)">
+    <article className="group @container relative flex flex-col rounded-(--radius-card) has-[a:focus-visible]:outline-3 has-[a:focus-visible]:outline-offset-4 has-[a:focus-visible]:outline-solid has-[a:focus-visible]:outline-(--color-focus)">
       <div
         aria-hidden="true"
         className="relative aspect-video overflow-hidden rounded-(--radius-card) border border-(--color-line-card) bg-(--color-bg-sunken) transition-colors duration-(--motion-fast) group-hover:bg-(--color-bg-pressed)"
       >
         <KindPicture kind={item.kind} />
       </div>
-      {item.pinned ? (
-        <PinMark className="absolute top-3 right-3 grid size-7 place-items-center rounded-(--radius-chip) bg-(--color-bg-paper) text-foreground shadow-(--shadow-card)" />
+      {item.starred ? (
+        <StarMark className="absolute top-3 right-3 grid size-7 place-items-center rounded-(--radius-chip) bg-(--color-bg-paper) text-foreground shadow-(--shadow-card)" />
       ) : null}
       <div className="flex items-start gap-2 pt-2.5 pl-1">
         <KindIcon kind={item.kind} className="mt-1.5" />
-        <h3 className="line-clamp-2 min-w-0 flex-1 pt-1 font-sans text-ui leading-snug font-semibold">
+        <h3 className="line-clamp-2 min-w-0 flex-1 pt-1 font-sans text-ui leading-snug font-semibold text-balance [word-break:auto-phrase]">
           <Link
             to={artifactPath(item)}
             className="outline-none after:absolute after:inset-0 after:rounded-(--radius-card) after:content-['']"
@@ -168,24 +239,47 @@ function ArtifactCard({
         </h3>
         <ArtifactMenu item={item} actions={actions} />
       </div>
-      {from ? (
-        <div className="flex pt-1 pl-1">
-          <OrgTag text={from} />
+      {from || project ? (
+        <div className="flex min-w-0 flex-wrap gap-1 pt-1 pl-1">
+          {from ? <OrgTag text={from} /> : null}
+          {project ? <ProjectTag name={project} /> : null}
         </div>
       ) : null}
-      <div className="flex min-h-6 items-center gap-1.5 pt-0.5 pl-1 text-caption whitespace-nowrap text-muted-foreground">
-        <EditedBy item={item} meId={meId} timeClassName="flex-none before:content-['・']" />
-        <span className="min-w-0 flex-1" />
-        {item.sharing && item.sharing !== 'private' ? (
-          <span
-            role="img"
-            aria-label={t('list.visibleTo', { who: shareText(item) })}
-            title={t('list.visibleTo', { who: shareText(item) })}
-            className="inline-grid"
-          >
-            <ShareIcon item={item} className="size-4" />
-          </span>
-        ) : null}
+      <div
+        data-testid="card-meta"
+        className="flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-0.5 pl-1 text-caption whitespace-nowrap text-muted-foreground"
+      >
+        <EditedBy
+          item={item}
+          meId={meId}
+          // 行がカードの幅を越えない（2026-12-07 の本番の不具合: 札と時刻が縮まず、隣のカードや画面の外へ出ていた）。
+          // - 行は flex-wrap。絵と名前の箱（4em から、名前の長さまで伸びる）が1行め。時刻と共有の印は1つの箱で、
+          //   1行めに入らなければ、まとめて2行めへ回る（それでも入らない長い言葉の言語では、共有の印だけが次の行へ）。
+          //   時刻は切らない。名前は入らない分が「…」で切れる。
+          // - 20rem より狭いカード（2列のスマートフォン、3・4列の画面など）は札を出さず、名前を読めるようにする。
+          //   エージェントは絵で分かり、読み上げは sr-only の1文で伝わる。
+          //   区切りの「・」も出さない（2行めの頭に来るため）。
+          whoClassName="flex min-w-0 max-w-max shrink grow-[999] basis-[4em] items-center gap-1.5 overflow-hidden"
+          tagClassName="max-w-full flex-none truncate @max-[20rem]:hidden"
+          tailClassName="flex max-w-full min-w-0 grow flex-wrap items-center gap-x-1.5 gap-y-0.5"
+          timeClassName="max-w-full min-w-0 truncate before:content-[attr(data-separator)] @max-[20rem]:before:content-none"
+          timeSeparator={t('ui.separator')}
+          trailing={
+            <>
+              <span className="min-w-0 flex-1" />
+              {item.sharing && item.sharing !== 'private' ? (
+                <span
+                  role="img"
+                  aria-label={t('list.visibleTo', { who: shareText(item) })}
+                  title={t('list.visibleTo', { who: shareText(item) })}
+                  className="inline-grid flex-none"
+                >
+                  <ShareIcon item={item} className="size-4" />
+                </span>
+              ) : null}
+            </>
+          }
+        />
       </div>
     </article>
   )
@@ -195,20 +289,28 @@ export function ArtifactTable({
   items,
   actions,
   meId,
-  folders,
+  placeOf,
   fromOrg,
+  projects = false,
 }: {
   items: ArtifactItem[]
   actions: ArtifactActions
   meId: string | null
-  folders: Folder[]
+  /** 置き場（プロジェクトから順に。`off` の間はフォルダ1つ）。直下と、フォルダの一覧に無い置き場は空。 */
+  placeOf: (item: ArtifactItem) => Folder[]
   fromOrg?: FromOrg
+  /** 切り替えが `on`（列の名前は「置き場」）。`off` の間は、T4a の前の「フォルダ」の列のまま（10章の表）。 */
+  projects?: boolean
 }) {
   const hintId = useId()
   const folderName = (item: ArtifactItem) => {
-    if (!item.folderId) return t('list.noFolder')
-    return folders.find((folder) => folder.id === item.folderId)?.name ?? t('list.noFolder')
+    const place = placeOf(item)
+    if (place.length === 0) return t(projects ? 'list.noPlace' : 'list.noFolder')
+    return place.map((folder) => folder.name).join(t('list.placeSeparator'))
   }
+  // 短い言葉の列（置き場・見られる人）の幅。題が長いと、表は日本語の列を1文字の幅まで縮める（「フォルダな／し」。
+  // 2026-12-24 の本番の不具合）。中身の長さの分を、11rem まで先に取る。それより長いものは、今までどおり中で折り返す。
+  const label = 'w-max max-w-44'
   const cell =
     'h-15 border-t border-(--color-line) px-1.5 py-1.5 text-left font-normal text-(--color-text-sub) group-hover:bg-accent min-[521px]:px-3'
   return (
@@ -234,11 +336,11 @@ export function ArtifactTable({
             <th scope="col" className="px-3 pt-1.5 pb-2.5 text-left font-medium whitespace-nowrap">
               {t('list.col.name')}
             </th>
-            <th scope="col" className="px-3 pt-1.5 pb-2.5 text-left font-medium whitespace-nowrap max-[899px]:hidden">
+            <th scope="col" className="px-3 pt-1.5 pb-2.5 text-left font-medium whitespace-nowrap max-[1179px]:hidden">
               {t('list.col.kind')}
             </th>
-            <th scope="col" className="px-3 pt-1.5 pb-2.5 text-left font-medium whitespace-nowrap max-[899px]:hidden">
-              {t('list.col.folder')}
+            <th scope="col" className="px-3 pt-1.5 pb-2.5 text-left font-medium whitespace-nowrap max-[999px]:hidden">
+              {t(projects ? 'list.col.place' : 'list.col.folder')}
             </th>
             <th scope="col" className="px-3 pt-1.5 pb-2.5 text-left font-medium whitespace-nowrap">
               {t('list.col.editedBy')}
@@ -259,28 +361,32 @@ export function ArtifactTable({
                   <KindIcon kind={item.kind} />
                   <Link
                     to={artifactPath(item)}
+                    title={item.title}
                     className={cn(
                       'inline-flex min-h-10 items-center rounded-(--radius-focus) outline-none hover:underline',
                       focusRing,
                     )}
                   >
-                    {item.title}
+                    {/* 長い題は2行まで（全部は title と、開いた先で読める）。1行だけの行と高さをそろえやすくする。 */}
+                    <span className="line-clamp-2 text-balance [word-break:auto-phrase]">{item.title}</span>
                   </Link>
-                  {item.pinned ? <PinMark className="inline-grid text-muted-foreground" /> : null}
+                  {item.starred ? <StarMark className="inline-grid text-muted-foreground" /> : null}
                   {fromOrg?.(item) ? <OrgTag text={fromOrg(item) as string} /> : null}
                 </span>
               </th>
-              <td className={cn(cell, 'whitespace-nowrap max-[899px]:hidden')}>{kindLabel(item.kind)}</td>
-              <td className={cn(cell, 'max-[899px]:hidden')}>{folderName(item)}</td>
+              <td className={cn(cell, 'whitespace-nowrap max-[1179px]:hidden')}>{kindLabel(item.kind)}</td>
+              <td className={cn(cell, 'max-[999px]:hidden')}>
+                <div className={label}>{folderName(item)}</div>
+              </td>
               <td className={cell}>
-                <span className="flex flex-wrap items-center gap-2">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-[1440px]:w-max min-[1440px]:max-w-72">
                   <EditedBy item={item} meId={meId} timeClassName="text-muted-foreground max-[520px]:sr-only" />
                 </span>
               </td>
               <td className={cell}>
                 <span className="inline-flex items-center gap-1.5">
                   <ShareIcon item={item} className="size-4 flex-none" />
-                  <span className={cn(item.sharing ? '' : 'text-muted-foreground', 'max-[520px]:sr-only')}>
+                  <span className={cn(label, item.sharing ? '' : 'text-muted-foreground', 'max-[520px]:sr-only')}>
                     {item.sharing ? shareText(item) : '—'}
                     {item.sharing ? null : <span className="sr-only">{shareText(item)}</span>}
                   </span>

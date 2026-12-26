@@ -10,7 +10,7 @@
 //   メンション → `@名前`（ID は書かない）、日付 → 見る人の言葉の日付。どちらも薄い地。
 // 作った人の名前などの文書の情報は、空にする（ログインしている人の名前を、ファイルに残さない）。
 import type { DocMark, DocNode } from '@app/editor'
-import { isSafeUrl } from '@app/editor'
+import { galleryColumns, isSafeUrl } from '@app/editor'
 import {
   AlignmentType,
   BorderStyle,
@@ -29,7 +29,16 @@ import {
   TextRun,
   WidthType,
 } from 'docx'
-import { type ExportDoc, type ExportImage, type ExportLabels, chipText, fitOnPage } from './model'
+import {
+  CELL_IMAGE_MAX,
+  type ExportDoc,
+  type ExportImage,
+  type ExportLabels,
+  calloutLabel,
+  captionOf,
+  chipText,
+  fitOnPage,
+} from './model'
 
 /**
  * 日本語の字の書体。Word のファイルには、代わりの書体の並びを書けない（1つの名前だけ）。Windows と Office にある
@@ -264,9 +273,11 @@ function tableBlock(table: DocNode, ctx: Ctx): Table {
           children: (row.content ?? []).map((cell) => {
             const header = cell.type === 'tableHeader'
             const align = cell.attrs?.align
-            const paragraphs = (cell.content ?? []).map(
-              (p) =>
-                new Paragraph({
+            const paragraphs = (cell.content ?? []).flatMap((p) =>
+              // セルの中の画像（TE-4）: 縦横 240px まで。
+              p.type === 'image'
+                ? imageBlock(p, ctx, 0, { width: CELL_IMAGE_MAX, height: CELL_IMAGE_MAX })
+                : new Paragraph({
                   children: inlines(
                     p.content?.map((c) =>
                       header && c.type === 'text' ? { ...c, marks: [...(c.marks ?? []), { type: 'bold' }] } : c,
@@ -297,18 +308,38 @@ function tableBlock(table: DocNode, ctx: Ctx): Table {
   })
 }
 
-function imageBlock(node: DocNode, ctx: Ctx, indent: number): Paragraph {
+/** 画像の段落と、キャプションがあればその下の段落（TE-4。中央寄せの小さめの字）。`box` は収める大きさ（px）。 */
+function imageBlock(
+  node: DocNode,
+  ctx: Ctx,
+  indent: number,
+  box: { width: number; height: number } = { width: 600, height: 820 },
+): Paragraph[] {
   const id = String(node.attrs?.attachment ?? '').toLowerCase()
   const alt = typeof node.attrs?.alt === 'string' ? node.attrs.alt : null
   const img = ctx.images.get(id)
+  const caption = captionOf(node)
+  const captionPara = caption
+    ? [
+        new Paragraph({
+          children: [textRun({ text: caption, size: 18, color: '555555' })],
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 0, after: 160 },
+          ...quoteProps(ctx, indent),
+        }),
+      ]
+    : []
   if (!img) {
-    return new Paragraph({
-      children: [textRun({ text: ctx.labels.missingImage(alt), italics: true })],
-      ...quoteProps(ctx, indent),
-    })
+    return [
+      new Paragraph({
+        children: [textRun({ text: ctx.labels.missingImage(alt), italics: true })],
+        ...quoteProps(ctx, indent),
+      }),
+      ...captionPara,
+    ]
   }
-  const size = fitOnPage(img.width, img.height)
-  return new Paragraph({
+  const size = fitOnPage(img.width, img.height, box.width, box.height)
+  const image = new Paragraph({
     children: [
       new ImageRun({
         type: img.type,
@@ -317,9 +348,80 @@ function imageBlock(node: DocNode, ctx: Ctx, indent: number): Paragraph {
         altText: { name: xmlSafe(alt ?? ''), description: xmlSafe(alt ?? ''), title: xmlSafe(alt ?? '') },
       }),
     ],
-    spacing: { before: 160, after: 160 },
+    spacing: { before: 160, after: caption ? 40 : 160 },
     ...quoteProps(ctx, indent),
   })
+  return [image, ...captionPara]
+}
+
+const NO_BORDER = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' } as const
+const NO_BORDERS = {
+  top: NO_BORDER,
+  bottom: NO_BORDER,
+  left: NO_BORDER,
+  right: NO_BORDER,
+  insideHorizontal: NO_BORDER,
+  insideVertical: NO_BORDER,
+} as const
+
+/** 囲み（TE-4）: 1つのセルの表（線と薄い地）。種類の名前を太字で先頭に（地が出なくても、線と名前で分かる）。 */
+function calloutBlock(node: DocNode, ctx: Ctx): Table {
+  const { name } = calloutLabel(node, ctx.labels)
+  const edge = { style: BorderStyle.SINGLE, size: 8, color: '555555' } as const
+  const inner = blocks(node.content ?? [], { ...ctx, quote: 0 })
+  return new Table({
+    width: { size: TEXT_WIDTH, type: WidthType.DXA },
+    columnWidths: [TEXT_WIDTH],
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            children: [new Paragraph({ children: [textRun({ text: name, bold: true })] }), ...inner],
+            width: { size: TEXT_WIDTH, type: WidthType.DXA },
+            margins: { top: 120, bottom: 120, left: 160, right: 160 },
+            shading: WASH,
+            borders: { top: edge, bottom: edge, left: edge, right: edge },
+          }),
+        ],
+      }),
+    ],
+  })
+}
+
+/** 画像の横並び（TE-4）: 線の無い表。列の数で幅を分ける。空は何も、1枚はふつうの画像。 */
+function galleryBlock(node: DocNode, ctx: Ctx, indent: number): Block[] {
+  const images = (node.content ?? []).filter((c) => c.type === 'image')
+  if (images.length === 0) return []
+  if (images.length === 1) return imageBlock(images[0]!, ctx, indent)
+  const cols = galleryColumns(node.attrs?.columns, images.length)
+  const colWidth = Math.floor(TEXT_WIDTH / cols)
+  // twip → px（96 dpi）は 15 で割る。セルの余白の分を引く。
+  const box = { width: Math.max(16, Math.floor(colWidth / 15) - 16), height: 820 }
+  const rows: TableRow[] = []
+  for (let i = 0; i < images.length; i += cols) {
+    const chunk = images.slice(i, i + cols)
+    rows.push(
+      new TableRow({
+        children: Array.from(
+          { length: cols },
+          (_, j) =>
+            new TableCell({
+              children: chunk[j] ? imageBlock(chunk[j]!, { ...ctx, quote: 0 }, 0, box) : [new Paragraph({})],
+              width: { size: colWidth, type: WidthType.DXA },
+              margins: { top: 40, bottom: 40, left: 60, right: 60 },
+            }),
+        ),
+      }),
+    )
+  }
+  return [
+    new Table({
+      width: { size: TEXT_WIDTH, type: WidthType.DXA },
+      columnWidths: Array.from({ length: cols }, () => colWidth),
+      borders: NO_BORDERS,
+      rows,
+    }),
+  ]
 }
 
 /** ブロックの並び → Word の段落と表。`indent` は、リストの項目の続きの字下げ（twip）。 */
@@ -376,7 +478,13 @@ function blocks(nodes: readonly DocNode[], ctx: Ctx, indent = 0): Block[] {
         out.push(tableBlock(n, ctx))
         break
       case 'image':
-        out.push(imageBlock(n, ctx, indent))
+        out.push(...imageBlock(n, ctx, indent))
+        break
+      case 'callout':
+        out.push(calloutBlock(n, ctx))
+        break
+      case 'gallery':
+        out.push(...galleryBlock(n, ctx, indent))
         break
       default: {
         // 決まりに無い種類: 黙って消えないように、文字だけ。
@@ -384,6 +492,19 @@ function blocks(nodes: readonly DocNode[], ctx: Ctx, indent = 0): Block[] {
         if (text) out.push(new Paragraph({ children: [textRun({ text })], ...quoteProps(ctx, indent) }))
       }
     }
+  }
+  return separateTables(out)
+}
+
+/**
+ * 表が続くときは、間に空の段落を入れる（囲み・並び・表は Word では表。続けて置くと、Word が1つの表につなげて見せる。
+ * コードレビュー TE-4 の任意）。
+ */
+function separateTables(list: Block[]): Block[] {
+  const out: Block[] = []
+  for (const b of list) {
+    if (b instanceof Table && out[out.length - 1] instanceof Table) out.push(new Paragraph({}))
+    out.push(b)
   }
   return out
 }

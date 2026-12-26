@@ -1,0 +1,52 @@
+import type { noticesJa } from '../ja/notifications'
+
+export const notificationsId: Partial<Record<keyof typeof noticesJa, string>> = {
+  'notices.title': 'Notifikasi',
+  'notices.open': 'Notifikasi',
+  'notices.openUnread': 'Notifikasi ({count} belum dibaca)',
+  'notices.readAll': 'Tandai semua sudah dibaca',
+  'notices.readAllDone': 'Semua ditandai sudah dibaca',
+  'notices.empty': 'Tidak ada notifikasi',
+  'notices.loading': 'Memuat',
+  'notices.failed': 'Tidak dapat memuat notifikasi.',
+  'notices.retry': 'Coba lagi',
+  'notices.type.approval': 'Persetujuan diminta',
+  'notices.type.question': 'Agen mengajukan pertanyaan',
+  'notices.type.reply': 'Agen membalas',
+  'notices.type.mentionBody': 'Anda disebut dalam dokumen',
+  'notices.type.mentionComment': 'Anda disebut dalam komentar',
+  'notices.type.commentThread': 'Komentar baru',
+  'notices.type.commentReply': 'Balasan baru untuk komentar',
+  'notices.unread': 'Belum dibaca',
+  'notices.done': 'Selesai',
+  'notices.hint': 'Buka salah satu untuk melihat detailnya.',
+  'notices.mail.title': 'Notifikasi email',
+  'notices.mail.lead':
+    'Terima notifikasi Anda juga melalui email. Notifikasi dari utas yang sama digabungkan menjadi satu email setiap 10 menit.',
+  'notices.mail.error': 'Tidak dapat memuat pengaturan email Anda',
+  'notices.mail.none': 'Deployment ini tidak mengirim email. Notifikasi hanya muncul di aplikasi.',
+  'notices.mail.unavailable':
+    'Pengiriman email salah dikonfigurasi dan saat ini tidak dapat mengirim. Harap beri tahu administrator Anda.',
+  'notices.mail.noEmail':
+    'Akun masuk Anda tidak memiliki alamat email, jadi email tidak dapat dikirim. Notifikasi tetap muncul di aplikasi.',
+  'notices.mail.undeliverable':
+    'Email ke alamat ini tidak dapat terkirim. Kami tidak akan mengirim email untuk sementara waktu.',
+  'notices.mail.all': 'Terima email',
+  'notices.mail.allHelp': 'Jika nonaktif, tidak ada email notifikasi yang dikirim, apa pun pengaturan jenis di bawah.',
+  'notices.mail.allOn': 'Notifikasi email diaktifkan',
+  'notices.mail.allOff': 'Notifikasi email dinonaktifkan',
+  'notices.mail.catOn': 'Email untuk jenis ini diaktifkan',
+  'notices.mail.catOff': 'Email untuk jenis ini dinonaktifkan',
+  'notices.mail.cat.mention': 'Anda disebut',
+  'notices.mail.cat.mentionHelp': 'Saat seseorang menyebut Anda dalam dokumen atau komentar.',
+  'notices.mail.cat.reply': 'Balasan untuk komentar Anda',
+  'notices.mail.cat.replyHelp': 'Saat seseorang atau agen membalas di utas tempat Anda menulis.',
+  'notices.mail.cat.comment': 'Komentar baru di dokumen Anda',
+  'notices.mail.cat.commentHelp': 'Saat utas baru dimulai di dokumen atau papan tulis milik Anda.',
+  'notices.mail.cat.approval': 'Permintaan persetujuan',
+  'notices.mail.cat.approvalHelp': 'Saat agen meminta Anda menyetujui perubahan pada dokumen Anda.',
+  'notices.mail.cat.question': 'Kartu pertanyaan',
+  'notices.mail.cat.questionHelp': 'Saat agen mengajukan pertanyaan di dokumen yang dapat Anda edit.',
+  'notices.mail.privacy':
+    'Email tidak pernah berisi teks dokumen atau komentar — hanya siapa melakukan apa dan tautan untuk membukanya. Email menggunakan bahasa layar ini.',
+}

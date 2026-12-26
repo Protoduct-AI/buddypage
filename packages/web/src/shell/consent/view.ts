@@ -14,6 +14,7 @@ export const CONSENT_ERROR_CODES = [
   'maintenance',
   'rate_limited',
   'signup_closed',
+  'signup_limited',
   'deletion_pending',
   'terms_required',
 ] as const

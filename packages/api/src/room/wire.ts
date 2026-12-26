@@ -61,8 +61,8 @@ export const ROOM_HEADER = {
   /** 画面が名乗った、決まりの版（券に入っていたもの）。名乗っていなければ空。 */
   rules: 'x-room-rules',
   /**
-   * 読むだけの口で、何を返すか（T2b-5）。`images` なら、中身の代わりに「今の中身が指す画像の添付の ID」だけを返す
-   * （版の写しの `versionImageRefs` と同じ決め方。スライドは隠れた欄も入る）。画像の取り消し（routes/attachments.ts）だけが使う。
+   * 読むだけの口で、何を返すか（T2b-5）。`images` なら、中身の代わりに「今の中身が指す添付（画像とファイル）の ID」だけを返す
+   * （版の写しの `versionImageRefs` と同じ決め方。スライドは隠れた欄も入る）。添付の取り消し（routes/attachments.ts）だけが使う。
    */
   want: 'x-room-want',
   /**
@@ -72,6 +72,10 @@ export const ROOM_HEADER = {
   generation: 'x-room-gen',
   /** 画面の文書のクライアント番号（TC-2。券に入っていたもの）。無ければ空。 */
   clientId: 'x-room-client',
+  /** 画面が「まとめて送る」と名乗ったら `1`（TY-1 の S9。券に入っていたもの）。名乗っていなければ空。 */
+  batches: 'x-room-batches',
+  /** 画面が回数の上限の断り（`rate`）を知ると名乗ったら `1`（TY-2。券に入っていたもの）。名乗っていなければ空。 */
+  knowsRate: 'x-room-rate',
   /** 部屋の名前（＝ 文書・ボードの ID）。partyserver が読む。 */
   name: 'x-partykit-room',
 } as const

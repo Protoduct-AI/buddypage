@@ -54,6 +54,22 @@ export const AUDIT_ACTIONS = [
   'account.deletion.request',
   'account.deletion.cancel',
   'account.purge',
+  /**
+   * プロジェクト（T3b。SPEC v08 5.1・5.5・5.6）: 共有を入れた・やめた、説明と組織の全員の役割を変えた、メンバーを
+   * 足した・変えた・外した、ピン留めを並べ直した、人の項目を直下へ戻した、上限で止まった・戻った、確かめ直した。
+   * 名前・説明の文は入れない（ID・役割・数だけ）。
+   */
+  'project.share',
+  'project.unshare',
+  'project.update',
+  'project.member.add',
+  'project.member.update',
+  'project.member.remove',
+  'project.pins.update',
+  'project.items.remove',
+  'project.pause',
+  'project.resume',
+  'project.recheck',
 ] as const
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 
@@ -65,7 +81,17 @@ export interface AuditEntry {
   orgId: string | null
   actor: ActorColumns
   action: AuditAction
-  targetType: 'artifact' | 'folder' | 'share' | 'comment' | 'question' | 'attachment' | 'invitation' | 'user' | 'org'
+  targetType:
+    | 'artifact'
+    | 'folder'
+    | 'project'
+    | 'share'
+    | 'comment'
+    | 'question'
+    | 'attachment'
+    | 'invitation'
+    | 'user'
+    | 'org'
   targetId: string
   /** 対象が文書・ボードなら、その ID。 */
   artifactId?: string | null

@@ -5,6 +5,7 @@
 // 版に入っている画像は取り消せない。
 import { type Browser, expect, type Page, test } from '@playwright/test'
 
+import { keepFormatBarOpen } from './fixtures/doc-api'
 import { REAL } from './fixtures/ports'
 const OWNER = { email: 'ume@local.invalid', name: 'うめ' }
 const SHOTS = process.env.IMAGE_SCREENSHOTS
@@ -13,6 +14,7 @@ test.use({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } })
 
 async function signIn(browser: Browser) {
   const context = await browser.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } })
+  await keepFormatBarOpen(context)
   const page = await context.newPage()
   const problems: string[] = []
   page.on('pageerror', (err) => problems.push(String(err)))
@@ -364,6 +366,63 @@ test('T2b-5: undo a fresh upload, fix the alt text (read aloud), and remove unus
   expect(refused).toEqual({ status: 409, error: 'attachment_in_version' })
   expect(await status(chartSrc)).toBe(200)
 
+  expect(a.problems).toEqual([])
+  await a.context.close()
+})
+
+// 2026-12-06 の不具合: 何枚かまとめて選ぶと、カーソルの所に順番どおりに入らず、1枚おきの段落の後ろに散った。
+test('several images chosen at once go together at the cursor, in the chosen order; a refused one is skipped', async ({
+  browser,
+}) => {
+  const a = await signIn(browser)
+  const created = await a.page.evaluate(async () => {
+    const res = await fetch('/api/artifacts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'doc', title: 'まとめて画像' }),
+    })
+    return (await res.json()) as { id: string }
+  })
+  await a.page.goto(`${REAL}/d/${created.id}`)
+  await expect(body(a.page)).toBeEditable()
+  await body(a.page).focus()
+  for (const [i, line] of ['一の段落', '二の段落', '三の段落', '四の段落'].entries()) {
+    if (i > 0) await a.page.keyboard.press('Enter')
+    await a.page.keyboard.type(line)
+  }
+  // カーソルを「一の段落」の終わりに置く。
+  await a.page.locator('.doc-editor .ProseMirror p', { hasText: '一の段落' }).click()
+  await a.page.keyboard.press('End')
+
+  const files = []
+  for (let i = 1; i <= 7; i++) {
+    files.push({ name: `写真${i}.png`, mimeType: 'image/png', buffer: await makePng(a.page, '#1f6feb', `No.${i}`) })
+    // 4枚めの後ろに、断られる1枚（スクリプト入りの SVG）を混ぜる。
+    if (i === 4) files.push({ name: 'evil.svg', mimeType: 'image/svg+xml', buffer: SVG })
+  }
+  const chooser = a.page.waitForEvent('filechooser')
+  await toolbar(a.page).getByRole('button', { name: '画像', exact: true }).click()
+  await (await chooser).setFiles(files)
+  await expect.poll(() => loadedImages(a.page), { timeout: 30_000 }).toBe(7)
+
+  const order = await a.page.evaluate(() =>
+    [...document.querySelectorAll('.doc-editor .ProseMirror > *')].map((el) =>
+      el.matches('figure.doc-image') ? `[${el.querySelector('img')?.getAttribute('alt')}]` : (el.textContent ?? ''),
+    ),
+  )
+  expect(order.filter((s) => s !== '')).toEqual([
+    '一の段落',
+    '[写真1]',
+    '[写真2]',
+    '[写真3]',
+    '[写真4]',
+    '[写真5]',
+    '[写真6]',
+    '[写真7]',
+    '二の段落',
+    '三の段落',
+    '四の段落',
+  ])
   expect(a.problems).toEqual([])
   await a.context.close()
 })

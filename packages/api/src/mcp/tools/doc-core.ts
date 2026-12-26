@@ -23,6 +23,7 @@ import { API_STATUS, type ApiErrorBody, DOC_RULES, DOC_RULES_TARGET, type DocRul
 import {
   type DocNode,
   blockKind,
+  fileBlocksOf,
   markdownLosses,
   markdownReadLosses,
   mentionedPeople,
@@ -34,7 +35,7 @@ import {
   serializeMarkdown,
   unitKind,
 } from '@app/editor'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import {
   type AccessDecision,
@@ -47,7 +48,8 @@ import {
 import { threadByIdStmt } from '../../db/comments'
 import { HIDDEN_PERSON_LABEL, notifyMentions, opsMentionPeople, unknownMentions, viewersAmong } from '../../db/mentions'
 import { actorOf } from '../../db/actor'
-import { artifacts, folders, oauthGrants, users } from '../../db/schema'
+import { artifacts, attachments, folders, oauthGrants, users } from '../../db/schema'
+import { attachmentIdOf, fileClassOf } from '../../lib/attachments'
 import { readRoom } from '../../doc/read/room'
 import { editRoom } from '../../doc/room-edit'
 import { APPROVAL_PREVIEW_MAX_CHARS, type IdemBinding, requestContentApproval } from '../../routes/approvals'
@@ -66,10 +68,11 @@ import {
   requestMarkOf,
 } from '../../lib/idempotency'
 import { sha256Hex } from '../../db/hash'
-import { defaultOrgIdIn, insertArtifactStatement } from '../../routes/artifacts'
+import { defaultOrgIdIn, entryRecheck, insertArtifactStatement } from '../../routes/artifacts'
+import { entryDecision } from '../../lib/projects'
 import { checkLimits, limitProblem } from '../../lib/limits'
 import type { Bindings, Person } from '../../types'
-import { MAINTENANCE, type ToolOutcome, denied, fail, isWriteFrozen, notFound, ok } from '../tool'
+import { MAINTENANCE, type ToolOutcome, denied, fail, isWriteFrozen, notFound, ok, deniedEntry } from '../tool'
 
 // ---------------------------------------------------------------------------------------------
 // 決まりの数
@@ -109,6 +112,11 @@ export interface DocContext {
   /** 本体の URL（`PUBLIC_ORIGIN`）。 */
   origin: string
   now(): number
+  /**
+   * エージェントの置き場のプロジェクト（T6。mcp/tools/placement.ts が決める）。そこへ作るときは、共有のプロジェクトでも
+   * 人の承認が要らない。無ければ null。
+   */
+  placementProjectId?: string | null
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -375,6 +383,7 @@ export async function readDoc(ctx: DocContext, person: Person, input: DocReadInp
     if (losses.length) entry.markdown_losses = losses
     blocks.push(entry)
   }
+  const files = await filesIn(ctx.db, input.id, tab.nodes.slice(start, index) as DocNode[])
   return ok({
     id: input.id,
     title: row.title,
@@ -387,9 +396,47 @@ export async function readDoc(ctx: DocContext, person: Person, input: DocReadInp
     total_blocks: tab.nodes.length,
     markdown: parts.length ? `${parts.join('\n\n')}\n` : '',
     blocks,
+    ...(files.length ? { files } : {}),
     ...(read.skipped ? { skipped_blocks: read.skipped } : {}),
     // 部屋が編集を止めている（壊れた記録の修復待ちなど）。doc_edit は断られる。
     ...(read.frozen ? { editing_paused: true } : {}),
+  })
+}
+
+/** `doc_read` の `files` の1つ（TD-6。SPEC_files_v02 の 7.2）。中身は返さない。 */
+export interface DocFileEntry {
+  id: string
+  /** ブロックの表示名（無ければ、上げた時の名前。画像の行なら null）。 */
+  name: string | null
+  mediaType?: string
+  sizeBytes?: number
+  /** この文書に、その ID の添付が無い（人には何も見えない）。 */
+  missing?: true
+}
+
+/**
+ * 読んだ部分のファイルのブロック（文書の順。同じ添付は1つ）に、サーバーの値（種類・大きさ・名前）を足す。
+ * 種類と大きさは節に入れない決まり（SPEC_files 5.4）なので、この文書の下書きの添付の行から読む。
+ */
+async function filesIn(db: DrizzleD1Database, artifactId: string, nodes: DocNode[]): Promise<DocFileEntry[]> {
+  const blocks = fileBlocksOf(nodes)
+  if (blocks.length === 0) return []
+  const rows = await db
+    .select({
+      contentHash: attachments.contentHash,
+      mediaType: attachments.mediaType,
+      sizeBytes: attachments.sizeBytes,
+      fileName: attachments.fileName,
+    })
+    .from(attachments)
+    .where(and(eq(attachments.artifactId, artifactId), isNull(attachments.versionNo)))
+  const byId = new Map(rows.map((r) => [attachmentIdOf(r.contentHash), r]))
+  return blocks.map((b) => {
+    const r = byId.get(b.attachment)
+    if (!r) return { id: b.attachment, name: b.name, missing: true }
+    // 画像の名前は出さない決まり（上げた時の名前を、画像には返さない）。
+    const stored = fileClassOf(r.mediaType) === 'image' ? null : r.fileName
+    return { id: b.attachment, name: b.name ?? stored, mediaType: r.mediaType, sizeBytes: r.sizeBytes }
   })
 }
 
@@ -888,7 +935,7 @@ export async function createDoc(
   // 権限の判定（組織の「作る」。券の範囲 `artifacts:write` もここで見る）と、フォルダの確かめを、同じ1回で読む。
   const { facts, extras } = await collectFacts(
     ctx.db,
-    { principals: [person], orgIds: [orgId] },
+    { principals: [person], orgIds: [orgId], folderIds: folderId === null ? [] : [folderId] },
     ctx.db
       .select({ id: folders.id, orgId: folders.orgId })
       .from(folders)
@@ -907,6 +954,9 @@ export async function createDoc(
       ),
     )
   if (folderId !== null && extras[0][0]?.orgId !== orgId) return folderMissing()
+  // 共有のプロジェクトの中に作るなら、そのプロジェクトの決まり（SPEC_projects 5.3、7章。道具からは人の承認が要る）。
+  const entry = entryDecision(facts, person, folderId, null, now, ctx.placementProjectId ?? null)
+  if (entry && !entry.decision.ok) return deniedEntry(entry.decision, folderMissing)
 
   // 文書の行（と監査の行）。冪等キーがあれば、D1 の冪等の部品で守る（同じキーの2回目は、作らずに1回目の行を返す。
   // 中身が違えば 422、処理中は 409）。中身（部屋）は、下で同じキーの部屋の印で守る。
@@ -934,6 +984,7 @@ export async function createDoc(
           updatedAt: now,
           createdBy: actorOf(person),
           limits: allowance.limits,
+          folderShape: entry?.shape ?? null,
         }),
         auditWhenStatement(
           ctx.db,
@@ -957,6 +1008,8 @@ export async function createDoc(
         const hit = await limitProblem(ctx.db, orgId, allowance.limits, { artifact: 'doc' })
         if (hit) return refuse(API_STATUS.forbidden, hit)
         // 判定と作る間に、所属を外れた・フォルダが消えた。
+        const again = await entryRecheck(ctx.db, person, folderId, null, ctx.placementProjectId ?? null)
+        if (again) return deniedEntry(again, folderMissing)
         return folderId !== null ? folderMissing() : notFound()
       }
       return ok(answer)

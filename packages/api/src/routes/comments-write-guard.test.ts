@@ -106,7 +106,9 @@ describe('an agent answer checks, when it writes, that the thread is still sent 
     ;(w.db as { batch: unknown }).batch = async (items: { toSQL?: () => { sql: string } }[]) => {
       if (!fired && items.some((item) => WRITE_SQL.test(item.toSQL?.().sql ?? ''))) {
         fired = true
-        w.db.run(sql`UPDATE "comment_threads" SET "sent_to_agent_at" = NULL, "sent_to_agent_by" = NULL WHERE "id" = ${threadId}`)
+        w.db.run(
+          sql`UPDATE "comment_threads" SET "sent_to_agent_at" = NULL, "sent_to_agent_by" = NULL WHERE "id" = ${threadId}`,
+        )
       }
       return realBatch(items as never)
     }
@@ -115,7 +117,9 @@ describe('an agent answer checks, when it writes, that the thread is still sent 
 
   async function sentThread() {
     const w = await makeWorld()
-    const created = await json(await w.as(w.people.owner).post(`/api/artifacts/${w.cast.doc}/threads`, { body: 'for the agent' }))
+    const created = await json(
+      await w.as(w.people.owner).post(`/api/artifacts/${w.cast.doc}/threads`, { body: 'for the agent' }),
+    )
     const threadId = created.threadId as string
     await w.db
       .update(commentThreads)
@@ -124,7 +128,10 @@ describe('an agent answer checks, when it writes, that the thread is still sent 
     return { w, threadId }
   }
 
-  const answers: [string, (w: World, threadId: string, agent: 'oauthCommenter' | 'keyCommenter') => Promise<Response>][] = [
+  const answers: [
+    string,
+    (w: World, threadId: string, agent: 'oauthCommenter' | 'keyCommenter') => Promise<Response>,
+  ][] = [
     ['reply', (w, id, agent) => w.as(w.people[agent]).post(`/api/threads/${id}/replies`, { body: 'late answer' })],
     ['resolve', (w, id, agent) => w.as(w.people[agent]).patch(`/api/threads/${id}`, { status: 'resolved' })],
   ]
@@ -151,7 +158,9 @@ describe('an agent answer checks, when it writes, that the thread is still sent 
   test('a person (session) is not held by the agent condition, and an agent answers a thread that stays sent', async () => {
     const { w, threadId } = await sentThread()
     const fired = unsendBeforeNextWrite(w, threadId)
-    expect((await w.as(w.people.commenter).post(`/api/threads/${threadId}/replies`, { body: 'by a person' })).status).toBe(201)
+    expect(
+      (await w.as(w.people.commenter).post(`/api/threads/${threadId}/replies`, { body: 'by a person' })).status,
+    ).toBe(201)
     expect(fired()).toBe(true)
     const again = await sentThread()
     const agent = again.w.as(again.w.people.oauthCommenter)

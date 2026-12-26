@@ -6,6 +6,7 @@ import { type Browser, type BrowserContext, expect, type Page, test } from '@pla
 // 2. チェックリストの箱の読み上げの名前が、画面の言葉（日本語）になる。
 // 3. Esc で隠した浮く帯は、写す（Ctrl/⌘+C）では戻らない。
 
+import { keepFormatBarOpen } from './fixtures/doc-api'
 import { REAL } from './fixtures/ports'
 const OWNER = { email: 'ume@local.invalid', name: 'うめ' }
 
@@ -13,6 +14,7 @@ test.use({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } })
 
 async function signIn(browser: Browser): Promise<{ context: BrowserContext; page: Page; problems: string[] }> {
   const context = await browser.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } })
+  await keepFormatBarOpen(context)
   const page = await context.newPage()
   const problems: string[] = []
   page.on('pageerror', (err) => problems.push(String(err)))
@@ -48,6 +50,9 @@ test('the tool-name setting is kept per person in D1 and the document toolbar fo
   const owner = await signIn(browser)
   const { page } = owner
   await page.goto(`${REAL}/settings`)
+  // R1: 「表示」は初めに開く「自分」のタブにある（本物の API でも、タブの並びが出る）。
+  const tabs = page.getByRole('navigation', { name: '設定の区分' })
+  await expect(tabs.getByRole('link', { name: '自分', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(labelsSwitch(page)).toHaveAttribute('aria-checked', 'false')
   await labelsSwitch(page).click()
   await expect(labelsSwitch(page)).toHaveAttribute('aria-checked', 'true')

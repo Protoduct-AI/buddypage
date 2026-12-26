@@ -60,13 +60,13 @@ function toStoredEnd(sv: SheetView, e: A1End): StoredEnd {
   const out: StoredEnd = {}
   if (e.row !== undefined) {
     const id = sv.rows.live[e.row - 1]
-    if (!id) throw new OutOfRange(`${sv.name} の ${e.row} 行目は無い（行の数 ${sv.rows.live.length}）`)
+    if (!id) throw new OutOfRange(`"${sv.name}" has no row ${e.row} (it has ${sv.rows.live.length} rows)`)
     out.r = id
     if (e.absRow) out.ar = 1
   }
   if (e.col !== undefined) {
     const id = sv.cols.live[e.col - 1]
-    if (!id) throw new OutOfRange(`${sv.name} の ${e.col} 列目は無い（列の数 ${sv.cols.live.length}）`)
+    if (!id) throw new OutOfRange(`"${sv.name}" has no column ${e.col} (it has ${sv.cols.live.length} columns)`)
     out.c = id
     if (e.absCol) out.ac = 1
   }
@@ -83,12 +83,12 @@ export function growthForCell(
   col: number,
 ): { ok: true; grow: boolean; rows: number; cols: number } | { ok: false; code: 'ref_out_of_range'; detail: string } {
   if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || col < 0)
-    return { ok: false, code: 'ref_out_of_range', detail: `行 ${row + 1}・列 ${col + 1} は無い` }
+    return { ok: false, code: 'ref_out_of_range', detail: `row ${row + 1}, column ${col + 1} does not exist` }
   if (row >= MAX_ROWS || col >= MAX_COLS)
     return {
       ok: false,
       code: 'ref_out_of_range',
-      detail: `シートは ${MAX_ROWS} 行・${MAX_COLS} 列まで（行 ${row + 1}・列 ${col + 1}）`,
+      detail: `a sheet has up to ${MAX_ROWS} rows and ${MAX_COLS} columns (row ${row + 1}, column ${col + 1})`,
     }
   const rows = Math.max(sheet.rows.live.length, row + 1)
   const cols = Math.max(sheet.cols.live.length, col + 1)
@@ -117,12 +117,15 @@ export function storeFormula(book: BookView, sheetId: string, input: string): St
       if (e.row !== undefined && e.row > MAX_ROWS)
         return {
           ok: false,
-          error: { code: 'ref_out_of_range', detail: `${sv.name} は ${MAX_ROWS} 行まで（${e.row} 行目）` },
+          error: { code: 'ref_out_of_range', detail: `"${sv.name}" can have up to ${MAX_ROWS} rows (row ${e.row})` },
         }
       if (e.col !== undefined && e.col > MAX_COLS)
         return {
           ok: false,
-          error: { code: 'ref_out_of_range', detail: `${sv.name} は ${MAX_COLS} 列まで（${e.col} 列目）` },
+          error: {
+            code: 'ref_out_of_range',
+            detail: `"${sv.name}" can have up to ${MAX_COLS} columns (column ${e.col})`,
+          },
         }
       if (e.row !== undefined) g.rows = Math.max(g.rows, e.row)
       if (e.col !== undefined) g.cols = Math.max(g.cols, e.col)

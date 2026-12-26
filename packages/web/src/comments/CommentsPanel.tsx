@@ -10,11 +10,12 @@ import { isBoardAnchor } from '@app/board'
 import { isCommentAnchor } from '@app/editor'
 import { type ArtifactRole, canRole } from '@app/shared'
 import { Bot, Check, X } from 'lucide-react'
-import { createContext, type FormEvent, useContext, useEffect, useId, useRef, useState } from 'react'
+import { createContext, type FormEvent, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { useDocTabs } from '@/doc/tabs/store'
-import { type CommentLabels, type CommentLocale, commentLabels } from './strings'
+import { formatDate, getLocale, type Locale } from '@/i18n'
+import { type CommentLabels, commentLabels } from './strings'
 import { MentionMenu, type MenuItem, optionId, useMentionSearch } from './mention-menu'
 import {
   fromTokens,
@@ -52,7 +53,7 @@ export interface CommentsPanelProps {
   viewerId: string | null
   open: boolean
   onClose: () => void
-  locale?: CommentLocale
+  locale?: Locale
   fetcher?: typeof fetch
   /**
    * 種類（T3b-1）。`board` なら、位置は要素か点。ピンを出せないスレッド（要素が消えた・位置の形が違う）は、
@@ -72,11 +73,11 @@ function Panel({
   viewerId,
   artifactRole,
   onClose,
-  locale = 'ja',
+  locale = getLocale(),
   fetcher = fetch,
   artifactKind,
 }: CommentsPanelProps & { viewerId: string }) {
-  const labels = commentLabels[locale]
+  const labels = useMemo(() => commentLabels(locale), [locale])
   const onBoard = artifactKind === 'board'
   const canWrite = canRole(artifactRole, 'comment.write')
   const canModerate = canRole(artifactRole, 'comment.moderate')
@@ -140,7 +141,7 @@ function Panel({
             id={headingId}
             ref={heading}
             tabIndex={-1}
-            className="rounded-(--radius-btn) text-ui font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-(--radius-focus) text-ui font-semibold focus-visible:ring-2 focus-visible:ring-ring"
           >
             {labels.heading}
           </h2>
@@ -480,7 +481,7 @@ function ThreadCard({
   /** スレッドのあるタブの名前（文書のタブが2つ以上のときだけ。T2b-9）。 */
   tabName?: string | null
   labels: CommentLabels
-  locale: CommentLocale
+  locale: Locale
   viewerId: string
   canWrite: boolean
   canModerate: boolean
@@ -641,7 +642,7 @@ function CommentRow({
   comment: CommentItem
   path: string
   labels: CommentLabels
-  locale: CommentLocale
+  locale: Locale
   viewerId: string
   canWrite: boolean
   canModerate: boolean
@@ -697,7 +698,7 @@ function CommentRow({
           <span className="min-w-0 break-all font-semibold">{author}</span>
         )}
         <time className="text-muted-foreground" dateTime={time.toISOString()}>
-          {new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(time)}
+          {formatDate(time, { dateStyle: 'short', timeStyle: 'short' }, locale)}
         </time>
         {comment.editedAt !== null && !comment.deleted && (
           <span className="text-muted-foreground">{labels.edited}</span>

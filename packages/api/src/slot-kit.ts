@@ -6,6 +6,9 @@
 
 export { installSlots } from './slots'
 export type {
+  AlertMail,
+  AlertMailState,
+  AlertSendResult,
   BillingRedirect,
   BillingRefusal,
   BillingSlot,
@@ -20,6 +23,7 @@ export type {
   SlotConfigResult,
   SlotDeleteResult,
   SlotEmailResult,
+  SlotProfile,
   SignupGateSlot,
   TeamOrgSlot,
   TermsAcceptResult,
@@ -35,6 +39,9 @@ export type { AccessCheck, AccessVerifyConfig } from './auth/access'
 // 運営の確認の印の頭（TK-4。公開リンクの画面の `#` の後ろに付ける）。
 export { REVIEW_TOKEN_PREFIX } from './lib/moderation'
 export { checkSecret, readSetting } from './auth/config'
+// 運営あての知らせの宛先（`OPS_ALERT_TO`）の形の確かめ（本体のメールと同じ形。SPEC_open_abuse_v01 の 9.1）。
+// 招待メールの上限の設定（TU-3）。出す前の確かめ（packages/cloud/scripts/release.ts。TU-4）が、本体と同じ読み方で読む。
+export { isEmailShape, readMailCaps } from './mail/config'
 export { bearerOf, hasAuthorizationHeader } from './auth/request'
 export { b64urlDecode } from './lib/hmac'
 export type { Identity } from './db/ensure-user'

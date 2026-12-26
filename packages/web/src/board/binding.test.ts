@@ -1,7 +1,7 @@
 // つなぎ（binding.ts）を、偽の場面（Excalidraw の代わり）と、2人の文書をつなぐ偽の部屋で確かめる（SPEC v06 2.4、3a 章 R4・R14）。
 // Excalidraw の本物の動きは、ブラウザーのテスト（e2e/board-draw・board-sync）。
 import { describe, expect, test } from 'bun:test'
-import { type BoardElement, boardKv, readElements } from '@app/board'
+import { type BoardElement, boardKv, layoutBoard, putElements, readElements, seededRng, semOf } from '@app/board'
 import * as Y from 'yjs'
 import { BoardBinding, type BoardNotice, type SceneApi, type SceneElement, WRITE_THROTTLE_MS } from './binding'
 
@@ -466,6 +466,31 @@ describe('what the room would refuse is not sent', () => {
     boardKv(a.doc).set('x1', { ...rect('x1'), type: 'iframe' })
     expect(b.scene.get('x1')).toBeUndefined()
     expect(b.binding.stats.dropped).toBeGreaterThan(0)
+  })
+
+  test('icons (line elements an agent placed) reach the screen whole, and move with their note', () => {
+    const net = new Net()
+    const a = person(net)
+    const b = person(net)
+    const placed = layoutBoard(
+      { units: [{ type: 'note', id: 'n1', text: 'idea', icon: 'idea' }] },
+      { rng: seededRng(1), now: 1 },
+    ).elements
+    const icons = placed.filter((e) => semOf(e)?.kind === 'icon')
+    expect(icons.length).toBeGreaterThan(0)
+    putElements(a.doc, placed)
+    for (const e of icons) {
+      const seen = b.scene.get(e.id)
+      expect(seen?.type).toBe('line')
+      expect(seen?.points).toEqual(e.points)
+      expect(seen?.customData).toEqual(e.customData)
+    }
+    expect(b.binding.stats.dropped).toBe(0)
+    // b がアイコンの線を動かすと、そのまま部屋に書かれる（決まりに断られない）
+    const first = icons[0]!
+    b.scene.edit(first.id, { x: Number(first.x) + 40 })
+    expect(roomValue(a.doc, first.id)?.x).toBe(Number(first.x) + 40)
+    expect(b.scene.notices).toEqual([])
   })
 
   test('long freehand points are rounded to 0.01 px when sent (the screen keeps its own)', () => {

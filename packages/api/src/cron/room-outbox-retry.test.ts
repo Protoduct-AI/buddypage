@@ -26,6 +26,9 @@ test('the every-minute tick reads the room outbox; other ticks leave it untouche
   expect(JOBS.find((job) => job.name === 'room-outbox-retry')).toBe(roomOutboxRetry)
   expect(await runCron(CRON.hourly, env, {} as never, [roomOutboxRetry])).toEqual({ ran: [], failed: [] })
   expect(statements).toBe(0)
-  expect(await runCron(CRON.everyMinute, env, {} as never, [roomOutboxRetry])).toEqual({ ran: ['room-outbox-retry'], failed: [] })
+  expect(await runCron(CRON.everyMinute, env, {} as never, [roomOutboxRetry])).toEqual({
+    ran: ['room-outbox-retry'],
+    failed: [],
+  })
   expect(statements).toBeGreaterThan(0)
 })

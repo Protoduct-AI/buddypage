@@ -6,7 +6,10 @@
 //
 //   onContentChanged   本文が変わるたび（配った後）。「次に起こしてほしい時刻」を返す。
 //   onSnapshotAlarm    その時刻に、部屋のアラームから。自動で写す（最後の変更から5分、続いていても30分）。
-//   takeSnapshot       明示のきっかけ（手動、共有、エージェントの作業の終わり、復元）。本体が `requestSnapshot` で頼む。
+//   takeSnapshot       明示のきっかけ（手動、共有、復元）。本体が `requestSnapshot` で頼む。
+//   beforeAgentWrite / afterAgentWrite / onAgentAlarm
+//                      エージェントの作業の終わり（TV-1。SPEC_agent_versions_v01 5章）。部屋が、エージェントの書き込みの
+//                      前後と、アラームから呼ぶ（下の「エージェントの作業」）。
 //
 // 決まり:
 //   - **タイマー（setTimeout・setInterval）は使わない。** 時刻で動くものは、返した時刻に部屋がアラームをかける
@@ -49,7 +52,7 @@
 //   - 管理者の修復で「最後の正常な写し」に戻すのは、部屋の記録の中の話（T1-4b の repair.ts）。保存した版への
 //     復元は、修復で編集止めを解いた後に、この道で行う（止めている間は `frozen` で断られる）。
 
-import { type ArtifactKind, ROOM_RULES_VERSION } from '@app/shared'
+import { type ArtifactKind, ROOM_RULES_VERSION, slidesHtmlOnly } from '@app/shared'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import * as Y from 'yjs'
@@ -58,17 +61,18 @@ import { primaryDb } from '../db/client'
 import { appendEventStatement } from '../db/comments'
 import { artifacts, attachments, auditLog, versions } from '../db/schema'
 import { boardRestoreUpdate } from '../board/content'
-import { slideImageRefs, slidesRestoreUpdate } from '../slides/content'
+import { slideImageRefs, SlidesRestoreConvertError, slidesRestoreUpdate } from '../slides/content'
 import { pageRestoreUpdate } from '../page/content'
 import { sheetRestoreUpdate } from '../sheet/content'
 import { sheetRulesStamp } from '@app/sheet'
 import { replaceContentUpdate } from '../doc/convert/build'
 import { plainTextToNodes } from '../doc/convert/plain'
 import { docForm, legacyText, withVersionDoc } from '../doc/read/form'
-import { imageRefsIn } from '../lib/attachments'
+import { attachmentRefsIn } from '../lib/attachments'
 import { batchAll } from '../lib/d1'
 import type { AuditAction } from '../lib/audit'
 import { ensureContent, putContent, sha256HexOfBytes } from '../lib/storage'
+import { type EditorActor, asEditor, sameEditor } from '../lib/last-editor'
 import type { Bindings } from '../types'
 import { ROOM_PATH, roomRequest, roomStub } from './wire'
 import { encodeWithoutPending } from './pending'
@@ -112,6 +116,8 @@ export interface SnapshotContext {
   encodeState(): Uint8Array
   /** 部屋が作った更新を入れる（復元）。 */
   applyRoomUpdate(update: Uint8Array): RoomUpdateResult
+  /** エージェントの書き込みが「落ち着いた」とみなす時間（TV-1。部屋の調整値。無ければ `AGENT_DONE_QUIET_MS`）。 */
+  agentQuietMs?: number
   /** 部屋の SQLite に置く、文字の値（キーは、部屋の側で `snapshot:` を頭に付ける）。 */
   kv: {
     get(key: string): string | null
@@ -226,6 +232,10 @@ const KV = {
   failures: 'failures',
   /** この時刻より前には、自動の写しをやり直さない。 */
   retryAt: 'retry-at',
+  /** 開いているエージェントの作業（TV-1。JSON の `AgentWork`）。 */
+  agent: 'agent-work',
+  /** 版が1つも無い間に、人が本文を変えた印（TV-1 の R1「版が無く、中身が空でない」）。 */
+  touched: 'touched',
 } as const
 
 // ---------------------------------------------------------------------------------------------
@@ -255,7 +265,9 @@ export const snapshotIo: {
  * 本文が変わるたびに、部屋が呼ぶ（配った後）。**同期の関数**（待たせない）。
  * 返すのは「次に起こしてほしい時刻（ミリ秒）」。起こさなくてよければ null。
  */
-export function onContentChanged(ctx: SnapshotContext): number | null {
+export function onContentChanged(ctx: SnapshotContext, byPerson = false): number | null {
+  // TV-1: 版がまだ無い部屋で、人が書いた（部屋が入れた最初の空の中身と分ける）。版ができた後は読まない。
+  if (byPerson && ctx.kv.get(KV.rev) === null && ctx.kv.get(KV.touched) === null) ctx.kv.set(KV.touched, '1')
   // 部屋の SQLite への書き込みは、まだ版になっていない変更の「最初の1回」だけ（打鍵ごとには書かない）。
   let dirty = readNumber(ctx, KV.dirty)
   if (dirty === null) {
@@ -275,6 +287,12 @@ export async function onSnapshotAlarm(ctx: SnapshotContext): Promise<number | nu
     clearPending(ctx)
     return null
   }
+  // TV-1（レビュー1の任意2）: エージェントの作業が開いている間は、自動の写しを、作業の版の後まで待たせる（先に自動で写すと、
+  // エージェントの書き込みが札の無い版に入る。作業は最長30分と、やり直しの間で終わる）。
+  // 作業の時刻がもう過ぎている（書き込み止め・やり直しの待ち）ときは待たせない（空回りさせない。レビュー2の必須1）。
+  const work = readWork(ctx)
+  const due = work === null ? null : agentWake(ctx, work)
+  if (due !== null && !ctx.damaged && due > ctx.now) return due + 1
   // 保守の書き込み止めの間は、D1 にも R2 にも書かない。変更の印は残したまま、あとで起こしてもらう。
   if (writeFrozen(ctx)) return ctx.now + SNAPSHOT_IDLE_MS
   // 壊れた記録で編集を止めている間は、自動でも写さない（変更の印は残す。修復で部屋が立て直された後に、
@@ -507,6 +525,213 @@ export async function requestSnapshot(
 }
 
 // ---------------------------------------------------------------------------------------------
+// エージェントの作業（TV-1。SPEC_agent_versions_v01 5章）
+// ---------------------------------------------------------------------------------------------
+//
+// 同じ主体（`sameEditor`）のエージェントの、続いた書き込みを「作業」として部屋の SQLite に覚える（休眠してもなくさない）。
+//   R1 作業が無い時にエージェントが書く: まだ版になっていない変更があれば、当てる前の中身を「自動」の版にする。
+//   R2 書き込みが通った後: 作業を開く・最後の時刻を進める。起こす時刻 = min(最後 + 60秒, 始まり + 30分)。
+//   R3 その時刻に: 前に写した所から進んでいれば、きっかけ `agent_done`・主体 = 作業の主体で写して閉じる。
+//   R4 別の主体のエージェントが書く: 前の作業を、当てる前の中身で `agent_done` として写して閉じ、新しい作業を開く。
+//   R5 人の書き込みでは、何もしない（ここは呼ばれない）。
+//   R7 写しに失敗: 作業を残し、自動の写しと同じ間でやり直す。R1・R4 の写しの失敗は、あきらめる（後の版に入る）。
+//   R8 ごみ箱・完全に消している最中・壊れた記録では写さず、作業を閉じる。書き込み止めの間は後で見る。
+// タイマーは使わない。起こす時刻は部屋が `alarm:agent-done` に置き、1つのアラームの用事にする。
+
+/** エージェントの書き込みが落ち着いたとみなす時間（仮の決め。SPEC_agent_versions_v01 12章の1）。 */
+export const AGENT_DONE_QUIET_MS = 60_000
+
+interface AgentWork {
+  actor: EditorActor
+  /** 作業の始まり。 */
+  start: number
+  /** 最後の書き込み。 */
+  last: number
+  /**
+   * エージェントが最後に書いた後の改訂番号。前に写した番号がこれより前のときだけ、エージェントの版にする（レビュー1の必須1:
+   * 途中で手動・共有などの版ができ、その後に人だけが打った分を、エージェントの札の版にしない）。
+   */
+  agentRev: number
+  /** 写しが続けて失敗した回数と、やり直す時刻（R7）。 */
+  failures?: number
+  retryAt?: number
+}
+
+/** 書き込みの前に取った中身と、何として写すか。部屋が `afterAgentWrite` にそのまま渡す。 */
+export interface AgentPrep {
+  captured: Captured
+  meta: ParsedRequest
+}
+
+/** エージェントの書き込みの後で、部屋がすること。 */
+export interface AgentAfter {
+  /** 作業の版を写す時刻（部屋の `alarm:agent-done`）。 */
+  wake: number
+  /** R1・R4 の写しを、答えを待たせずに続ける仕事（部屋の `waitUntil`）。無ければ null。 */
+  work: Promise<void> | null
+  /** 自動の写しの予定を、付け直す時刻（R1・R4 で写したとき）。無ければ null。 */
+  snapshotWake: number | null
+}
+
+const isAgent = (actor: EditorActor) => actor.actorVia === 'api_key' || actor.actorVia === 'oauth'
+
+/**
+ * エージェントの書き込みを**当てる直前に**、部屋が呼ぶ（同期。待たせない）。R1・R4 で写す中身を、ここで取る。
+ * 書き込みが断られた・何も変わらなかったときは、部屋は答えを捨てる（何も残らない）。
+ */
+export function beforeAgentWrite(ctx: SnapshotContext, actor: EditorActor): AgentPrep | null {
+  if (!isAgent(actor) || writeFrozen(ctx) || ctx.damaged) return null
+  const work = readWork(ctx)
+  const saved = readNumber(ctx, KV.rev)
+  const capture = (): Captured => ({ bytes: ctx.encodeState(), rev: ctx.rev, images: versionImageRefs(ctx) })
+  if (work === null) {
+    // R1: 版が無いときは、人が書いた中身があるときだけ（部屋が入れた空の中身は版にしない）。
+    const unsaved = saved === null ? ctx.kv.get(KV.touched) !== null : ctx.rev > saved
+    if (!unsaved) return null
+    return { captured: capture(), meta: { trigger: 'auto', actor: SYSTEM_ACTOR, restoredFrom: null, mark: null } }
+  }
+  if (sameEditor(work.actor, actor)) return null
+  // R4: 前の作業を、今の（B が書く前の）中身で閉じる。A の書き込みがもう版になっていれば写さない（閉じるのは
+  // `afterAgentWrite`。人の分は自動の版へ回る）。
+  if (!agentUnsaved(work, saved)) return null
+  return { captured: capture(), meta: { trigger: 'agent_done', actor: work.actor, restoredFrom: null, mark: null } }
+}
+
+/** エージェントの書き込みが通り、本文が変わった後に、部屋が呼ぶ（同期）。R2 と、R1・R4 の写しを始める。 */
+export function afterAgentWrite(ctx: SnapshotContext, actor: EditorActor, prep: AgentPrep | null): AgentAfter | null {
+  if (!isAgent(actor)) {
+    // 人が編集の口（取り込み・HTTP の作成）で書いた: 版が無い間は「人が書いた」の印を立てる（R1。レビュー1の必須2）。
+    if (ctx.kv.get(KV.rev) === null && ctx.kv.get(KV.touched) === null) ctx.kv.set(KV.touched, '1')
+    return null
+  }
+  const now = ctx.now
+  let work = readWork(ctx)
+  let job: Promise<void> | null = null
+  let snapshotWake: number | null = null
+  if (prep) {
+    // 写す中身はエージェントが書く前のもの。今の「まだ版になっていない変更」は、この書き込みから数え直す。
+    const before = takeDirty(ctx)
+    ctx.kv.set(KV.dirty, String(now))
+    snapshotWake = wakeFor(ctx, now, now)
+    job = inLane(ctx.artifactId, async () => {
+      try {
+        // 列で待つ間に、ほかの写し（手動など）が同じ所まで写した。
+        if (prep.captured.rev <= (readNumber(ctx, KV.rev) ?? -1)) return
+        const written = await writeVersion(ctx, prep.captured, prep.meta)
+        if (!written.gone) noteSaved(ctx, prep.captured.rev, written.versionNo)
+      } catch {
+        // あきらめる（R7）。その分は、後の版に入る。
+        console.error('snapshot: saving the version before an agent write failed')
+        putDirtyBack(ctx, before)
+      }
+    })
+  }
+  if (work !== null && !sameEditor(work.actor, actor)) work = null // R4: 前の作業を閉じる。
+  work = work === null ? { actor, start: now, last: now, agentRev: ctx.rev } : { ...work, last: now, agentRev: ctx.rev }
+  ctx.kv.set(KV.agent, JSON.stringify(work))
+  return { wake: agentWake(ctx, work), work: job, snapshotWake }
+}
+
+/**
+ * 部屋のアラームから（`alarm:agent-done` の時刻が来た）。返すのは、次に起こしてほしい時刻（無ければ null）。
+ * 失敗して例外になったら、部屋は1分後にもう一度呼ぶ。
+ */
+export async function onAgentAlarm(ctx: SnapshotContext): Promise<number | null> {
+  const work = readWork(ctx)
+  if (work === null) return null
+  const due = agentWake(ctx, work)
+  if (due > ctx.now) return due // まだ（エージェントが書き続けている）。掛け直す。
+  if (writeFrozen(ctx)) return ctx.now + SNAPSHOT_IDLE_MS
+  if (ctx.damaged) {
+    ctx.kv.delete(KV.agent)
+    return null
+  }
+  // R3: エージェントの書き込みが、もう版になっていれば（手動・共有の版が先にできた）、写さずに閉じる。その後の人の
+  // 変更は、自動の版へ回る（人の変更だけの版に、エージェントの札を付けない）。
+  if (!agentUnsaved(work, readNumber(ctx, KV.rev))) {
+    ctx.kv.delete(KV.agent)
+    return null
+  }
+  const captured: Captured = { bytes: ctx.encodeState(), rev: ctx.rev, images: versionImageRefs(ctx) }
+  const dirty = takeDirty(ctx)
+  return inLane(ctx.artifactId, async () => {
+    let written: Written | null = null
+    if (agentUnsaved(work, readNumber(ctx, KV.rev))) {
+      try {
+        written = await writeVersion(ctx, captured, {
+          trigger: 'agent_done',
+          actor: work.actor,
+          restoredFrom: null,
+          mark: null,
+        })
+      } catch {
+        console.error('snapshot: saving the agent version failed; it will be retried')
+        putDirtyBack(ctx, dirty ?? ctx.now)
+        const cur = readWork(ctx) ?? work
+        const failures = (cur.failures ?? 0) + 1
+        const retryAt = ctx.now + retryDelay(failures)
+        ctx.kv.set(KV.agent, JSON.stringify({ ...cur, failures, retryAt }))
+        return retryAt
+      }
+      if (written.gone) {
+        // ごみ箱の中・完全に消している最中（R8）。作業を閉じ、もう起こさない。
+        ctx.kv.delete(KV.agent)
+        return null
+      }
+      noteSaved(ctx, captured.rev, written.versionNo)
+    } else {
+      putDirtyBack(ctx, dirty)
+    }
+    // 写している間に、エージェントがまた書いた: その分は、新しい作業として続ける（写した時点から数える）。
+    const latest = readWork(ctx)
+    if (latest === null) return null
+    if (latest.last === work.last && sameEditor(latest.actor, work.actor)) {
+      ctx.kv.delete(KV.agent)
+      return null
+    }
+    const next: AgentWork = sameEditor(latest.actor, work.actor)
+      ? { actor: latest.actor, start: ctx.now, last: latest.last, agentRev: latest.agentRev }
+      : latest
+    ctx.kv.set(KV.agent, JSON.stringify(next))
+    return agentWake(ctx, next)
+  })
+}
+
+function readWork(ctx: SnapshotContext): AgentWork | null {
+  const raw = ctx.kv.get(KV.agent)
+  if (raw === null) return null
+  try {
+    const v = JSON.parse(raw) as Partial<AgentWork>
+    const actor = asEditor(v.actor)
+    const num = (n: unknown) => typeof n === 'number' && Number.isFinite(n)
+    if (!actor || !num(v.start) || !num(v.last) || !num(v.agentRev)) throw new Error('bad agent work')
+    return {
+      actor,
+      start: v.start as number,
+      last: v.last as number,
+      agentRev: v.agentRev as number,
+      ...(num(v.failures) ? { failures: v.failures } : {}),
+      ...(num(v.retryAt) ? { retryAt: v.retryAt } : {}),
+    }
+  } catch {
+    ctx.kv.delete(KV.agent)
+    return null
+  }
+}
+
+/** エージェントの書き込みの中に、まだ版になっていない分があるか（前に写した番号が `agentRev` より前）。 */
+function agentUnsaved(work: AgentWork, saved: number | null): boolean {
+  return saved === null || saved < work.agentRev
+}
+
+/** 作業の版を写す時刻: やり直しを待っていればその時刻（書き込みで動かさない）、無ければ最後 + 60秒と始まり + 30分の早い方。 */
+function agentWake(ctx: SnapshotContext, work: AgentWork): number {
+  if (work.retryAt !== undefined) return work.retryAt
+  const quiet = ctx.agentQuietMs ?? AGENT_DONE_QUIET_MS
+  return Math.min(work.last + quiet, work.start + SNAPSHOT_MAX_DIRTY_MS)
+}
+
+// ---------------------------------------------------------------------------------------------
 // 保存が空の部屋の、最初の中身（直し L）
 // ---------------------------------------------------------------------------------------------
 
@@ -677,7 +902,11 @@ async function restore(ctx: SnapshotContext, request: ParsedRequest): Promise<Sn
       ctx.kind === 'board'
         ? boardRestoreUpdate(ctx.doc, bytes, ctx.now)
         : ctx.kind === 'slides'
-          ? slidesRestoreUpdate(ctx.doc, bytes, { crossGeneration: crossGeneration(ctx, restoredFrom) })
+          ? slidesRestoreUpdate(ctx.doc, bytes, {
+              crossGeneration: crossGeneration(ctx, restoredFrom),
+              // TJ-10: 版 5 の部屋は、型のスライドの版を HTML へ移し替えて戻す（部屋の決まりの版は `slidesRules`）。
+              htmlOnly: slidesHtmlOnly(ctx.rulesVersion),
+            })
           : ctx.kind === 'page'
             ? pageRestoreUpdate(ctx.doc, bytes)
             : ctx.kind === 'sheet'
@@ -685,6 +914,9 @@ async function restore(ctx: SnapshotContext, request: ParsedRequest): Promise<Sn
               : restoreUpdate(ctx.doc, bytes)
   } catch (err) {
     if (err instanceof VersionFormatError) return { ok: false, reason: 'bad_request', detail: 'version_format' }
+    // TJ-10: 型のスライドを HTML へ移し替えられない版は、戻せない版として断る（中身を変えない）。
+    if (err instanceof SlidesRestoreConvertError)
+      console.error(`snapshot: the version's slides could not be moved to HTML (${err.convertCause})`)
     return { ok: false, reason: 'bad_request', detail: 'version_unreadable' }
   }
   let rev = ctx.currentRev ? ctx.currentRev() : ctx.rev
@@ -728,13 +960,14 @@ function applyFailure(result: Extract<RoomUpdateResult, { ok: false }>): Snapsho
 const RESTORE_ORIGIN = Symbol('restore')
 
 /**
- * 版の添付の行に入れる画像の ID。スライドは欄の根から読む（タブの一覧を持たないため。TL-2）。
+ * 版の添付の行に入れる添付の ID（文書は画像とファイル。TD-2）。スライドは欄の根から読む（タブの一覧を持たないため。TL-2。
+ * スライドはファイルを置かない）。
  * T2b-5: 部屋の読む口（`ROOM_HEADER.want` が `images`）も、同じ関数で「今の中身が指す画像」を答える（取り消しの確かめが、
  * 版の写しと同じ決め方になるように）。
  */
 export function versionImageRefs(ctx: Pick<SnapshotContext, 'kind' | 'doc'>): string[] {
   if (ctx.kind === 'page') return [] // ページは添付を持たない（TP-2）。
-  return ctx.kind === 'slides' ? slideImageRefs(ctx.doc) : imageRefsIn(ctx.doc)
+  return ctx.kind === 'slides' ? slideImageRefs(ctx.doc) : attachmentRefsIn(ctx.doc)
 }
 
 /** 戻す前に、版になっていない変更を写し直す回数（写している間に人が書き続けたとき）。 */
@@ -825,7 +1058,7 @@ interface Captured {
   bytes: Uint8Array
   rev: number
   /**
-   * 中身が指している画像の添付の ID（T2a-7。lib/attachments.ts の `imageRefsIn`）。無ければ `writeVersion` が、待つ前に
+   * 中身が指している画像とファイルの添付の ID（T2a-7・TD-2。lib/attachments.ts の `attachmentRefsIn`）。無ければ `writeVersion` が、待つ前に
    * 今の文書から読む（復元は、当てた直後に待たずに写すので、同じ中身になる）。
    */
   images?: string[]
@@ -1053,6 +1286,14 @@ function putDirtyBack(ctx: SnapshotContext, dirty: number | null): void {
 }
 
 /** 写せた。前に写した番号を進め、やり直しの印を消す。 */
+/**
+ * 今の中身（`ctx.rev`）を写した版の番号（覚えていなければ null）。TJ-10 の移し替えが、`onlyIfChanged` で写さなかったときに、
+ * 移す前の版として監査に残す。
+ */
+export function savedVersionOfCurrent(ctx: SnapshotContext): number | null {
+  return readNumber(ctx, KV.rev) === ctx.rev ? readNumber(ctx, KV.version) : null
+}
+
 function noteSaved(ctx: SnapshotContext, rev: number, versionNo: number | null): void {
   const last = readNumber(ctx, KV.rev)
   if (last === null || rev > last) {

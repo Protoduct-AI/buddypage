@@ -53,7 +53,7 @@ describe('readHtml', () => {
 
   test('画像は data-attachment（添付の形の ID）のものだけ。src の画像は読まない', () => {
     const { nodes } = readHtml(body(`<img src="https://x/y.png" alt="外"><img data-attachment="${UUID}" alt="中">`))
-    expect(nodes).toEqual([{ type: 'image', attrs: { id: null, attachment: UUID, alt: '中' } }])
+    expect(nodes).toEqual([{ type: 'image', attrs: { id: null, attachment: UUID, alt: '中', caption: null } }])
   })
 
   test('チップの形の合わないものは入れない（貼り付けと同じ）', () => {

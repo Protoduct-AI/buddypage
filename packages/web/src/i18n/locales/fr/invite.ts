@@ -1,0 +1,90 @@
+import type { inviteJa } from '../ja/invite'
+
+export const inviteFr: Partial<Record<keyof typeof inviteJa, string>> = {
+  'invite.made': '{who} a été invité',
+  'invite.mail.queued':
+    'Nous enverrons l’invitation par e-mail. Vous pouvez aussi transmettre vous-même le lien ci-dessous.',
+  'invite.mail.delayed': 'L’e-mail est retardé. Vous pouvez copier le lien et le transmettre.',
+  'invite.mail.off': 'Ce serveur n’envoie pas d’e-mails. Copiez le lien et transmettez-le.',
+  'invite.mail.not_sent': 'L’e-mail n’a pas pu être envoyé. Vous pouvez copier le lien et le transmettre.',
+  'invite.accessNote':
+    'Ajoutez aussi cette adresse à la liste d’autorisation de Cloudflare Access (c’est le rôle d’un administrateur).',
+  'invite.onlyThem':
+    'Seule une personne connectée avec l’adresse invitée peut utiliser le lien. Il est valable 14 jours.',
+  'invite.once':
+    'Ce lien n’est affiché que maintenant. Si vous en avez besoin plus tard, utilisez « Créer un nouveau lien » (l’ancien lien cessera de fonctionner).',
+  'invite.urlLabel': 'Lien d’invitation',
+  'invite.copy': 'Copier le lien',
+  'invite.copied': 'Copié',
+  'invite.copyFailed': 'Impossible de copier. Copiez-le depuis le champ du lien.',
+  'invite.relinked': 'Nouveau lien créé. L’ancien lien ne fonctionne plus',
+  'invite.pendingTitle': 'Invités',
+  'invite.pendingTag': 'Invité (e-mail)',
+  'invite.expiredTag': 'Expirée',
+  'invite.until': 'Jusqu’au {date}',
+  'invite.menu': 'Invitation pour {who} : {role}',
+  'invite.relink': 'Créer un nouveau lien',
+  'invite.revoke': 'Annuler l’invitation',
+  'invite.revoked': 'L’invitation de {who} a été annulée',
+  'invite.loadFailed': 'Impossible de charger les invitations',
+  'invite.failed': 'Cela n’a pas fonctionné : {reason}',
+  'invite.close': 'Fermer',
+  'invite.error.invite_limit': 'Vous avez envoyé le nombre maximal d’invitations pour aujourd’hui. Réessayez demain.',
+  'invite.error.cannot_invite_self': 'Vous ne pouvez pas inviter votre propre adresse.',
+  'invite.error.invalid_email': 'Ce n’est pas une adresse e-mail.',
+  'invite.error.invalid_role': 'Vous ne pouvez pas inviter avec ce rôle.',
+  'invite.error.org_personal':
+    'Vous ne pouvez pas inviter de personnes dans un espace personnel. Partagez plutôt un document.',
+  'invite.error.session_required': 'Seule une personne connectée peut faire cela.',
+  'invite.error.invite_conflict': 'Quelque chose a changé entre-temps. Rechargez la page et réessayez.',
+  'invite.error.not_found': 'L’invitation est introuvable. Rechargez la page et réessayez.',
+  'invite.org.title': 'Inviter des personnes',
+  'invite.org.lead':
+    'Invitez des personnes dans cette organisation par e-mail. Elles la rejoignent avec le rôle que vous choisissez.',
+  'invite.org.emailLabel': 'E-mail de la personne à inviter',
+  'invite.org.roleLabel': 'Rôle de l’invitation',
+  'invite.org.submit': 'Inviter',
+  'invite.org.empty': 'Personne n’est invité pour le moment.',
+  'invite.page.title': 'Invitation',
+  'invite.page.loading': 'Vérification de l’invitation',
+  'invite.page.artifact': '{who} vous a invité à « {title} ».',
+  'invite.page.org': '{who} vous a invité à rejoindre « {name} ».',
+  'invite.page.someone': 'Quelqu’un',
+  'invite.page.untitled': 'Sans titre',
+  'invite.page.role': 'Votre rôle : {role}',
+  'invite.page.expires': 'Valable jusqu’au {date}',
+  'invite.page.accept': 'Accepter l’invitation',
+  'invite.page.accepting': 'Acceptation…',
+  'invite.page.accepted': 'Vous avez accepté l’invitation.',
+  'invite.page.open': 'Ouvrir',
+  'invite.page.toList': 'Aller à la liste',
+  'invite.page.mine': 'Invitations pour vous',
+  'invite.page.mineLead': 'Invitations envoyées à l’adresse avec laquelle vous êtes connecté, pas encore acceptées.',
+  'invite.page.mineEmpty': 'Aucune invitation pour vous.',
+  'invite.page.mineUnverified':
+    'Votre adresse e-mail de connexion n’est pas confirmée, vous ne pouvez donc pas accepter d’invitations.',
+  'invite.page.kind.artifact': 'Document',
+  'invite.page.kind.org': 'Organisation',
+  'invite.page.from': 'De {who}',
+  'invite.page.noToken': 'Ce lien ne contient pas d’invitation. Ouvrez le lien de l’e-mail ou du message tel quel.',
+  'invite.page.error.invite_not_found':
+    'Nous ne trouvons pas cette invitation. Un nouveau lien a peut-être été créé, ou elle a été annulée.',
+  'invite.page.error.invite_email_unverified':
+    'Votre adresse e-mail de connexion n’est pas confirmée, vous ne pouvez donc pas accepter cette invitation. Connectez-vous avec l’adresse invitée.',
+  'invite.page.error.invite_other_email':
+    'Cette invitation a été envoyée à une autre adresse. Connectez-vous avec cette adresse ou demandez une nouvelle invitation.',
+  'invite.page.error.invite_revoked': 'Cette invitation a été annulée. Redemandez à la personne qui vous a invité.',
+  'invite.page.error.invite_expired': 'Cette invitation a expiré. Redemandez à la personne qui vous a invité.',
+  'invite.page.error.invite_used': 'Cette invitation a déjà été utilisée.',
+  'invite.page.error.invite_inviter_lost':
+    'La personne qui vous a invité ne peut plus inviter. Demandez au propriétaire ou à un administrateur.',
+  'invite.page.error.invite_removed':
+    'Vous avez été retiré de cette organisation. Demandez à un administrateur de vous ajouter de nouveau.',
+  'invite.page.error.invite_external_sharing_off':
+    'Le partage en dehors de l’organisation est désactivé, vous ne pouvez donc pas accepter.',
+  'invite.page.error.invite_owner': 'Vous êtes le propriétaire. Ouvrez-le depuis votre liste.',
+  'invite.page.error.invite_personal_org': 'Cette invitation ne peut plus être utilisée.',
+  'invite.page.error.invalid_token': 'Le lien n’est pas valide. Ouvrez le lien reçu tel quel.',
+  'invite.page.error.other': 'Nous n’avons pas pu vérifier l’invitation. Patientez un instant et réessayez.',
+  'invite.page.signedInAs': 'Vous êtes connecté en tant que {email}.',
+}

@@ -20,13 +20,25 @@ export const CONSENT_TTL_MS = 10 * MINUTE
 export const REFRESH_TAKEOVER_MS = 30 * SECOND
 /** アクセス券の寿命（秒。ライブラリに渡す）。ライブラリの既定と同じ1時間。 */
 export const ACCESS_TOKEN_TTL_SECONDS = 3600
-/** 更新券つきの許可の寿命（ミリ秒。台帳）。ライブラリの既定（30日）と同じ。 */
-export const REFRESHABLE_GRANT_TTL_MS = 30 * DAY
+/**
+ * 更新券つきの許可が、使われないまま生きる長さ（ミリ秒。SPEC v08 2g.10 の D1。**仮の値。ここ1か所**）。
+ * つないだときの期限も、更新が通るたびの期限も「その時から、この長さ」。上限は置かない（本人の決め、2026-12-03）。
+ * ライブラリへは秒で渡す（`refreshTokenTTL` と `refreshTokenIdleTTL`。issuer.ts・provider.ts）。
+ */
+export const GRANT_IDLE_TTL_MS = 30 * DAY
+/** 同じ長さの秒（ライブラリの数）。 */
+export const GRANT_IDLE_TTL_SECONDS = GRANT_IDLE_TTL_MS / SECOND
 
 /** 台帳の掃除（SPEC 7.3。試作D の値）。使い終わったコードは、期限から1日残す（再利用を見分けるため）。 */
 export const KEEP_USED_CODES_MS = DAY
 /** 終わった（取り消した・期限が切れた）許可は、30日残す（再利用の説明のため）。 */
 export const KEEP_ENDED_GRANTS_MS = 30 * DAY
+/**
+ * 使用済みの更新券の行は、使ってから30日で消す（SPEC v08 2g.10 の D5）。上限が無くなった許可でも、行が増え続けない
+ * ように。前も、行が残るのは長くて30日（許可が30日で終わった）なので、弱くなる所は無い。消えた古い券は、ライブラリ
+ * にも台帳にも知られず、断られるだけ（許可は止まらないが、出した人は何も得ない）。
+ */
+export const KEEP_USED_REFRESH_TOKENS_MS = 30 * DAY
 
 /** 最後に使った時刻（許可の一覧に出す）を書く間隔。読むだけの要求を遅くしないため、間を空ける。 */
 export const GRANT_LAST_USED_THROTTLE_MS = HOUR

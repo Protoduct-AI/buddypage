@@ -1,7 +1,7 @@
 // はみ出しの見積もり（段階的に小さくし、下限でも入らなければはみ出し）。精度そのものは scripts/measure-browser.ts（報告の5章）。
 import { describe, expect, test } from 'bun:test'
 import * as Y from 'yjs'
-import { BLOCK_GAP_EM, estimateHeight, fitSlide, fitSlot, LIST_INDENT_EM, WRAP_SAFETY_PX } from '../src/fit'
+import { BLOCK_GAP_EM, CHART_MAX_SHARE, estimateHeight, fitSlide, fitSlot, LIST_INDENT_EM, WRAP_SAFETY_PX } from '../src/fit'
 import { LAYOUTS } from '../src/layouts'
 import { addSlide } from '../src/yjs'
 import { ATTACH, B, br, bullets, image, item, para, t } from './helpers/nodes'
@@ -80,5 +80,17 @@ describe('はみ出しの見積もり', () => {
     expect(fits.map((f) => f.slot)).toEqual(['title', 'body', 'body2'])
     expect(fits.map((f) => f.overflow)).toEqual([false, false, true])
     expect(fits[2]!.boxHeight).toBe(LAYOUTS.two_column.slots[2]!.box.h)
+  })
+})
+
+describe('グラフの高さ（TQ-12）', () => {
+  const chart = { type: 'codeBlock', attrs: { language: 'chart' }, content: [t('x,v\nA,1')] }
+  test('幅の半分の高さで、欄の高さの CHART_MAX_SHARE を越えない。広い本文の欄にグラフ1つは、はみ出さない', () => {
+    const body = LAYOUTS.content.slots.find((s) => s.slot === 'body')!
+    const fit = fitSlot('content', 'body', [chart])!
+    expect(fit.overflow).toBe(false)
+    expect(fit.height).toBeCloseTo(Math.min(body.box.w / 2, body.box.h * CHART_MAX_SHARE))
+    // 高さを渡さなければ、上限なし（幅の半分）。
+    expect(estimateHeight([chart], { width: 400, fontSize: 28, lineHeight: 1.4, bold: false })).toBe(200)
   })
 })

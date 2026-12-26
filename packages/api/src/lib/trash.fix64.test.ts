@@ -128,10 +128,10 @@ describe('fix 64 (b), turned into a guard by T2a-7: every insert into attachment
 
   test('the places that add attachment rows are exactly these', () => {
     expect(hits.map((h) => h.file).sort()).toEqual([
+      'lib/attachment-rows.ts', // 上げる（画像の経路と、ファイルの経路（TD-1）が同じ文を使う）
       'room/snapshot.ts', // 版の写しが、前の版の添付を引き継ぐ（版の中身が指す分）
       'routes/artifacts.ts', // 複製（写しの版1の行）
       'routes/artifacts.ts', // 複製（写しの下書きの行）
-      'routes/attachments.ts', // 上げる
       'routes/attachments.ts', // 取り消しの行き違いで、消した行を戻す（T2b-5）
     ])
   })

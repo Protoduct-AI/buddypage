@@ -1,0 +1,41 @@
+import type { accountJa } from '../ja/account'
+
+export const accountKo: Partial<Record<keyof typeof accountJa, string>> = {
+  'account.title': '계정',
+  'account.lead': '회원 탈퇴를 하면 즉시 로그아웃되며, {days}일 후에 내 모든 데이터가 영구히 지워집니다.',
+  'account.delete': '회원 탈퇴',
+  'account.deleteTitle': '회원 탈퇴를 하시겠습니까?',
+  'account.deleteLead':
+    '요청하면 더 이상 로그인하여 앱을 사용할 수 없습니다. {days}일 동안은 로그인하여 취소할 수 있습니다. 그 후에는 되돌릴 수 없습니다.',
+  'account.goes': '지워지는 것',
+  'account.goes.personal': '개인 공간의 문서 등 항목 {count}개(버전, 이미지, 휴지통 포함)',
+  'account.goes.keys': 'API 키 {keys}개와 연결된 에이전트 {agents}개',
+  'account.goes.profile': '이름, 이메일 주소, 사진, 로그인 계정',
+  'account.goes.mail': '이메일 기록, 초대, 앱 내 알림',
+  'account.goes.links': '공개 링크(유예 기간 동안은 계속 열리며, 지워지면 작동하지 않습니다)',
+  'account.moves':
+    '다른 사람의 팀 조직에서 내가 소유한 항목 {count}개는 그 조직의 소유자(없으면 관리자 또는 멤버)에게 이전됩니다.',
+  'account.stays': '남는 것',
+  'account.stays.comments': '다른 사람의 조직에 작성한 댓글은 남으며, 삭제된 계정의 댓글로 표시됩니다.',
+  'account.stays.audit': '감사 로그에는 내 ID만 남습니다(이름과 이메일 주소는 남지 않음).',
+  'account.stays.billing': '결제 기록은 세법에 따라 결제 회사에 남습니다.',
+  'account.stays.consent': '약관 동의 기록(어떤 문서인지, 그 버전, 시각, 내 ID)은 남습니다.',
+  'account.orgs': '내가 유일한 소유자인 팀 조직',
+  'account.orgs.lead': '먼저 각 조직의 설정에서 소유자를 넘기거나, 여기에서 삭제를 선택하세요.',
+  'account.orgs.deleteWith': '내 계정과 함께 “{name}” 삭제(다른 멤버 {others}명, 항목 {items}개)',
+  'account.blocked.subscription':
+    '내가 소유한 조직에 아직 유료 요금제가 있습니다. 먼저 요금제를 중지한 후 회원 탈퇴를 하세요.',
+  'account.blocked.other': '지금은 회원 탈퇴를 할 수 없습니다. 잠시 기다린 후 다시 시도해 주세요.',
+  'account.confirm': '{days}일 후에 영구히 지워진다는 것을 이해했습니다',
+  'account.deleteConfirm': '회원 탈퇴',
+  'account.failed': '회원 탈퇴를 할 수 없습니다. {reason}',
+  'account.error.orgs': '내가 유일한 소유자인 다른 팀 조직이 있습니다. 이 창을 다시 여세요.',
+  'account.error.notActive': '이 계정은 이미 삭제가 예정되어 있습니다. 페이지를 새로고침하세요.',
+  'account.loading': '불러오는 중…',
+  'account.loadFailed': '불러올 수 없습니다. 다시 시도해 주세요.',
+  'app.deletionPending.title': '이 계정은 삭제가 예정되어 있습니다',
+  'app.deletionPending.body': '{date}에 이 계정의 모든 데이터가 지워집니다. 계속 사용하려면 취소하세요.',
+  'app.deletionPending.cancel': '삭제 취소',
+  'app.deletionPending.signOut': '로그아웃',
+  'app.deletionPending.failed': '삭제를 취소할 수 없습니다. 다시 시도해 주세요.',
+}

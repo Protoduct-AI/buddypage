@@ -2,7 +2,10 @@
 
 ページ（HTML・React・SVG・Mermaid）を描く枠の中身を配る、別の Worker。SPEC v07 の 4.1・4.2。
 
-- 配るのは `/runner.html` と `/lib/<名前>.<中身の印>.js`（runner・react・sucrase・mermaid）だけ。ほかの道は 404。
+- 配るのは `/runner.html`・`/pdf.html`・`/slide.html` と `/lib/<名前>.<中身の印>.js`、pdf.js の付属のファイル（`/pdfjs/…`）、
+  書体（`/fonts/v<番号>/…`。本体の `packages/web/public/fonts` と同じファイル。fonts.css は配らない）だけ。ほかの道は 404。
+- スライドの枠（`/slide.html`。SPEC_slides_ext_v02 の 8.2・8.3）: 枠の糸は `src/slide/frame.ts`、知らせの形は
+  `src/slide/protocol.ts`（本体が読む口は `@app/content/slide/protocol`）。`/fonts/` にだけ `Access-Control-Allow-Origin: *` を付ける。
 - 利用者のデータは通らない。ログイン・cookie・D1・R2・KV を持たない。依頼のヘッダーをログに残さない。
 - 本体の画面は、描くたびに `sandbox="allow-scripts"` の新しい枠を作り、`ready` の後に形とソースを1回だけ渡す
   （知らせの形は `src/protocol.ts`。本体の画面が読む口は `@app/content/protocol`）。

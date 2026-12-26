@@ -5,9 +5,14 @@ import { limitText } from '@/lib/limit-text'
 import { type MessageKey, t } from '@/i18n'
 import { ApiError, api } from '@/lib/api'
 import { artifactPathFor } from '@/lib/kinds'
+import { settleRoom } from '@/lib/room-settle'
+import { memoGuard } from '@/lib/memo'
+import { webSlidesHtmlOnly } from '@/slides/web-rules'
 
-export type ListFilter = 'all' | 'mine' | 'shared'
-export type ListSort = 'updated' | 'created' | 'title'
+/** 一覧の絞り込み（ホームのタブ）。`starred` はスター（SPEC_projects T1。前の名前はピン）。 */
+export type ListFilter = 'all' | 'mine' | 'shared' | 'starred'
+/** `starred` はスターのタブだけ（スターを付けた順。口は、並びを言わなければこの順にする）。 */
+export type ListSort = 'updated' | 'created' | 'title' | 'starred'
 export type KindFilter = 'all' | ArtifactKind
 
 export interface ArtifactItem {
@@ -18,8 +23,10 @@ export interface ArtifactItem {
   folderId: string | null
   role: ArtifactRole
   owner: { id: string; name: string | null; avatarUrl: string | null }
-  pinned: boolean
-  pinnedAt: string | null
+  /** 自分がスターを付けたか（SPEC_projects T1。前の名前は `pinned`。API は次の版まで両方を返す）。 */
+  starred: boolean
+  /** 自分が最後に開いた時刻（`filter: 'recent'` の一覧だけ）。 */
+  openedAt?: string
   metaRev: number
   /** 見られる人（持ち主にだけ API が返す。4値。`shared` は指名した人）。 */
   sharing?: 'private' | 'shared' | 'org' | 'link'
@@ -33,6 +40,11 @@ export interface ArtifactItem {
    */
   lastEditedBy?: LastEditor | null
   lastEditedAt?: string | null
+  /**
+   * 入っているプロジェクト（SPEC_projects 6章。T3c）。直下のもの・置き場を見せない人には null。古いサーバーには無い。
+   * 置き場（`folderId`）が分かっても、フォルダの一覧に無い（見えない）ことがある。画面は、一覧にある置き場だけを名前で出す。
+   */
+  project?: { id: string; name: string; shared: boolean } | null
 }
 
 export interface LastEditor {
@@ -62,6 +74,23 @@ export interface Folder {
   orgId: string
   name: string
   parentId: string | null
+  /** いちばん上の先祖（プロジェクト）の ID。いちばん上なら自分。古いサーバーには無い。 */
+  projectId?: string | null
+  /** いちばん上の行（プロジェクト）にだけ付く（SPEC_projects 6章）。 */
+  project?: ProjectSummary
+  /** ゲストとして入っている、ほかの組織のプロジェクト（`guestOrgs` を頼んだときだけ。T4b）。 */
+  org?: { id: string; name: string }
+}
+
+/** プロジェクトの形（`off` 整理だけ、`on` メンバーと使う、`paused` 共有が止まっている）。 */
+export interface ProjectSummary {
+  state: 'off' | 'on' | 'paused'
+  role: string | null
+  description: string | null
+  memberCount: number
+  hasGuests: boolean
+  /** 管理の人が居ない（自分が決められる）。メンバーでない組織の管理者には、この行だけが届く（T4b）。 */
+  needsManager: boolean
 }
 
 export interface TrashItem {
@@ -82,16 +111,19 @@ export interface Me {
 }
 
 export interface ListQuery {
-  filter: ListFilter | 'pinned'
+  /** `recent` は自分が最近開いたもの（左のメニューの「最近使ったもの」。新しく開いた順）。 */
+  filter: ListFilter | 'recent'
   sort?: ListSort
   kind?: KindFilter
   q?: string
   folderId?: string | null
+  /** プロジェクトの全部の段（T3c。共有の確かめで数を出すときだけ）。 */
+  projectId?: string | null
   cursor?: string | null
   limit?: number
   /** 今の組織（TK-1b）。画面は、組織が決まっていれば必ず送る（送らないと全部の組織が混ざる）。 */
   orgId?: string | null
-  /** ゲストとしてだけ居る組織のものも足す（「共有されたもの」とピン留め。F6 の 3）。 */
+  /** ゲストとしてだけ居る組織のものも足す（「共有されたもの」とスター。F6 の 3）。 */
   guestOrgs?: boolean
 }
 
@@ -99,11 +131,15 @@ export interface ListQuery {
 export function listSearch(query: ListQuery): string {
   const params = new URLSearchParams()
   params.set('filter', query.filter)
-  if (query.sort && query.sort !== 'updated') params.set('sort', query.sort)
+  // スターの一覧は、並びを言わないと口が「スターを付けた順」にする。ほかの並びを選んだときは、「更新順」も送る。
+  if (query.sort && query.sort !== 'starred' && (query.sort !== 'updated' || query.filter === 'starred')) {
+    params.set('sort', query.sort)
+  }
   if (query.kind && query.kind !== 'all') params.set('kind', query.kind)
   const q = query.q?.trim()
   if (q) params.set('q', q)
   if (query.folderId) params.set('folderId', query.folderId)
+  if (query.projectId) params.set('projectId', query.projectId)
   if (query.orgId) {
     params.set('orgId', query.orgId)
     if (query.guestOrgs) params.set('guestOrgs', '1')
@@ -119,7 +155,7 @@ export function artifactPath(item: Pick<ArtifactItem, 'id' | 'kind'>): string {
 }
 
 /** 書き換えの要求ごとに、重複を防ぐ鍵を付ける（API.md の Idempotency-Key）。 */
-function idempotent(method: string, body?: unknown): RequestInit {
+export function idempotent(method: string, body?: unknown): RequestInit {
   return {
     method,
     headers: {
@@ -130,8 +166,9 @@ function idempotent(method: string, body?: unknown): RequestInit {
   }
 }
 
-async function send<T>(path: string, init: RequestInit): Promise<T> {
-  const res = await fetch(path, { credentials: 'include', ...init })
+/** 送る（2xx でなければ ApiError。メッセージは答えの `error`）。プロジェクトの口（shell/projects/api.ts）も使う。 */
+export async function send<T>(path: string, init: RequestInit): Promise<T> {
+  const res = await memoGuard(path, init.method, () => fetch(path, { credentials: 'include', ...init }))
   if (!res.ok) {
     let message = res.statusText
     let body: unknown
@@ -161,11 +198,15 @@ export const listApi = {
     createIn(kind, { ...(folderId ? { folderId } : {}), ...(orgId ? { orgId } : {}) }),
   /** 複製。`orgId` は置き先（`lib/current-org` の `duplicateTarget`。無ければ元の組織＝サーバーの既定）。 */
   duplicate: (item: ArtifactItem, orgId?: string | null) =>
-    send<ArtifactItem>(`/api/artifacts/${id(item.id)}/duplicate`, idempotent('POST', orgId ? { orgId } : {})),
+    // TY-1 の S4: 同じ文書の部屋を開いていれば、送り切ってから（上限 3 秒。開いていなければ待たない）。
+    settleRoom(item.id).then(() =>
+      send<ArtifactItem>(`/api/artifacts/${id(item.id)}/duplicate`, idempotent('POST', orgId ? { orgId } : {})),
+    ),
   move: (item: ArtifactItem, folderId: string | null) =>
     send<ArtifactItem>(`/api/artifacts/${id(item.id)}`, idempotent('PATCH', { metaRev: item.metaRev, folderId })),
-  pin: (itemId: string, pinned: boolean) =>
-    send<{ id: string; pinned: boolean }>(`/api/artifacts/${id(itemId)}/pin`, idempotent(pinned ? 'PUT' : 'DELETE')),
+  /** スターを付ける／外す（SPEC_projects T1。前の `/pin` と同じ行を書く）。 */
+  star: (itemId: string, starred: boolean) =>
+    send<{ id: string; starred: boolean }>(`/api/artifacts/${id(itemId)}/star`, idempotent(starred ? 'PUT' : 'DELETE')),
   trash: (itemId: string) =>
     send<{ id: string; deletedAt: string; purgeAt: string }>(`/api/artifacts/${id(itemId)}`, idempotent('DELETE')),
   /** 完全に消す（持ち主だけ。202 で受け付け。消えるまで時間がかかることがある）。 */
@@ -178,11 +219,39 @@ export const listApi = {
     const search = params.toString()
     return api.get<Page<TrashItem>>(`/api/trash${search ? `?${search}` : ''}`)
   },
-  folders: (orgId?: string | null) =>
-    api.get<{ orgId: string; items: Folder[] }>(`/api/folders${orgId ? `?orgId=${id(orgId)}` : ''}`),
-  createFolder: (name: string, orgId?: string | null) =>
-    send<Folder>('/api/folders', idempotent('POST', orgId ? { name, orgId } : { name })),
+  /**
+   * フォルダの一覧。`projectsMode` は配置の切り替え（SPEC_projects v10 の 6章）。古いサーバーには無い（`off` と同じに扱う）。
+   * `guestOrgs` なら、ゲストとして入っているほかの組織の共有のプロジェクトも後ろに足す（行に `org`。T4b。`off` の間は
+   * 画面が除く: places.ts の `flatFoldersOf`）。
+   */
+  folders: (orgId?: string | null, guestOrgs = false) => {
+    const params = new URLSearchParams()
+    if (orgId) params.set('orgId', orgId)
+    if (orgId && guestOrgs) params.set('guestOrgs', '1')
+    const search = params.toString()
+    return api.get<{ orgId: string; projectsMode?: string; items: Folder[] }>(
+      `/api/folders${search ? `?${search}` : ''}`,
+    )
+  },
+  /** 名前を替える（共有のプロジェクトのいちばん上なら、プロジェクトの名前。管理の人だけ）。 */
+  renameFolder: (folderId: string, name: string) =>
+    send<Folder>(`/api/folders/${id(folderId)}`, idempotent('PATCH', { name })),
+  /** 作る。`parentId` が無ければ、いちばん上（プロジェクト）。 */
+  createFolder: (name: string, orgId?: string | null, parentId?: string | null) =>
+    send<Folder>(
+      '/api/folders',
+      idempotent('POST', { name, ...(orgId ? { orgId } : {}), ...(parentId ? { parentId } : {}) }),
+    ),
+  /** 消す（中にフォルダがあれば 409 `folder_not_empty`。中の項目の行き先はサーバーが決める）。 */
+  deleteFolder: (folderId: string) =>
+    send<{ id: string; deleted: true }>(`/api/folders/${id(folderId)}`, idempotent('DELETE')),
   me: () => api.get<Me>('/api/me'),
+}
+
+/** 新しいデッキの本文。版 4 までは型の表紙1枚。版 5 は見本（見本と土台の CSS は、その時だけ読む）。 */
+async function newDeckBody(): Promise<Record<string, unknown>> {
+  if (!webSlidesHtmlOnly()) return { slides: [{ layout: 'title' }] }
+  return (await import('@/slides/html-only')).htmlOnlyNewDeckBody()
 }
 
 /** 種類ごとの作る経路（`extra` は folderId・orgId）。 */
@@ -191,10 +260,11 @@ function createIn(
   extra: { folderId?: string; orgId?: string },
 ): Promise<Pick<ArtifactItem, 'id' | 'kind'>> {
   return kind === 'slides'
-    ? // スライドは、スライドの経路で作る（1枚目に表紙を置く。TL-3 の slides_create と同じ中身。TL-4）。
-      send<{ id: string }>('/api/slides', idempotent('POST', { slides: [{ layout: 'title' }], ...extra })).then(
-        (made) => ({ id: made.id, kind: 'slides' as const }),
-      )
+    ? // スライドは、スライドの経路で作る（1枚目に表紙を置く。TL-3 の slides_create と同じ中身。TL-4）。型をやめた後（版 5。
+      // TJ-12）は、見本「題」と土台の CSS（slides/html-only.ts）。
+      newDeckBody()
+        .then((body) => send<{ id: string }>('/api/slides', idempotent('POST', { ...body, ...extra })))
+        .then((made) => ({ id: made.id, kind: 'slides' as const }))
     : kind === 'sheet'
       ? // シートは、シートの経路で作る（1枚目のシート「Sheet1」を置く。TS-3 の sheet_create と同じ中身。TS-4）。
         send<{ id: string }>('/api/sheets', idempotent('POST', { sheets: [{ name: 'Sheet1' }], ...extra })).then(
@@ -216,6 +286,8 @@ export function failureReason(error: unknown): string {
   const status = error instanceof ApiError ? error.status : 0
   // 組織の管理者がページを切った（TC-3。開いた後に切られたとき）。
   if (error instanceof ApiError && error.status === 403 && error.message === 'pages_off') return t('page.create.off')
+  // 共有が止まっているプロジェクトへ入れる・作る（SPEC_projects 5.5）。
+  if (error instanceof ApiError && error.message === 'project_paused') return t('projectShare.error.project_paused')
   const key: MessageKey =
     status === 409
       ? 'error.conflict'

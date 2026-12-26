@@ -176,7 +176,7 @@ export function NoticesMenu({
         {variant === 'nav' ? (
           <button type="button" className={triggerClass} aria-label={name}>
             <Bell className="size-4.5 flex-none" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate text-left">{t('notices.title')}</span>
+            <span className="min-w-0 flex-1 break-words text-left">{t('notices.title')}</span>
             <CountBadge unread={unread} />
           </button>
         ) : (

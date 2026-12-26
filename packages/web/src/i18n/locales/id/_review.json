@@ -1,0 +1,5182 @@
+{
+  "account.blocked.other": {
+    "hash": "d09fea596438",
+    "text": "baba444f6fa2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.blocked.subscription": {
+    "hash": "9cd3d39e0cba",
+    "text": "d7f2c4f3e339",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.confirm": {
+    "hash": "c027a2b52745",
+    "text": "af6957b444cd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.delete": {
+    "hash": "a2e20a335700",
+    "text": "c31ab15ea402",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.deleteConfirm": {
+    "hash": "21d5294717e2",
+    "text": "232c9f5ed5bb",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.deleteLead": {
+    "hash": "81ad3a7bb23b",
+    "text": "9e8faab2d8f2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.deleteTitle": {
+    "hash": "e3b4e711266e",
+    "text": "283119bf64d4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.error.notActive": {
+    "hash": "783680380f79",
+    "text": "8f0f14a43e55",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.error.orgs": {
+    "hash": "d80c79227cec",
+    "text": "b777a4603cad",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.failed": {
+    "hash": "84c2189dee21",
+    "text": "a4e2ec5cbaab",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.goes": {
+    "hash": "e59b0df0910d",
+    "text": "9008d7ba2687",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.goes.keys": {
+    "hash": "4974d15ff35d",
+    "text": "631b90964ec2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.goes.links": {
+    "hash": "1763c33b1466",
+    "text": "0ad659e2cf41",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.goes.mail": {
+    "hash": "f302afdda889",
+    "text": "22115867e6bb",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.goes.personal": {
+    "hash": "4d7cf9f5fb3e",
+    "text": "04439ec1a2ad",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.goes.profile": {
+    "hash": "ae2203cd9f6f",
+    "text": "43fb228b120c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.lead": {
+    "hash": "458ca244e572",
+    "text": "0c9fb5c0a7e0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.loadFailed": {
+    "hash": "e2bd547c34c9",
+    "text": "5ce5c28bab10",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.loading": {
+    "hash": "ba3bbbe10d8b",
+    "text": "75a88af6d9fb",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.moves": {
+    "hash": "14648e6c871e",
+    "text": "ca0395fa8b17",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.orgs": {
+    "hash": "1da79f92643f",
+    "text": "204e9570faab",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.orgs.deleteWith": {
+    "hash": "4ad03e32ff2f",
+    "text": "9b61418c15fd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.orgs.lead": {
+    "hash": "cfde97fccb19",
+    "text": "4fe1be0aa873",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.stays": {
+    "hash": "012db507d15b",
+    "text": "ac5e5c2e4a0f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.stays.audit": {
+    "hash": "d1a7e3887167",
+    "text": "4f12891ab338",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.stays.billing": {
+    "hash": "c36d084d8e21",
+    "text": "35cc13241b03",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.stays.comments": {
+    "hash": "0a359c97a415",
+    "text": "bf976763c9c9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.stays.consent": {
+    "hash": "9638226833a9",
+    "text": "252fe045fb5c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "account.title": {
+    "hash": "7e1b0d5641f2",
+    "text": "7cb3a729e6fe",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.agents": {
+    "hash": "859aa6e57a05",
+    "text": "5a3a83f64055",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.agentsHelp": {
+    "hash": "d598c2673e09",
+    "text": "7afb0eba3839",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.domains": {
+    "hash": "acffd9267168",
+    "text": "820ee3b2cb40",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.domainsBroken": {
+    "hash": "23903ac20853",
+    "text": "1bd9d60aa41f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.domainsHelp": {
+    "hash": "a7db37768bd0",
+    "text": "a19765052a23",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.domainsLabel": {
+    "hash": "e7bbaed5027a",
+    "text": "17e81c754bf7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.domainsNone": {
+    "hash": "f7fcff0d8fea",
+    "text": "137a5f181048",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.error.conflict": {
+    "hash": "1e334b4fffe5",
+    "text": "59863fa8b069",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.error.invalid_setting": {
+    "hash": "230bf20e7b84",
+    "text": "d210a0598b13",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.externalSharing": {
+    "hash": "ecc9b8be35b7",
+    "text": "29cb99c595b9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.externalSharingHelp": {
+    "hash": "76ec38cd6ab0",
+    "text": "4ab51a401715",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.invitePolicy": {
+    "hash": "d873afbe5309",
+    "text": "a02e459be8a8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.invitePolicy.admins": {
+    "hash": "7549aedcf684",
+    "text": "1e7c11f6ee40",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.invitePolicy.members": {
+    "hash": "be54ed692528",
+    "text": "e74abde61164",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.invitePolicyHelp": {
+    "hash": "dc758d23ed51",
+    "text": "757c0ad4f593",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.lead": {
+    "hash": "caf11f219173",
+    "text": "f15207acc2ab",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.off": {
+    "hash": "ca7981b46ecf",
+    "text": "f866da3efd25",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.on": {
+    "hash": "130011756125",
+    "text": "d5f884547452",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.pages": {
+    "hash": "9046da16aea9",
+    "text": "054a69283372",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.pagesHelp": {
+    "hash": "90aaff079553",
+    "text": "7aa12eeea65f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.publicLinks": {
+    "hash": "a95952c8b021",
+    "text": "d5c7a9045d81",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.publicLinksHelp": {
+    "hash": "e83538cd4b7e",
+    "text": "f777199e243f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.readOnly": {
+    "hash": "0fc29522d5cf",
+    "text": "478eb31357c6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.report": {
+    "hash": "f6c438053226",
+    "text": "38638ce46c48",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.reportHelp": {
+    "hash": "b2b5003b34d8",
+    "text": "490e20b3edff",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.reportLabel": {
+    "hash": "997a3c76b7ea",
+    "text": "623ff12a0270",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.reportLink": {
+    "hash": "b6ce788d9786",
+    "text": "55e420813802",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.reportNone": {
+    "hash": "a08f0f94673a",
+    "text": "b9b9c5466328",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.save": {
+    "hash": "1509f561f241",
+    "text": "051093df9158",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.saved": {
+    "hash": "b5c120b316c2",
+    "text": "d0215f139d1f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.saving": {
+    "hash": "096b73624b09",
+    "text": "0471af17618c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "admin.title": {
+    "hash": "1a3b4e0512f9",
+    "text": "10f25d5fa8ad",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.deletionPending.body": {
+    "hash": "3d43fb39fc45",
+    "text": "ad22966a707e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.deletionPending.cancel": {
+    "hash": "91f16e911e37",
+    "text": "a520ebc3cd11",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.deletionPending.failed": {
+    "hash": "7ba7347317c2",
+    "text": "6516c450331d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.deletionPending.signOut": {
+    "hash": "48f0d3d397d4",
+    "text": "833a1523b7c0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.deletionPending.title": {
+    "hash": "ef6b32fc0a62",
+    "text": "43c97b8322af",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.agree": {
+    "hash": "4b2a4ed6d2be",
+    "text": "9424ab185a73",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.agree.join": {
+    "hash": "9aa92d19a36b",
+    "text": "a6df1d04a41a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.body.first": {
+    "hash": "4d4df844bfa4",
+    "text": "daaf38836eab",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.body.updated": {
+    "hash": "b04d5c4356ce",
+    "text": "77f45ed0bf18",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.changes": {
+    "hash": "6015529cb70c",
+    "text": "d430f3eec6f1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.continue": {
+    "hash": "a52b321e566a",
+    "text": "8973e323862e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.failed": {
+    "hash": "04d3fe039f82",
+    "text": "3a4ec0a52f03",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.japaneseOnly": {
+    "hash": "aaf7e61fb92d",
+    "text": "f5159bd7e56b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.opensNewTab": {
+    "hash": "1d1833565142",
+    "text": "7c2cf20027e2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.original": {
+    "hash": "d2ab9a9e2e33",
+    "text": "876ffe2fda0c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.outdated": {
+    "hash": "eae5777dfe4c",
+    "text": "5b3e963dc033",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.referenceNote": {
+    "hash": "8c37c8f66451",
+    "text": "84c70eea5d55",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.signOut": {
+    "hash": "48f0d3d397d4",
+    "text": "833a1523b7c0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.title.first": {
+    "hash": "05496165e4f9",
+    "text": "5f5e60a486a7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.title.updated": {
+    "hash": "2b8533f762ec",
+    "text": "0d16d8c0a3df",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "app.terms.version": {
+    "hash": "a18745121bb8",
+    "text": "91132e2a8f22",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.agentUnnamed": {
+    "hash": "d0ffe7b1b214",
+    "text": "ac7fbbaa0ce4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.agentUnverified": {
+    "hash": "54629c5173d1",
+    "text": "b1eded41e32d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.approve": {
+    "hash": "6007acbe30b2",
+    "text": "f2d12eb97fc7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.base": {
+    "hash": "f85ea75e098d",
+    "text": "21560a7eddb1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.beforeAfter": {
+    "hash": "8811d4aa6109",
+    "text": "8811d4aa6109",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.binding": {
+    "hash": "7a873a82b10e",
+    "text": "5d96cc5eef7d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.change.add": {
+    "hash": "9fd728c66c9a",
+    "text": "ba19469d3373",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.change.delete": {
+    "hash": "e2d0a54968ea",
+    "text": "10725a56892e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.change.edit": {
+    "hash": "c0bf75bd78bf",
+    "text": "ea28e8af964b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.create": {
+    "hash": "fc56313ee8b4",
+    "text": "be4449bdb07b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.details": {
+    "hash": "75820b0e4171",
+    "text": "541eef416a21",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.flow-arrow": {
+    "hash": "c24fc420feec",
+    "text": "0dcaf3809911",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.flow-label": {
+    "hash": "8d3f351fcfaa",
+    "text": "3ad11d1edd1e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.flow-step": {
+    "hash": "ea93ed6440ac",
+    "text": "4c084ae5a328",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.flow-step-text": {
+    "hash": "d72b8a353eea",
+    "text": "6ce44d690f28",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.note": {
+    "hash": "0e36864cb944",
+    "text": "987cd6e608d5",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.note-text": {
+    "hash": "ecad88199be0",
+    "text": "2572cf8f4136",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.section": {
+    "hash": "dfca5da56b8c",
+    "text": "12dfcf6c0e41",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.text": {
+    "hash": "71988c4d8e08",
+    "text": "b506febc07e8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.title": {
+    "hash": "ff3e4420cf53",
+    "text": "30a16fba6d34",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.tl-arrow": {
+    "hash": "ac1b6b2ad3e6",
+    "text": "41859786ac94",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.tl-card": {
+    "hash": "fe9d2b3412bd",
+    "text": "ee01904e5d49",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.tl-date": {
+    "hash": "bf7838cca3d8",
+    "text": "c8711dd6a72f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.tl-owner": {
+    "hash": "d3666557a18d",
+    "text": "1b7847bcb30d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.tl-title": {
+    "hash": "e5d713c4d2cc",
+    "text": "f555a236898d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.kind.unit-title": {
+    "hash": "ac721e647bb1",
+    "text": "b256815fe752",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.lead": {
+    "hash": "fd346282c80b",
+    "text": "ede1105413a6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.moved": {
+    "hash": "b64436a618d4",
+    "text": "ccb9a2c0e432",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.none": {
+    "hash": "0ebf9c8e7500",
+    "text": "49d1954de8ae",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.placement": {
+    "hash": "8738ff77a5c4",
+    "text": "f270137eb414",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.row": {
+    "hash": "a5f9a96114a4",
+    "text": "b9c736bcdd6e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.summary": {
+    "hash": "c416ddcfeca5",
+    "text": "d56806bc8af1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.type.arrow": {
+    "hash": "05800e70aa10",
+    "text": "29ec954de488",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.type.diamond": {
+    "hash": "b639c243cebd",
+    "text": "876336690dd2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.type.ellipse": {
+    "hash": "cb1ee8cb964f",
+    "text": "220b8926fd40",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.type.frame": {
+    "hash": "d0b50e064a4f",
+    "text": "488f6ef2560b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.type.freedraw": {
+    "hash": "39de4731eedc",
+    "text": "f756bd0cf78a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.type.image": {
+    "hash": "1aa4cb0bcca7",
+    "text": "9a3b5b4ac736",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.type.line": {
+    "hash": "d7852cd0d245",
+    "text": "2c596dbb643b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.type.other": {
+    "hash": "4e5b548d6d61",
+    "text": "c7f6d33544c4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.type.rectangle": {
+    "hash": "0306996228eb",
+    "text": "792f6a94b7aa",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.board.type.text": {
+    "hash": "71988c4d8e08",
+    "text": "b506febc07e8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.change.add": {
+    "hash": "843903259a60",
+    "text": "b2c823a4f22f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.change.update": {
+    "hash": "c58f52be008c",
+    "text": "5652345faf32",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.added": {
+    "hash": "6b02e0d363a4",
+    "text": "837df1a16141",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.after": {
+    "hash": "7b68fe551085",
+    "text": "971895a46dcd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.atStart": {
+    "hash": "2d3e25b31898",
+    "text": "b871b60bdfbc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.before": {
+    "hash": "9bb725005055",
+    "text": "85e65b348ad4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.binding": {
+    "hash": "08a08643471d",
+    "text": "ec7631364d44",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.bindingRestore": {
+    "hash": "9ef339a59e20",
+    "text": "5aa19cf265b4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.block": {
+    "hash": "a7110450972d",
+    "text": "fcb802e9c98f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.details": {
+    "hash": "b291c88ba64e",
+    "text": "e5bb38555de4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.invisible": {
+    "hash": "bc0b4c08e4c3",
+    "text": "f73315031ac9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.lead": {
+    "hash": "52e08bca9e92",
+    "text": "64c2d873b540",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.moved": {
+    "hash": "26146fcbca04",
+    "text": "5bab67d822f9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.none": {
+    "hash": "43e110f57fcf",
+    "text": "9e9fab5f1664",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.placedAfter": {
+    "hash": "6f78470fb629",
+    "text": "4bb255fffdb6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.removed": {
+    "hash": "4118fb4fed0e",
+    "text": "ffb6c6fd55cf",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.restoreBefore": {
+    "hash": "6299ac711b94",
+    "text": "6e57dce776d0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.restoreFrom": {
+    "hash": "ca96424355a7",
+    "text": "86abacdebbd1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.tabAdded": {
+    "hash": "40b721a9d87b",
+    "text": "f959f8730e8e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.tabMoved": {
+    "hash": "97acaedfb5f9",
+    "text": "076bda567a2e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.tabName": {
+    "hash": "f21a016143a7",
+    "text": "5cb78a234425",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.tabNameBefore": {
+    "hash": "3b37d08c119e",
+    "text": "ab001485b385",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.tabRemoved": {
+    "hash": "e46ce1576397",
+    "text": "4ccb79e872d1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.tabRenamed": {
+    "hash": "146b9e87f6ce",
+    "text": "e41fd21a3a77",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.content.truncated": {
+    "hash": "475da108f6c8",
+    "text": "f65687f754dc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.details": {
+    "hash": "084f576e8d3e",
+    "text": "1f322d94e06c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.error.busy": {
+    "hash": "ed3a53d13c1b",
+    "text": "635ed4ed085a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.error.maintenance": {
+    "hash": "7bdb11706aa7",
+    "text": "d47b96ce5b9e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.error.not_found": {
+    "hash": "ce1935d8ee06",
+    "text": "12a15e9e4294",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.error.rate_limited": {
+    "hash": "bf18c6f0c0cf",
+    "text": "1617d0387383",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.error.retry": {
+    "hash": "d62bc4a3f39c",
+    "text": "e27d9c1e4f8a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.error.signin": {
+    "hash": "a283ea27d2a1",
+    "text": "406cf86f27c8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.error.title": {
+    "hash": "bef1d5c52198",
+    "text": "529ed9ee9365",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.error.unavailable": {
+    "hash": "a22bc2c0d067",
+    "text": "2bad185f6cd1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.expires": {
+    "hash": "e98982c9f2ba",
+    "text": "839cf9915a4a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.expires.none": {
+    "hash": "6300ef800bb8",
+    "text": "167212acfae2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.from": {
+    "hash": "04749729d238",
+    "text": "d284ea4eaed8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.agent_access_changed": {
+    "hash": "3f6a325a3734",
+    "text": "1d493174b162",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.changed": {
+    "hash": "449fb59150fb",
+    "text": "2588537aa1e6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.content_changed": {
+    "hash": "f21ea3ae5044",
+    "text": "24b754caf35a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.content_changed_board": {
+    "hash": "66af73f45d4a",
+    "text": "86265eea11d0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.content_changed_page": {
+    "hash": "9c131c58ec20",
+    "text": "370edd762dfa",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.content_changed_sheet": {
+    "hash": "1d24137091d7",
+    "text": "21672b299926",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.content_changed_slides": {
+    "hash": "e6fbf054269c",
+    "text": "b7816e1d4f63",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.fix": {
+    "hash": "98381e2cde83",
+    "text": "f2078b0e9eac",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.generic": {
+    "hash": "37b517373e4a",
+    "text": "36ee80a91949",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.layout_removed": {
+    "hash": "743251025e28",
+    "text": "8b8af53b6494",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-12"
+  },
+  "approval.invalid.meta_rev_changed": {
+    "hash": "754b8231aa97",
+    "text": "0b9612ad89c5",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.refused": {
+    "hash": "e85a865d4789",
+    "text": "589487668dca",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.invalid.share_gone": {
+    "hash": "3b5e6fd01172",
+    "text": "ed42ef1e14b7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.kind.board": {
+    "hash": "40295e7054aa",
+    "text": "800ef761eaf0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.kind.doc": {
+    "hash": "d6bd8c0aeee8",
+    "text": "5fe7c3ff2ada",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.kind.page": {
+    "hash": "0a30a815d67d",
+    "text": "054a69283372",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.kind.sheet": {
+    "hash": "54bf0ebbfb3e",
+    "text": "7cb4b365fa56",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.kind.slides": {
+    "hash": "a0ffe3818444",
+    "text": "6bb4c1177681",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.lead": {
+    "hash": "4d3c94d06b21",
+    "text": "4b22594f2a97",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.link.copied": {
+    "hash": "8d525e5f158b",
+    "text": "03e4ea07e2dd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.link.copy": {
+    "hash": "dbf362d4f210",
+    "text": "cc446ac2c213",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.link.once": {
+    "hash": "597087489c21",
+    "text": "290ee3ea487c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.link.title": {
+    "hash": "178b790b1cb2",
+    "text": "d5c7a9045d81",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.loading": {
+    "hash": "dc380888c4e2",
+    "text": "76aa8dbb2420",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.move.binding": {
+    "hash": "2cafb86a3866",
+    "text": "c91846ac7bab",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "approval.move.destination": {
+    "hash": "293d404a500f",
+    "text": "1f34122b4766",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "approval.move.details": {
+    "hash": "60b35e53c03e",
+    "text": "5ca5bdc2bbc1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "approval.move.guests": {
+    "hash": "9752f065fddc",
+    "text": "ac507f1e6f0e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "approval.move.hidden": {
+    "hash": "8aec5c5acc76",
+    "text": "4de8622b8df3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "approval.move.lead": {
+    "hash": "35a590eedc30",
+    "text": "d0ed2313e446",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "approval.move.members": {
+    "hash": "18848b51b01f",
+    "text": "04f4f3a1ea38",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "approval.page.added": {
+    "hash": "823dcaae6950",
+    "text": "909a0a9ff113",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.binding": {
+    "hash": "f7ef02a445bb",
+    "text": "669b164f6d12",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.bindingVersion": {
+    "hash": "aba7a1f73a29",
+    "text": "b92eeb92cfd9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.clipped": {
+    "hash": "ed91f55f8fb5",
+    "text": "173c110078c3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.coarse": {
+    "hash": "7cfe8d4999d5",
+    "text": "6be8ec146d77",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.code": {
+    "hash": "30dbaa97e49e",
+    "text": "3e37f396b703",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.context": {
+    "hash": "62e23ca9143f",
+    "text": "fcbde0687f0c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.create": {
+    "hash": "5cfe1ca8172c",
+    "text": "b5c6477cc8c9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.details": {
+    "hash": "1b40b244f62b",
+    "text": "fd55935af69b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.empty": {
+    "hash": "552e423045fc",
+    "text": "040bc1396878",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.format": {
+    "hash": "516a86b5e80d",
+    "text": "516a86b5e80d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.formats.html": {
+    "hash": "07239dbd2a1a",
+    "text": "07239dbd2a1a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.formats.mermaid": {
+    "hash": "0f082e133791",
+    "text": "ef8572ded27d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.formats.react": {
+    "hash": "01fad993ff61",
+    "text": "01fad993ff61",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.formats.svg": {
+    "hash": "3edb66ea075e",
+    "text": "3edb66ea075e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.hunk": {
+    "hash": "5ce45ad2c322",
+    "text": "385439c40ccc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.lead": {
+    "hash": "dcc1397d4054",
+    "text": "410907c4ea39",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.line": {
+    "hash": "3b6c3127275b",
+    "text": "618ed5fc2dd3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.none": {
+    "hash": "270b30c9b668",
+    "text": "9417d84d5954",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.removed": {
+    "hash": "ba320d727676",
+    "text": "3152c557a787",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.spaces": {
+    "hash": "01eaf6da11e7",
+    "text": "bda51fade086",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.page.summary": {
+    "hash": "656dd6a9a300",
+    "text": "cfbfd12f2759",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.person": {
+    "hash": "b512d97e7cbf",
+    "text": "541292c1e539",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.reject": {
+    "hash": "a2d285b35287",
+    "text": "acb7979829cc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.requestExpires": {
+    "hash": "0565e26b205c",
+    "text": "b457ebae0ed7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.role": {
+    "hash": "14736a2eb9f4",
+    "text": "20df801e2478",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.role.commenter": {
+    "hash": "080cac702f23",
+    "text": "cf8733f28215",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.role.editor": {
+    "hash": "936a161c3931",
+    "text": "936a161c3931",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.role.viewer": {
+    "hash": "678bfa6af48b",
+    "text": "08c709c5c231",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.binding": {
+    "hash": "1aab6ec792ee",
+    "text": "d4a6d46896af",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.create": {
+    "hash": "02872f89c3d9",
+    "text": "ca2a774d327b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.details": {
+    "hash": "75e9fa4d1fa3",
+    "text": "4db035d445cf",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.empty": {
+    "hash": "d29a0939bcb5",
+    "text": "71a87280cf0e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.general": {
+    "hash": "c910d474dcd7",
+    "text": "f34ff171706b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.lead": {
+    "hash": "5e67ff45b33d",
+    "text": "e6f1a4e48dc0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.lost": {
+    "hash": "20a1332c97c6",
+    "text": "73228a7ae855",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.marks": {
+    "hash": "fc6250105c42",
+    "text": "d5db94141c57",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.none": {
+    "hash": "4372e785f4b7",
+    "text": "ab8c8be8c131",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.noStyle": {
+    "hash": "07c18f9b3ebc",
+    "text": "2dc4737684f0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.px": {
+    "hash": "f7dd9964b6a8",
+    "text": "f7dd9964b6a8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.row": {
+    "hash": "db1830dcf798",
+    "text": "16c6b812e4c7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.summary": {
+    "hash": "30b2f4d90bb4",
+    "text": "da2bed84bf58",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.summaryLooks": {
+    "hash": "5b58f2443d5b",
+    "text": "f10bd91bbe58",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.add_sheet": {
+    "hash": "9a52653b679d",
+    "text": "a0f6b6ca7053",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.clear_marks": {
+    "hash": "b5899fe6c99d",
+    "text": "241fe0998a41",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.column_width": {
+    "hash": "86f4e582ca67",
+    "text": "2dc1a868d75b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.delete_columns": {
+    "hash": "209c7fac7b87",
+    "text": "41094cdb8638",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.delete_rows": {
+    "hash": "94dc56ed7023",
+    "text": "8fd87a5c5efe",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.delete_sheet": {
+    "hash": "fca2744d6b01",
+    "text": "836bd2034259",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.format": {
+    "hash": "457421f8b5d4",
+    "text": "4ce2fbd7fe4c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.insert_columns": {
+    "hash": "baccb6c7b0c2",
+    "text": "ddb63e4192dd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.insert_rows": {
+    "hash": "6ef3cfab1d0f",
+    "text": "6081a73d30a3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.rename_sheet": {
+    "hash": "8ba01d5fd78c",
+    "text": "42128caeda12",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.style": {
+    "hash": "481425e49e7c",
+    "text": "d1a72181bf6f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.sheet.what.value": {
+    "hash": "82ec259f0f0e",
+    "text": "2738dea3a975",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.binding": {
+    "hash": "20afe19a2c19",
+    "text": "1937db912810",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.change.add": {
+    "hash": "9fd728c66c9a",
+    "text": "ba19469d3373",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.change.delete": {
+    "hash": "e2d0a54968ea",
+    "text": "10725a56892e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.change.edit": {
+    "hash": "c0bf75bd78bf",
+    "text": "ea28e8af964b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.change.move": {
+    "hash": "14ac200e93f7",
+    "text": "1093118cb658",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.chapter": {
+    "hash": "548c31f731ec",
+    "text": "363e192fa6fe",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-11"
+  },
+  "approval.slides.create": {
+    "hash": "dfe32cdb02a0",
+    "text": "ebc0d9a656ef",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.css": {
+    "hash": "55ed0042bb5f",
+    "text": "7b0f137a119a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-07"
+  },
+  "approval.slides.deck": {
+    "hash": "f147c61857f1",
+    "text": "10a1a38b78c6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-07"
+  },
+  "approval.slides.details": {
+    "hash": "9e570827d2e0",
+    "text": "bd541b9b4afb",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.empty": {
+    "hash": "d29a0939bcb5",
+    "text": "71a87280cf0e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.hiddenSlot": {
+    "hash": "a9944fde7ce1",
+    "text": "52c50e2f34aa",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.html": {
+    "hash": "bc96ae08acda",
+    "text": "7202784f29a7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-07"
+  },
+  "approval.slides.layout.content": {
+    "hash": "bc6482c824c3",
+    "text": "2190ee16b16d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.layout.html": {
+    "hash": "07239dbd2a1a",
+    "text": "07239dbd2a1a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-07"
+  },
+  "approval.slides.layout.image_left": {
+    "hash": "dba7fbfc3698",
+    "text": "d996dfc0b994",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.layout.image_right": {
+    "hash": "bb4f8c5aa060",
+    "text": "0ad479837f43",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.layout.section": {
+    "hash": "dfca5da56b8c",
+    "text": "12dfcf6c0e41",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.layout.title": {
+    "hash": "7e8cd2056da7",
+    "text": "93b404918e8f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.layout.two_column": {
+    "hash": "ff4a0135d773",
+    "text": "23bd65d149d0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.layoutChange": {
+    "hash": "261fd8358310",
+    "text": "f98992ac8154",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.layoutRemoved": {
+    "hash": "657280106925",
+    "text": "005b3e248658",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-12"
+  },
+  "approval.slides.lead": {
+    "hash": "591c6f543245",
+    "text": "3c08da8c09a7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.moved": {
+    "hash": "d7c31832b277",
+    "text": "73b08e689d8b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.none": {
+    "hash": "6ff241e6263d",
+    "text": "d65c916e3a16",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.number": {
+    "hash": "3c872d89cfe6",
+    "text": "3c872d89cfe6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.row": {
+    "hash": "48480e2786b3",
+    "text": "f1efcb183f81",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.slot.body": {
+    "hash": "6ccaa6415b5e",
+    "text": "d76635b7e69c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.slot.body2": {
+    "hash": "b0b06534dd9f",
+    "text": "317ccfd8039f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.slot.image": {
+    "hash": "1aa4cb0bcca7",
+    "text": "9a3b5b4ac736",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.slot.notes": {
+    "hash": "29e0947258cc",
+    "text": "7ed0e9ed5cfa",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-11"
+  },
+  "approval.slides.slot.subtitle": {
+    "hash": "383cd6c0b871",
+    "text": "f1d386ccf7f9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.slot.title": {
+    "hash": "7e8cd2056da7",
+    "text": "93b404918e8f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.summary": {
+    "hash": "cb6b3373946f",
+    "text": "4c3a1c00dbdd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.slides.theme.colors": {
+    "hash": "88c45d9e526c",
+    "text": "316b1aa84c1b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-07"
+  },
+  "approval.slides.theme.fonts": {
+    "hash": "3680fcad01f4",
+    "text": "64d0b3adcd2d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-07"
+  },
+  "approval.slides.theme.radius": {
+    "hash": "78726400408a",
+    "text": "d14c02c203d2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-07"
+  },
+  "approval.slides.theme.space": {
+    "hash": "62a822a58309",
+    "text": "fdc13ef3949a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-07"
+  },
+  "approval.slides.themeDefault": {
+    "hash": "b3ffbbff2d64",
+    "text": "60834d7b4ca9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-07"
+  },
+  "approval.state.approved.body": {
+    "hash": "e26e40860627",
+    "text": "243fb946f4f7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.approved.bodyBoard": {
+    "hash": "e68846460a61",
+    "text": "5a8654b00845",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.approved.bodyContent": {
+    "hash": "7248dae6a0e5",
+    "text": "129eb4ebd94f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.approved.bodyMove": {
+    "hash": "0f5b5b7b09c1",
+    "text": "fc0b0cc2e549",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "approval.state.approved.bodyPage": {
+    "hash": "26f73f821c61",
+    "text": "10405a18b638",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.approved.bodySheet": {
+    "hash": "27e1ee27e84a",
+    "text": "52084071f11e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.approved.bodySlides": {
+    "hash": "7f96dc0a507d",
+    "text": "2bfed35da086",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.approved.title": {
+    "hash": "87b42e40c2a2",
+    "text": "c47a67ec5863",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.expired.body": {
+    "hash": "0deebde4fe9e",
+    "text": "c4c02e680021",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.expired.title": {
+    "hash": "237922b36ea3",
+    "text": "81f852a7b6a9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.invalid.title": {
+    "hash": "600cd395fecf",
+    "text": "e69281aaa8fb",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.notCarriedOut.body": {
+    "hash": "ac5422fd7efa",
+    "text": "e36404b2a683",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.notCarriedOut.bodyBoard": {
+    "hash": "9fce90771a34",
+    "text": "4288be7368e3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.notCarriedOut.bodyContent": {
+    "hash": "beb0ec76e4e1",
+    "text": "247d86b81c7d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.notCarriedOut.bodyPage": {
+    "hash": "42eb3f29f8d1",
+    "text": "25af044b0853",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.notCarriedOut.bodySheet": {
+    "hash": "c6879db1095e",
+    "text": "7c61b1377b1f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.notCarriedOut.bodySlides": {
+    "hash": "c982d9e44d47",
+    "text": "16dbed1b4c93",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.notCarriedOut.title": {
+    "hash": "85fa2c6a97f5",
+    "text": "7181f9a338c4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.rejected.body": {
+    "hash": "54ca5460e942",
+    "text": "681df79ae42a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.state.rejected.title": {
+    "hash": "dce083a2c47f",
+    "text": "bc8deb4b4a91",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.subject": {
+    "hash": "8f0085638354",
+    "text": "f80a8b646939",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.subject.id": {
+    "hash": "ac76cc7fdc0b",
+    "text": "ac76cc7fdc0b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.subject.link": {
+    "hash": "564f9621ba4e",
+    "text": "8fc50c158d23",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.subject.linkNote": {
+    "hash": "a3247cbca0df",
+    "text": "8cc1abb40a9d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.subject.org": {
+    "hash": "6d6bfc1b34d5",
+    "text": "5dd6550d3a70",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.subject.outsider": {
+    "hash": "5131df8c03a7",
+    "text": "71c0427142f3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.target": {
+    "hash": "652bcc3a4784",
+    "text": "652bcc3a4784",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.title": {
+    "hash": "4a82b2e04087",
+    "text": "61bd89852961",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.title.boardEdit": {
+    "hash": "905ffe4aaf00",
+    "text": "79736ef33340",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.title.docEdit": {
+    "hash": "1ed30f77c647",
+    "text": "c6a3e97491b4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.title.move": {
+    "hash": "992028eeb047",
+    "text": "6efd9436f91e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "approval.title.pageEdit": {
+    "hash": "4b322533940c",
+    "text": "d19f803e6f20",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.title.restore": {
+    "hash": "5ffae8e66f6f",
+    "text": "57f0b0347c33",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.title.sheetEdit": {
+    "hash": "608b5947f45b",
+    "text": "013814d862cd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.title.slidesEdit": {
+    "hash": "cb0343bfb71e",
+    "text": "27bd1cffa0d1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.untitled": {
+    "hash": "f59ab8d1331b",
+    "text": "d977d26bb2f3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.version": {
+    "hash": "2c79ad461bbc",
+    "text": "d0bca2df4840",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.version.current": {
+    "hash": "8ec89b8991e5",
+    "text": "b84a8f1e4e8c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.version.fixed": {
+    "hash": "a65970b41f17",
+    "text": "04a087fd03be",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.version.latest": {
+    "hash": "00fe9f76deb3",
+    "text": "a8eff10a8125",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.via.api_key": {
+    "hash": "16f0ee47f993",
+    "text": "80f2b4be94ba",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.via.oauth": {
+    "hash": "45bba8e8336c",
+    "text": "f4e92d01092f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "approval.working": {
+    "hash": "a92f0449a9f7",
+    "text": "c10f887aca13",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.already": {
+    "hash": "3fadc27b39cf",
+    "text": "08a9772c51ae",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.assigned": {
+    "hash": "f7fc58a4770b",
+    "text": "8abad7f30e8c",
+    "method": "back-translation",
+    "reviewer": "訳し戻し（別の Opus のエージェント）",
+    "date": "2026-12-08"
+  },
+  "billing.cancelAt": {
+    "hash": "16fa8dd9f81c",
+    "text": "34a517c6786e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.cancelled": {
+    "hash": "f0e10e128156",
+    "text": "420c84861443",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.done": {
+    "hash": "64df08a424d0",
+    "text": "43dd70854c6d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.error": {
+    "hash": "0e871d000396",
+    "text": "2eaefa85fdf5",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.failed": {
+    "hash": "417c123332bc",
+    "text": "7edd8f937725",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.heading": {
+    "hash": "29baa97d9811",
+    "text": "5983320b8f90",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.lead": {
+    "hash": "4410c8e857e3",
+    "text": "4267c1526ad7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.loading": {
+    "hash": "e3d9a2703201",
+    "text": "7f7f1232c060",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.manage": {
+    "hash": "0d91233042b4",
+    "text": "f56475d94f0f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.manageLead": {
+    "hash": "5335c8993bbf",
+    "text": "a287c863dc71",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.notConfigured": {
+    "hash": "b213085dd281",
+    "text": "8833e4402f7b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.opening": {
+    "hash": "ff65a263a280",
+    "text": "8d649b49e0e5",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.ownerOnly": {
+    "hash": "c583679e94a3",
+    "text": "27bb83176941",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.refresh": {
+    "hash": "0e9161011702",
+    "text": "a96e9f52cb11",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.renewsAt": {
+    "hash": "b4291e33b8fa",
+    "text": "5b8f1d284296",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.status.past_due": {
+    "hash": "b6421a66cfe9",
+    "text": "7efd113ffd3b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.status.paused": {
+    "hash": "4c3918eb3451",
+    "text": "29b81b71b432",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.status.unpaid": {
+    "hash": "23616fd338d6",
+    "text": "9a2cdcaca949",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "billing.upgrade": {
+    "hash": "4e3823d4f9e6",
+    "text": "69b9110b1594",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.approve": {
+    "hash": "e213c161d5ce",
+    "text": "128ca54b33ec",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.deny": {
+    "hash": "05a2d7332eb9",
+    "text": "acb7979829cc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.deletion_pending": {
+    "hash": "1b89b03e872b",
+    "text": "a67f6e0f49ac",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.expired": {
+    "hash": "7fe6247c3250",
+    "text": "2bd653e7e5fe",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.invalid_request": {
+    "hash": "f1802448e5e3",
+    "text": "26c65218a2f9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.maintenance": {
+    "hash": "7bdb11706aa7",
+    "text": "d47b96ce5b9e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.missing": {
+    "hash": "2a0370066181",
+    "text": "a15184cc4b6f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.rate_limited": {
+    "hash": "a2f98c568849",
+    "text": "63f6c8836fac",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.scope_not_shown": {
+    "hash": "abd77bda3813",
+    "text": "ad815cb2cd6c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.signup_closed": {
+    "hash": "af8118bc6896",
+    "text": "5fe9a3b66f31",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.terms_required": {
+    "hash": "c568ac3e0ae9",
+    "text": "29c390172214",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.title": {
+    "hash": "8630b4dd33f2",
+    "text": "7e70fae40460",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.error.unavailable": {
+    "hash": "a22bc2c0d067",
+    "text": "2bad185f6cd1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.lead": {
+    "hash": "736f6c5ff8db",
+    "text": "77f971db347a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.loopback": {
+    "hash": "c701539697f3",
+    "text": "f504be16814f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.reach": {
+    "hash": "23c97ea82dfe",
+    "text": "86d5680cb82e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.required": {
+    "hash": "4850b174b713",
+    "text": "b1dc02cf72cd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.revokeLater": {
+    "hash": "53763d775eba",
+    "text": "2ef7931da11d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.artifacts:read": {
+    "hash": "9b9a8d05a7ec",
+    "text": "f40797a69c51",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.artifacts:read.detail": {
+    "hash": "3367001600c5",
+    "text": "dacdbeb85821",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.artifacts:write": {
+    "hash": "3f00927a7193",
+    "text": "112ccd445f8d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.artifacts:write.detail": {
+    "hash": "dd68c2344233",
+    "text": "deed8fc2ff20",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.artifacts:write.warning": {
+    "hash": "5203007a0df1",
+    "text": "a036a4f5c4e6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.comments:reply": {
+    "hash": "df23f4c5f1fc",
+    "text": "5e03e461eece",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.comments:reply.detail": {
+    "hash": "5741c149eeac",
+    "text": "03f5ee15da9a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.offline_access": {
+    "hash": "0d07aaac81eb",
+    "text": "9305ed2810e1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.offline_access.detail": {
+    "hash": "db8b161becf3",
+    "text": "3623b68bbbb2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.sharing:write": {
+    "hash": "3b9bfacd7dcd",
+    "text": "88040618bcb4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scope.sharing:write.detail": {
+    "hash": "7ea94685197b",
+    "text": "1f74bc49e94e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.scopesTitle": {
+    "hash": "55e8e93ff5d4",
+    "text": "d9aa3d7654eb",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.sendTo": {
+    "hash": "d13a86730c3d",
+    "text": "2cfc7ae327ba",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.signedInAs": {
+    "hash": "ca566c8968e7",
+    "text": "218ce9179ff9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.signin.action": {
+    "hash": "bfd402b2f6f3",
+    "text": "21c1d78f850f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.signin.body": {
+    "hash": "0e0da8dc8b3c",
+    "text": "65c8bf8f52d7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.signin.title": {
+    "hash": "bfd402b2f6f3",
+    "text": "21c1d78f850f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.title": {
+    "hash": "8cc0988b5c4d",
+    "text": "32321e384a91",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.unverified": {
+    "hash": "c963f3f844ee",
+    "text": "4985ba615b18",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "consent.verified": {
+    "hash": "9b60d5e4c269",
+    "text": "dac736b93750",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "doc.tabs.delete": {
+    "hash": "e2d0a54968ea",
+    "text": "10725a56892e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "doc.tabs.deleteBody": {
+    "hash": "ec3b4086c79c",
+    "text": "c0bc3b63927d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "doc.tabs.deleted": {
+    "hash": "d050d56d6bd7",
+    "text": "d277275d6a45",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "doc.tabs.deleteTitle": {
+    "hash": "e0943ce05402",
+    "text": "b2ce7fc26e01",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "frame.role.commenter": {
+    "hash": "737c1a43331e",
+    "text": "ac4e4161b9fc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "frame.role.viewer": {
+    "hash": "9b4c6c8590e9",
+    "text": "db9cc3a2ae9c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "history.confirm.body": {
+    "hash": "9947def4fe3f",
+    "text": "e18bb2d65464",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "history.confirm.cancel": {
+    "hash": "19766ed6ccb2",
+    "text": "5f52f732645a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "history.confirm.title": {
+    "hash": "d43277bca4ff",
+    "text": "13c649561895",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "history.restore": {
+    "hash": "0570daa12fe5",
+    "text": "c936f8a9aae9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "history.restored": {
+    "hash": "b4789ca39079",
+    "text": "06fd01577ecf",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "history.restoreFailed": {
+    "hash": "975f05ab3a8d",
+    "text": "e1f8cc00bd80",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "history.restoreLabel": {
+    "hash": "d284b20fe8f9",
+    "text": "e14cde354675",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.accessNote": {
+    "hash": "13115519bdfe",
+    "text": "281e7e793997",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.close": {
+    "hash": "7d9eb7acb13e",
+    "text": "c2321fe2ff9c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.copied": {
+    "hash": "8d525e5f158b",
+    "text": "03e4ea07e2dd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.copy": {
+    "hash": "dbf362d4f210",
+    "text": "cc446ac2c213",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.copyFailed": {
+    "hash": "c148fcec3da4",
+    "text": "95bfdad3e178",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.error.cannot_invite_self": {
+    "hash": "3fae4e317010",
+    "text": "2123fbce8033",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.error.invalid_email": {
+    "hash": "fdfd4c5c34be",
+    "text": "2f13ef7736bf",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.error.invalid_role": {
+    "hash": "6796972a92d9",
+    "text": "2f84fd60f78c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.error.invite_conflict": {
+    "hash": "4230352e6293",
+    "text": "dc13df613893",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.error.invite_limit": {
+    "hash": "1e6aba2ce8dc",
+    "text": "5d4e4f061d42",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.error.not_found": {
+    "hash": "a5735f16960c",
+    "text": "dc9d00d952c3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.error.org_personal": {
+    "hash": "241469962169",
+    "text": "d47a6544f2ed",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.error.session_required": {
+    "hash": "7970db20ef4d",
+    "text": "05bdb8b47424",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.expiredTag": {
+    "hash": "424a2551d356",
+    "text": "1a5bda655117",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.failed": {
+    "hash": "538821994913",
+    "text": "f8add053ed63",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.loadFailed": {
+    "hash": "5f46a3f58e4b",
+    "text": "b01b2e534e8d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.made": {
+    "hash": "5a784651fd21",
+    "text": "c46b613b4fa0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.mail.delayed": {
+    "hash": "addf7f72915e",
+    "text": "fa307a390819",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.mail.not_sent": {
+    "hash": "0d7e7b574f57",
+    "text": "8cfcaf5af0bd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.mail.off": {
+    "hash": "f997f71ff98b",
+    "text": "01fd0b58c316",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.mail.queued": {
+    "hash": "3af3729c0772",
+    "text": "3985edae5180",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.menu": {
+    "hash": "b37f76d23090",
+    "text": "19f0d6de37a0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.once": {
+    "hash": "6bb1205d9893",
+    "text": "4adbcb6a3199",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.onlyThem": {
+    "hash": "23c655debce8",
+    "text": "ba67da037304",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.org.emailLabel": {
+    "hash": "16a0a6e74f42",
+    "text": "27841bfb1ec7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.org.empty": {
+    "hash": "968423e76d4f",
+    "text": "cb3aa845a581",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.org.lead": {
+    "hash": "73e8e6ab998e",
+    "text": "4d8042d2b183",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.org.roleLabel": {
+    "hash": "099669560e00",
+    "text": "78d752008043",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.org.submit": {
+    "hash": "1fd9ae1607aa",
+    "text": "27ff180849d5",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.org.title": {
+    "hash": "27bf0f2d3f3f",
+    "text": "320d53524c34",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.accept": {
+    "hash": "7e17aadc3039",
+    "text": "76b6b46981cf",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.accepted": {
+    "hash": "650209a75ef0",
+    "text": "66d18a237f53",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.accepting": {
+    "hash": "03f090e09c83",
+    "text": "4055c79678db",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.artifact": {
+    "hash": "151b89d43f2b",
+    "text": "b51e7701b102",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invalid_token": {
+    "hash": "aa2d48511c71",
+    "text": "2302a6691ed8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_email_unverified": {
+    "hash": "9344fb9dbfc6",
+    "text": "40e8a4a5cfb3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_expired": {
+    "hash": "407dde21bf23",
+    "text": "4972e099a3de",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_external_sharing_off": {
+    "hash": "7295ebeb522b",
+    "text": "358cb8ae76f8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_inviter_lost": {
+    "hash": "ca8028fe5250",
+    "text": "1d03fe71bdd8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_not_found": {
+    "hash": "4fa15aa6ad2d",
+    "text": "c2f6643a93fb",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_other_email": {
+    "hash": "796ac044c61d",
+    "text": "af7ddb1ea46a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_owner": {
+    "hash": "983dde033019",
+    "text": "124d7fcaaaa2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_personal_org": {
+    "hash": "d18f5af99d7f",
+    "text": "5ef3bd93d505",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_removed": {
+    "hash": "70f9a15973cd",
+    "text": "df92092628b3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_revoked": {
+    "hash": "c9676d842ce0",
+    "text": "311463dccfb6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.invite_used": {
+    "hash": "ec6d5a4de125",
+    "text": "fc3f5794920d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.error.other": {
+    "hash": "40093c04a9a8",
+    "text": "b8a394426d61",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.expires": {
+    "hash": "c012b7904583",
+    "text": "e152a026972f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.from": {
+    "hash": "085528926ac4",
+    "text": "1b7ecb50d0f1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.kind.artifact": {
+    "hash": "d6bd8c0aeee8",
+    "text": "5fe7c3ff2ada",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.kind.org": {
+    "hash": "d764d42592fc",
+    "text": "56bae7e05b28",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.loading": {
+    "hash": "289c64042747",
+    "text": "750b636932f6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.mine": {
+    "hash": "063d30ce5b11",
+    "text": "ad30b0eb6121",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.mineEmpty": {
+    "hash": "075f1844aaa3",
+    "text": "2fe5b7fa4590",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.mineLead": {
+    "hash": "71f5a2e564c5",
+    "text": "5c0f4b71640c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.mineUnverified": {
+    "hash": "b030eb732ded",
+    "text": "7095abfbfb07",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.noToken": {
+    "hash": "770a28d813ec",
+    "text": "26fa290c8e47",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.open": {
+    "hash": "ed077f3d8125",
+    "text": "49297e548418",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.org": {
+    "hash": "3a56d8412e5f",
+    "text": "83eb8c5ace75",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.role": {
+    "hash": "9291f151c3a7",
+    "text": "5f8fcdbc4ce6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.signedInAs": {
+    "hash": "e25c06792186",
+    "text": "e34496ff68ed",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-10"
+  },
+  "invite.page.someone": {
+    "hash": "864c855e3d64",
+    "text": "656c350fcac1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.title": {
+    "hash": "af4ea02852eb",
+    "text": "adfdcb3e7065",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.toList": {
+    "hash": "03ec0cb38e24",
+    "text": "657157be3beb",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.page.untitled": {
+    "hash": "f59ab8d1331b",
+    "text": "d977d26bb2f3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.pendingTag": {
+    "hash": "cf69e49a1e69",
+    "text": "26359ea20420",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.pendingTitle": {
+    "hash": "63b17becd812",
+    "text": "709807109f87",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.relink": {
+    "hash": "311a457e59c3",
+    "text": "5c0ee24c351a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.relinked": {
+    "hash": "80cc98262b14",
+    "text": "0a6706ad7dd7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.revoke": {
+    "hash": "11c9c977f31c",
+    "text": "efc0916bbdf6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.revoked": {
+    "hash": "aedf11f04f2f",
+    "text": "7edae4a1113a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.until": {
+    "hash": "c53a7c94eaa4",
+    "text": "16d19775ee35",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "invite.urlLabel": {
+    "hash": "88c3be350635",
+    "text": "3c8ebd7cdf27",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "list.share.link": {
+    "hash": "5b7f701785be",
+    "text": "d644db77efe1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "list.share.org": {
+    "hash": "6d6bfc1b34d5",
+    "text": "5dd6550d3a70",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "list.share.private": {
+    "hash": "c080649df657",
+    "text": "802860c00638",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "list.share.shared": {
+    "hash": "6bacece55572",
+    "text": "fa41904f231b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "list.share.unknown": {
+    "hash": "4f54362c0789",
+    "text": "6206e0756021",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.delete": {
+    "hash": "a70d189a87d6",
+    "text": "afa95b2b568b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.deleteConfirm": {
+    "hash": "e2d0a54968ea",
+    "text": "10725a56892e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.deleted": {
+    "hash": "059e0891549f",
+    "text": "38112fa8141b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.deleteFailed": {
+    "hash": "12450d9efb9e",
+    "text": "363f0ccfcc66",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.deleteLead": {
+    "hash": "4352a53b4491",
+    "text": "59c1a736d8e8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.deleteTitle": {
+    "hash": "8e13216a05b7",
+    "text": "8aa2c95becba",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.handOver": {
+    "hash": "7924afaace73",
+    "text": "6a38cc270ea9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.handOverConfirm": {
+    "hash": "75c1551217f3",
+    "text": "e123b88ab906",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.handOverFailed": {
+    "hash": "84af4bf2d3d8",
+    "text": "a3d244d8b913",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.handOverKeep": {
+    "hash": "de0dbe81431a",
+    "text": "9916eaa4c28d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.handOverLead": {
+    "hash": "21b61a87ef35",
+    "text": "6e4e11ed91f8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.handOverNone": {
+    "hash": "9ffd290ee4d3",
+    "text": "c19dbecc936b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.handOverTitle": {
+    "hash": "a6a25b95eec5",
+    "text": "bd9a5275bb70",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.handOverTo": {
+    "hash": "1cf8bc7ff36f",
+    "text": "ac391f1c7969",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leave": {
+    "hash": "d534cff92c54",
+    "text": "c6d2856c1c24",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leaveConfirm": {
+    "hash": "fc6e4a408d56",
+    "text": "2a5d098faa54",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leaveFailed": {
+    "hash": "c003da082eb5",
+    "text": "86172d66f922",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leaveKeys": {
+    "hash": "11aca23a687e",
+    "text": "80ab56a7b774",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leaveLastOwner": {
+    "hash": "50ebff3e60ec",
+    "text": "b830c2b65da2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leaveLead": {
+    "hash": "aab44879b8f2",
+    "text": "fd1a805c9a18",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leaveNoRecipient": {
+    "hash": "fd354e168050",
+    "text": "49900790628a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leaveOwned": {
+    "hash": "351b10a8d737",
+    "text": "5454597ab46a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leaveRecipient": {
+    "hash": "a9c779617990",
+    "text": "f532a6e5ee71",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leaveShares": {
+    "hash": "e10dec0d60d0",
+    "text": "130d95bef3b6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.leaveTitle": {
+    "hash": "08314c2d2f07",
+    "text": "0132afcc86de",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.role.admin": {
+    "hash": "c1c224b03cd9",
+    "text": "c1c224b03cd9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.role.member": {
+    "hash": "7c968fb71f50",
+    "text": "e30b87066cfd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "org.role.owner": {
+    "hash": "4b1b8aa3608a",
+    "text": "0e91217b68e4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.col.created": {
+    "hash": "22965568d22a",
+    "text": "9f88a59d365b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.col.expires": {
+    "hash": "92cd054da773",
+    "text": "1182ca0e4249",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.col.host": {
+    "hash": "03fe47e17852",
+    "text": "932887baf2a0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.col.lastUsed": {
+    "hash": "830ec7f812f9",
+    "text": "03f37e56541c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.col.name": {
+    "hash": "11b39c93777e",
+    "text": "84b594a9a7ec",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.col.scopes": {
+    "hash": "abccc78cc93c",
+    "text": "408a81abf4af",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.empty": {
+    "hash": "7c61f35aef19",
+    "text": "b3d5e2ace682",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.error": {
+    "hash": "194e9e5a2576",
+    "text": "d6864755a4c6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.expiresExtends": {
+    "hash": "58dd21ab1bc9",
+    "text": "ec93c743a668",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.lastUsedInline": {
+    "hash": "e9a591bc18f6",
+    "text": "be134022e909",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.lead": {
+    "hash": "f7598e9a6832",
+    "text": "ae298a4779c9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.listLead": {
+    "hash": "fd4270034798",
+    "text": "aa33a38262ef",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.listTitle": {
+    "hash": "fbfbd7aa5231",
+    "text": "f4e92d01092f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.longConnected": {
+    "hash": "aea4fa22b106",
+    "text": "3bf55494fe5c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.orgOff": {
+    "hash": "a569fd7c192b",
+    "text": "855c7ed76a4e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.place.guests": {
+    "hash": "9752f065fddc",
+    "text": "ac507f1e6f0e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "settings.agents.place.label": {
+    "hash": "e9463dccf054",
+    "text": "7edeba74555f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "settings.agents.place.lead": {
+    "hash": "a8d51cf4a0db",
+    "text": "de2d5d476ee8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "settings.agents.place.lost": {
+    "hash": "b1d0f47c98b5",
+    "text": "24bb672c1cf9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "settings.agents.place.paused": {
+    "hash": "33b5e9453c7b",
+    "text": "f30c762494ea",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "settings.agents.place.saved": {
+    "hash": "8d19f132a1cc",
+    "text": "287f51b59e19",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "settings.agents.place.title": {
+    "hash": "cf11ca62e391",
+    "text": "bc5c094fa713",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "settings.agents.place.top": {
+    "hash": "a4513662e939",
+    "text": "61ea336af3b5",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-16"
+  },
+  "settings.agents.reach": {
+    "hash": "e89b896fa5c5",
+    "text": "1e9ba8d4ccd6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.revoke": {
+    "hash": "87e6d00bbf53",
+    "text": "620fc50767c9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.revokeBody": {
+    "hash": "0d0c515a443b",
+    "text": "4d9190e8089b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.revoked": {
+    "hash": "e46eb9e50011",
+    "text": "cabad0a5eadc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.revokeLabel": {
+    "hash": "c925c1617e8b",
+    "text": "b230af845355",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.revokeTitle": {
+    "hash": "046659679b69",
+    "text": "2df4613e3372",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.scope.artifacts:read": {
+    "hash": "9b9a8d05a7ec",
+    "text": "f40797a69c51",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.scope.artifacts:write": {
+    "hash": "3f00927a7193",
+    "text": "112ccd445f8d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.scope.comments:reply": {
+    "hash": "df23f4c5f1fc",
+    "text": "5e03e461eece",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.scope.offline_access": {
+    "hash": "208e29928a02",
+    "text": "4404d3f5e853",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.scope.sharing:write": {
+    "hash": "3b9bfacd7dcd",
+    "text": "88040618bcb4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.thisSession": {
+    "hash": "3e421de8cf7b",
+    "text": "2f8a027ff1ae",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.title": {
+    "hash": "ce504be3ae48",
+    "text": "52b1cfadefc3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.agents.unnamed": {
+    "hash": "9a03782155b1",
+    "text": "ac7fbbaa0ce4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.col.actions": {
+    "hash": "ff8059dc6752",
+    "text": "5b3062c5bcc9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.col.created": {
+    "hash": "d70b9e24bca2",
+    "text": "dc3df823092f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.col.expires": {
+    "hash": "f6725f3af08a",
+    "text": "1a5bda655117",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.col.lastUsed": {
+    "hash": "830ec7f812f9",
+    "text": "03f37e56541c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.col.name": {
+    "hash": "dcd1d5223f73",
+    "text": "f69695e0983b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.col.scopes": {
+    "hash": "2dba9a8763b1",
+    "text": "c2e136174389",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.col.status": {
+    "hash": "920e413c7d41",
+    "text": "920e413c7d41",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.create": {
+    "hash": "e5d1878e981e",
+    "text": "00f8f4d18af8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.creating": {
+    "hash": "c79ed9492e3c",
+    "text": "1bcf81a300cc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.days": {
+    "hash": "a2246fbc2542",
+    "text": "c99ab63f861e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.expiry": {
+    "hash": "de9967524f05",
+    "text": "b23770e68c36",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.humanNote": {
+    "hash": "6cbeb6999219",
+    "text": "5adb4d705f87",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.lead": {
+    "hash": "7c88a7364ec1",
+    "text": "00bf72b3b1a1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.name": {
+    "hash": "dcd1d5223f73",
+    "text": "f69695e0983b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.namePlaceholder": {
+    "hash": "30f75a471cb7",
+    "text": "73feb666661c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.replyDetail": {
+    "hash": "55c919a568e0",
+    "text": "416b737b8edc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.scopes": {
+    "hash": "2dba9a8763b1",
+    "text": "c2e136174389",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.scopesHint": {
+    "hash": "7ffc225e7985",
+    "text": "7acaa221c531",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.submit": {
+    "hash": "4759498ac2a7",
+    "text": "58177b0fffb1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.title": {
+    "hash": "e5d1878e981e",
+    "text": "00f8f4d18af8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.dialog.writeWarning": {
+    "hash": "60ac6f3b93e7",
+    "text": "a731356f1c5f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.empty": {
+    "hash": "d8aebadf9c82",
+    "text": "d897bb1f1f09",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.error": {
+    "hash": "9fc6cd996d4e",
+    "text": "cbd32d49618c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.error.api_key_limit": {
+    "hash": "1b7f91f96c28",
+    "text": "15ff85871063",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.error.invalid_expiry": {
+    "hash": "8b27f1e4f43a",
+    "text": "50d9314d49cc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.error.invalid_name": {
+    "hash": "3bdb238202ee",
+    "text": "499b12d6eb47",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.error.invalid_scopes": {
+    "hash": "f5139ff6e6e3",
+    "text": "26c8a89afcf6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.error.no_response": {
+    "hash": "176687988e17",
+    "text": "ef74042d7af4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.lead": {
+    "hash": "1cf010822601",
+    "text": "d046f560219e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.liveCount": {
+    "hash": "6289c3fac833",
+    "text": "f7cf5a423576",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.revoke": {
+    "hash": "87e6d00bbf53",
+    "text": "620fc50767c9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.revokeBody": {
+    "hash": "9e1c59eb1510",
+    "text": "8f6eb7a069ca",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.revoked": {
+    "hash": "73189c3dbbb2",
+    "text": "1bf88dc58374",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.revokeLabel": {
+    "hash": "94939ee44b28",
+    "text": "dc714ed5a6bd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.revokeTitle": {
+    "hash": "0a5a3705f698",
+    "text": "6f1e11b71840",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.scope.artifacts:delete": {
+    "hash": "b250a454877d",
+    "text": "102057c45eec",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.scope.artifacts:read": {
+    "hash": "9b9a8d05a7ec",
+    "text": "f40797a69c51",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.scope.artifacts:write": {
+    "hash": "3f00927a7193",
+    "text": "112ccd445f8d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.scope.comments:reply": {
+    "hash": "df23f4c5f1fc",
+    "text": "5e03e461eece",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.scope.sharing:write": {
+    "hash": "3b9bfacd7dcd",
+    "text": "88040618bcb4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.secret.copied": {
+    "hash": "ade215da08b5",
+    "text": "7537c04ffa9c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.secret.copy": {
+    "hash": "30d7860a0fae",
+    "text": "d9c70bbde08c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.secret.copyFailed": {
+    "hash": "3afab431f2ba",
+    "text": "93f6f6dd22b3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.secret.done": {
+    "hash": "352e2725d5b8",
+    "text": "747489de9ad2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.secret.label": {
+    "hash": "eda5496b306f",
+    "text": "040429f55244",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.secret.lead": {
+    "hash": "93f849114624",
+    "text": "cae04ef83315",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.secret.lost": {
+    "hash": "d0ab09de723f",
+    "text": "2221deb8e6ca",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.secret.title": {
+    "hash": "12e649855e6f",
+    "text": "13785e4c0972",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.status.active": {
+    "hash": "92340695899b",
+    "text": "d5f884547452",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.status.expired": {
+    "hash": "424a2551d356",
+    "text": "1a5bda655117",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.status.revoked": {
+    "hash": "f6f738d04392",
+    "text": "0a7fb7293d9d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.status.unusable": {
+    "hash": "3e058de107c4",
+    "text": "75a1719a728b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.keys.title": {
+    "hash": "8d97062aa74a",
+    "text": "6cda399cb6c4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.changed": {
+    "hash": "52e34f3f1924",
+    "text": "c8808e8e51b0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.col.actions": {
+    "hash": "ff8059dc6752",
+    "text": "5b3062c5bcc9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.col.name": {
+    "hash": "dcd1d5223f73",
+    "text": "f69695e0983b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.col.owned": {
+    "hash": "51b7c0d028da",
+    "text": "247a245bcbf9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.col.role": {
+    "hash": "14736a2eb9f4",
+    "text": "20df801e2478",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.confirmGuest": {
+    "hash": "d1a786d5c451",
+    "text": "bd17ea6aadd2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.confirmRemove": {
+    "hash": "c3812fc4acb8",
+    "text": "7adaae1f0402",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.credentialsRevoked": {
+    "hash": "f59f0a3ba991",
+    "text": "5cfd002520c4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.guestBody": {
+    "hash": "c1875de645bd",
+    "text": "889c52968da5",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.guestTitle": {
+    "hash": "ed24cc38cb21",
+    "text": "7c49137eb236",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.noRecipient": {
+    "hash": "ac10b87f2e9e",
+    "text": "23881cab8cb3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.owned": {
+    "hash": "92a0914add7d",
+    "text": "2412184159b8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.ownedAfter": {
+    "hash": "04f3a4c6ccf4",
+    "text": "c884d9191df1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.recipient": {
+    "hash": "beb8194bc458",
+    "text": "c98cb4d2a5b7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.removeBody": {
+    "hash": "8d22642e1082",
+    "text": "630f70f06d46",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.removeTitle": {
+    "hash": "9b615a8f756e",
+    "text": "69f43c8f8a4b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.dialog.sharesRevoked": {
+    "hash": "ee88ebf6ae55",
+    "text": "72ecd379b58d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.error": {
+    "hash": "3579201c67d6",
+    "text": "32b9665c29c0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.error.conflict": {
+    "hash": "ffaff6ee97e8",
+    "text": "c6b7ad2dec6e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.error.last_owner": {
+    "hash": "59c8319b0acd",
+    "text": "bcbc9baa3bde",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.error.owner_required": {
+    "hash": "18f29c0629c7",
+    "text": "6498f1651ef6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.error.recipient": {
+    "hash": "21d7847a05c6",
+    "text": "d8625dbc8214",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.error.transfer_required": {
+    "hash": "b7dc54e60b67",
+    "text": "46867dfa48e4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.inactive": {
+    "hash": "462e3498d66f",
+    "text": "502b338ae3fc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.lead": {
+    "hash": "ed882d577c29",
+    "text": "b0d6b9a5c0fa",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.moved": {
+    "hash": "3c3f10c3ffc8",
+    "text": "b0cf031915e1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.owned": {
+    "hash": "1eb9964e9518",
+    "text": "208a19d5eb90",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.remove": {
+    "hash": "c3812fc4acb8",
+    "text": "7adaae1f0402",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.removed": {
+    "hash": "c0fc6344bad6",
+    "text": "2bc895718bf6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.removedCredentialsBack": {
+    "hash": "9b804f5efc4a",
+    "text": "761301d5c0e0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.removedCredentialsGone": {
+    "hash": "bbf6e35f8bd8",
+    "text": "5c1de2daa6c4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.removedEmpty": {
+    "hash": "859cf22d680e",
+    "text": "b50eb52590a1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.removedLead": {
+    "hash": "741cd0ac654b",
+    "text": "c8b2a12cf3fe",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.removedOn": {
+    "hash": "d80db49ac9e0",
+    "text": "cd88e2788f9a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.removedShares": {
+    "hash": "4de5c3b81353",
+    "text": "9e26e92bd575",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.removedTitle": {
+    "hash": "a26d651578fb",
+    "text": "1e8c7da0cdc3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.removeLabel": {
+    "hash": "00b0ebc92fe1",
+    "text": "441faf6e7f55",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.restored": {
+    "hash": "92859e59d8e6",
+    "text": "8061275f0fa8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.restoreGuest": {
+    "hash": "28ea7bd7101e",
+    "text": "e469a6f09457",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.restoreGuestLabel": {
+    "hash": "6b5bf7111741",
+    "text": "57fadbdcd7e1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.restoreMember": {
+    "hash": "5ee4af6c9e29",
+    "text": "f79d2d332d07",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.restoreMemberLabel": {
+    "hash": "9c5ec71e58b2",
+    "text": "a1fe95cf2a5b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.role.admin": {
+    "hash": "c1c224b03cd9",
+    "text": "c1c224b03cd9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.role.guest": {
+    "hash": "5ed8944a85a9",
+    "text": "64b775ea6dc9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.role.member": {
+    "hash": "7c968fb71f50",
+    "text": "e30b87066cfd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.role.owner": {
+    "hash": "4b1b8aa3608a",
+    "text": "0e91217b68e4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.roleLabel": {
+    "hash": "f0aa045fa4c5",
+    "text": "3077336adb81",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.title": {
+    "hash": "1044a4c056d0",
+    "text": "e30b87066cfd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.truncated": {
+    "hash": "99d203b5fdea",
+    "text": "796d0a10fb08",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "settings.members.you": {
+    "hash": "08b041935798",
+    "text": "f104690865b0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.add": {
+    "hash": "9fd728c66c9a",
+    "text": "72e103ce1a79",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.added": {
+    "hash": "dc9da3e95521",
+    "text": "cf57890ca648",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.addLabel": {
+    "hash": "1a2acb75b9eb",
+    "text": "5fa8a01e87a4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.addPlaceholder": {
+    "hash": "f2488fd4ef4a",
+    "text": "e0d95ae6919e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.addWait.busy": {
+    "hash": "428385aa8cb5",
+    "text": "35a2d36610ce",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.addWait.error": {
+    "hash": "87f6bfb29d69",
+    "text": "702df33f350c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.addWait.loading": {
+    "hash": "d0b92b8fb054",
+    "text": "30cc88be8bf9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.audience": {
+    "hash": "af5c380904a2",
+    "text": "809e743284ac",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.audience.apply": {
+    "hash": "5d9aeddc39d2",
+    "text": "7159f15bbbb9",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.audience.changed": {
+    "hash": "5346c8b28006",
+    "text": "2ca8312de1c6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.audience.link": {
+    "hash": "5b7f701785be",
+    "text": "d644db77efe1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.audience.link.desc": {
+    "hash": "b65d51b4db24",
+    "text": "f7d42c4076f7",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.audience.org": {
+    "hash": "6d6bfc1b34d5",
+    "text": "5dd6550d3a70",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.audience.org.desc": {
+    "hash": "aa4b2299d8d4",
+    "text": "7fd21e7c5344",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.audience.people": {
+    "hash": "e857d1c279a1",
+    "text": "e9b2227832ce",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.audience.people.desc": {
+    "hash": "338bfac9a9c6",
+    "text": "29603cf60e40",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.close": {
+    "hash": "5ca5247b3ccd",
+    "text": "09f7ad0c9c9e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.copied": {
+    "hash": "8d525e5f158b",
+    "text": "03e4ea07e2dd",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.copy": {
+    "hash": "dbf362d4f210",
+    "text": "cc446ac2c213",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.docLink": {
+    "hash": "86fed651f39e",
+    "text": "3b972166c440",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.already_shared": {
+    "hash": "f3a36284fd6e",
+    "text": "4209cf48e82e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.cannot_share_with_owner": {
+    "hash": "57131cdd9f6b",
+    "text": "be8d9bdb7fd0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.external_sharing_off": {
+    "hash": "e586a163795d",
+    "text": "6d4c501d76f0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.invalid_email": {
+    "hash": "fdfd4c5c34be",
+    "text": "2f13ef7736bf",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.link_key_unavailable": {
+    "hash": "7e3faf1e8556",
+    "text": "c9a88d7a9627",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.link_not_copyable": {
+    "hash": "980ea87ebab6",
+    "text": "1a9d2c6d6fae",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.moderation_unavailable": {
+    "hash": "d5ce78929439",
+    "text": "9ae11bfd8bc6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.room_frozen": {
+    "hash": "94f2e0b47613",
+    "text": "461036b3fd7c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.sharing_held": {
+    "hash": "5de8f9897b7d",
+    "text": "ec0b9ab45645",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.user_not_found": {
+    "hash": "441d2ffa89b9",
+    "text": "cf4f00f6c069",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.user_removed": {
+    "hash": "70f1489eeb7b",
+    "text": "556faa6725e6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.error.version_unavailable": {
+    "hash": "e4390c454b92",
+    "text": "471a8051ce8c",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.expiry": {
+    "hash": "e98982c9f2ba",
+    "text": "839cf9915a4a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.expiry.1d": {
+    "hash": "4a9e58cae49b",
+    "text": "9e4f194d0256",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.expiry.30d": {
+    "hash": "deab17c92ee5",
+    "text": "9f77b468f16f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.expiry.7d": {
+    "hash": "7ca8764e29b4",
+    "text": "02318f541f60",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.expiry.none": {
+    "hash": "60309210bc19",
+    "text": "ec914fc2bee2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.externalOff": {
+    "hash": "e74d570c8c94",
+    "text": "8f4b87e92749",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.externalOffPaused": {
+    "hash": "d0c1084b01d7",
+    "text": "e6533aaf4961",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.failed": {
+    "hash": "40fd5a2e2e75",
+    "text": "5cc373499758",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.guest": {
+    "hash": "63133ee36eaf",
+    "text": "d29618fc7d35",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.copiedLater": {
+    "hash": "d249818eccab",
+    "text": "1f2d3fc6b773",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.copyByHand": {
+    "hash": "d8047bfb55bf",
+    "text": "cdf4cb9e1930",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.copyLater": {
+    "hash": "e8908ccc8d30",
+    "text": "43ed514d259f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.copyPublic": {
+    "hash": "8a29ed34cf47",
+    "text": "4fafe2bfacaf",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.exists": {
+    "hash": "5595b93c8a72",
+    "text": "c56961a9a0c0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.existsCopyable": {
+    "hash": "1ffe8bb8f17c",
+    "text": "3bb9975f0887",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.new": {
+    "hash": "a65adb1aacb4",
+    "text": "d9f00e77c96b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.once": {
+    "hash": "2a405ffcc9fc",
+    "text": "5a9deb5fd0f2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.remade": {
+    "hash": "31c24c2229e4",
+    "text": "9feca4f94e7b",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.remake": {
+    "hash": "311a457e59c3",
+    "text": "5c0ee24c351a",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.link.urlLabel": {
+    "hash": "30829e7e5985",
+    "text": "a74bf025bf07",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.loadFailed": {
+    "hash": "ed42bd80a914",
+    "text": "0bad04457111",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.loading": {
+    "hash": "2d8162a65744",
+    "text": "8fc5776e92e4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.newPerson": {
+    "hash": "192dad28b426",
+    "text": "462b742e508d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.owner": {
+    "hash": "4b1b8aa3608a",
+    "text": "0e91217b68e4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.remove": {
+    "hash": "b2c78147ed57",
+    "text": "f0b93576c6d3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.removed": {
+    "hash": "967b8b273c6c",
+    "text": "b0d64ee94889",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.removedPerson": {
+    "hash": "422091b0f967",
+    "text": "c3a1dd35fefb",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.role.commenter": {
+    "hash": "737c1a43331e",
+    "text": "ac4e4161b9fc",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.role.editor": {
+    "hash": "5abe9e1fbc5b",
+    "text": "01875d43c97d",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.role.viewer": {
+    "hash": "151dc282a69e",
+    "text": "357df5455d77",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.roleMenu": {
+    "hash": "7812af84c70a",
+    "text": "8ed0e21319e2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.roleOf": {
+    "hash": "1a32b6bfd423",
+    "text": "dc0e207183e4",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.someone": {
+    "hash": "864c855e3d64",
+    "text": "656c350fcac1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.state.expired": {
+    "hash": "424a2551d356",
+    "text": "1a5bda655117",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.state.paused": {
+    "hash": "e159b06187d3",
+    "text": "5aa225ad14b2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.state.pausedPlan": {
+    "hash": "2e0fae312d3e",
+    "text": "99b43b9fbe0f",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.title": {
+    "hash": "29887a5ff984",
+    "text": "6c2dc1e065ad",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.until": {
+    "hash": "c53a7c94eaa4",
+    "text": "16d19775ee35",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.version": {
+    "hash": "70db0d5dcdff",
+    "text": "d0bca2df4840",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.version.current": {
+    "hash": "264082a85f47",
+    "text": "c5c18ab03639",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.version.item": {
+    "hash": "83874407cf32",
+    "text": "830536e66187",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.version.latest": {
+    "hash": "d570d8fe826a",
+    "text": "2d40345d9e7e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.version.none": {
+    "hash": "c4ba0f90dbb8",
+    "text": "117044985522",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.version.pick": {
+    "hash": "63615c1367bc",
+    "text": "7b98892d4634",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.version.pickLabel": {
+    "hash": "483dd1518bc5",
+    "text": "cb754ce108ff",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.version.showing": {
+    "hash": "a625231f31d2",
+    "text": "55717704a896",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.version.showingLatest": {
+    "hash": "0b1f3d3d405e",
+    "text": "1cc519242bc3",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "share.you": {
+    "hash": "08b041935798",
+    "text": "f104690865b0",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "sheet.delete.body": {
+    "hash": "64c084877082",
+    "text": "174d54cb9fa1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "sheet.delete.confirm": {
+    "hash": "e2d0a54968ea",
+    "text": "10725a56892e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "sheet.delete.title": {
+    "hash": "8e13216a05b7",
+    "text": "8aa2c95becba",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "sheet.lines.deleteCols": {
+    "hash": "a8fcfd60591c",
+    "text": "d36471650711",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "sheet.lines.deleteRows": {
+    "hash": "1a361bf0a552",
+    "text": "19e00d1589f1",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "slides.delete": {
+    "hash": "e2d0a54968ea",
+    "text": "10725a56892e",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "slides.deleted": {
+    "hash": "5ccbc4a65abc",
+    "text": "3f51af39a6f2",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "slides.deleted.undo": {
+    "hash": "a8283ade3185",
+    "text": "812aa713fec6",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "toast.purged": {
+    "hash": "ceca2e3b10a5",
+    "text": "ae225b39d847",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "trash.purge": {
+    "hash": "42b4896de1e9",
+    "text": "17a47933b099",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "trash.purgeConfirm.body": {
+    "hash": "c32e8333dde5",
+    "text": "7755d48a7609",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "trash.purgeConfirm.title": {
+    "hash": "0001a95333a4",
+    "text": "5f05324ef5f8",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  },
+  "trash.purgeLabel": {
+    "hash": "f5fb18fe8c0d",
+    "text": "08e576540854",
+    "method": "back-translation",
+    "reviewer": "コードレビュー（Opus）",
+    "date": "2026-12-06"
+  }
+}

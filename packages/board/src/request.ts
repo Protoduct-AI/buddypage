@@ -1,8 +1,10 @@
 // エージェントの頼み方（意味の単位）を確かめて、決まった形にそろえる。配置の前に、上限を全部ここで掛ける
 // （試作C のレビューの中くらい4: 付箋を文字で渡すと長さの検査を通らなかった、合計の上限が無かった）。
 // 位置と大きさは受けない（書いても読まない。SPEC v06 2.3）。
-import { BOARD_LIMITS, isElementId, isNoteColor, NOTE_COLOR_NAMES } from './rules'
+import { BOARD_ICON_NAMES, type IconName, isIconName } from './icon-names'
+import { ICON_STROKES } from './icons.generated'
 import { charCount } from './measure'
+import { BOARD_LIMITS, isElementId, isNoteColor, NOTE_COLOR_NAMES } from './rules'
 import type { BoardElement, LayoutHint, NoteColor } from './types'
 
 export type BoardRequestErrorCode =
@@ -39,12 +41,14 @@ export interface NNote {
   id?: string
   text: string
   color?: NoteColor
+  icon?: IconName
 }
 export interface NSection {
   type: 'section'
   id?: string
   title: string
   color: NoteColor
+  icon?: IconName
   layout: LayoutHint
   notes: NNote[]
 }
@@ -53,12 +57,14 @@ export interface NNoteUnit {
   id?: string
   text: string
   color: NoteColor
+  icon?: IconName
 }
 export interface NStep {
   id?: string
   text: string
   color?: NoteColor
   label?: string
+  icon?: IconName
 }
 export interface NFlow {
   type: 'flow'
@@ -73,6 +79,7 @@ export interface NItem {
   date: string
   title: string
   owner: string
+  icon?: IconName
 }
 export interface NTimeline {
   type: 'timeline'
@@ -93,6 +100,7 @@ export type NUnit = NSection | NNoteUnit | NFlow | NTimeline | NText
 
 export interface NRequest {
   title?: string
+  titleIcon?: IconName
   layout: LayoutHint
   units: NUnit[]
 }
@@ -116,30 +124,29 @@ export class Tally {
 
   str(v: unknown, path: string, o: { required: boolean }): string | undefined {
     if (v === undefined || v === null) {
-      if (o.required)
-        throw new BoardRequestError('bad_request', `${path} がありません`, `${path} に文を入れてください`, path)
+      if (o.required) throw new BoardRequestError('bad_request', `${path} is missing`, `Put text in ${path}.`, path)
       return undefined
     }
     if (typeof v !== 'string')
-      throw new BoardRequestError('bad_request', `${path} は文字で書きます`, `${path} を文字列にしてください`, path)
+      throw new BoardRequestError('bad_request', `${path} must be text`, `Make ${path} a string.`, path)
     const n = charCount(v)
     if (n > BOARD_LIMITS.fieldChars)
       throw new BoardRequestError(
         'too_long',
-        `${path} が長すぎます（${BOARD_LIMITS.fieldChars}字まで。${n}字）`,
-        '文を短くするか、いくつかの付箋に分けてください',
+        `${path} is too long (${n} characters; up to ${BOARD_LIMITS.fieldChars})`,
+        'Shorten the text, or split it into several notes.',
         path,
       )
     this.chars += n
     if (this.chars > BOARD_LIMITS.charsPerRequest)
       throw new BoardRequestError(
         'too_large',
-        `1回で送れる文字は合わせて ${BOARD_LIMITS.charsPerRequest}字までです`,
-        '何回かに分けて送ってください',
+        `One request can send up to ${BOARD_LIMITS.charsPerRequest} characters in total`,
+        'Split it into several requests.',
         path,
       )
     if (o.required && v.trim() === '')
-      throw new BoardRequestError('empty_text', `${path} が空です`, `${path} に文を入れてください`, path)
+      throw new BoardRequestError('empty_text', `${path} is empty`, `Put text in ${path}.`, path)
     return v
   }
 
@@ -148,15 +155,15 @@ export class Tally {
     if (!isElementId(v))
       throw new BoardRequestError(
         'bad_id',
-        `${path} の形が違います`,
-        'ID は英数字と _ - の1〜64字です。付けなければ、サーバーが振ります',
+        `${path} is not a valid ID`,
+        'An ID is 1 to 64 letters, digits, "_" or "-". Leave it out and the server assigns one.',
         path,
       )
     if (this.ids.has(v) || this.taken.has(v))
       throw new BoardRequestError(
         'duplicate_id',
-        `ID ${v} は、もう使われています`,
-        '別の ID にするか、id を書かずに送ってください（サーバーが振ります）',
+        `ID ${v} is already used`,
+        'Use another ID, or send it without "id" (the server assigns one).',
         path,
       )
     this.ids.add(v)
@@ -168,8 +175,21 @@ export class Tally {
     if (!isNoteColor(v))
       throw new BoardRequestError(
         'bad_request',
-        `${path} の色が違います`,
-        `色は ${NOTE_COLOR_NAMES.join('、')} のどれかです`,
+        `${path} is not a valid colour`,
+        `The colour is one of ${NOTE_COLOR_NAMES.join(', ')}.`,
+        path,
+      )
+    return v
+  }
+
+  /** アイコンの名前（無ければ undefined）。知らない名前は、使える名前を全部並べて断る。 */
+  icon(v: unknown, path: string): IconName | undefined {
+    if (v === undefined || v === null) return undefined
+    if (!isIconName(v))
+      throw new BoardRequestError(
+        'bad_request',
+        `${path} is not a known icon: ${typeof v === 'string' ? v.slice(0, 40) : String(v)}`,
+        `icon is one of: ${BOARD_ICON_NAMES.join(', ')}. Leave it out for no icon.`,
         path,
       )
     return v
@@ -179,16 +199,16 @@ export class Tally {
     if (n > BOARD_LIMITS.itemsPerUnit)
       throw new BoardRequestError(
         'too_many',
-        `${path} が多すぎます（1つの単位に ${BOARD_LIMITS.itemsPerUnit} 個まで）`,
-        '単位を分けてください',
+        `${path} has too many items (up to ${BOARD_LIMITS.itemsPerUnit} in one unit)`,
+        'Split it into several units.',
         path,
       )
     this.items += n
     if (this.items > BOARD_LIMITS.itemsPerRequest)
       throw new BoardRequestError(
         'too_many',
-        `1回で足せる付箋・箱・項目は、合わせて ${BOARD_LIMITS.itemsPerRequest} 個までです`,
-        '何回かに分けて送ってください',
+        `One request can add up to ${BOARD_LIMITS.itemsPerRequest} notes, boxes and items in total`,
+        'Split it into several requests.',
         path,
       )
   }
@@ -198,12 +218,12 @@ export class Tally {
     if (!Array.isArray(v))
       throw new BoardRequestError(
         'bad_request',
-        `${path} は並び（配列）で書きます`,
-        `${path} を [ ... ] にしてください`,
+        `${path} must be a list (array)`,
+        `Make ${path} a list: [ ... ].`,
         path,
       )
     if (v.length < o.min)
-      throw new BoardRequestError('bad_request', `${path} が空です`, `${path} に1つ以上入れてください`, path)
+      throw new BoardRequestError('bad_request', `${path} is empty`, `Put at least one item in ${path}.`, path)
     // 数える前に長さで断る（でたらめに長い並びを、1つずつ確かめない）
     this.count(v.length, path)
     return v
@@ -220,22 +240,27 @@ function layoutHint(v: unknown, path: string): LayoutHint {
   if (!isObj(v))
     throw new BoardRequestError(
       'bad_request',
-      `${path} の形が違います`,
-      '{ "type": "grid", "columns": 3 } の形です',
+      `${path} has the wrong shape`,
+      'The shape is { "type": "grid", "columns": 3 }.',
       path,
     )
   const type = v.type ?? 'auto'
   if (type !== 'auto' && type !== 'grid' && type !== 'row' && type !== 'column')
     throw new BoardRequestError(
       'bad_request',
-      `${path}.type が違います`,
-      'type は auto、grid、row、column のどれかです',
+      `${path}.type is not valid`,
+      'type is one of auto, grid, row, column.',
       path,
     )
   if (type === 'grid') {
     const c = v.columns
     if (!Number.isInteger(c) || (c as number) < 1 || (c as number) > 12)
-      throw new BoardRequestError('bad_request', `${path}.columns が違います`, 'columns は 1〜12 の整数です', path)
+      throw new BoardRequestError(
+        'bad_request',
+        `${path}.columns is not valid`,
+        'columns is an integer from 1 to 12.',
+        path,
+      )
     return { type, columns: c as number }
   }
   return { type }
@@ -244,20 +269,20 @@ function layoutHint(v: unknown, path: string): LayoutHint {
 function direction(v: unknown, path: string): 'row' | 'column' {
   if (v === undefined || v === null || v === 'row') return 'row'
   if (v === 'column') return 'column'
-  throw new BoardRequestError('bad_request', `${path} が違います`, 'direction は row か column です', path)
+  throw new BoardRequestError('bad_request', `${path} is not valid`, 'direction is row or column.', path)
 }
 
 function wrapCount(v: unknown, path: string, fallback: number): number {
   if (v === undefined || v === null) return fallback
   if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 50)
-    throw new BoardRequestError('bad_request', `${path} が違います`, 'wrap は 1〜50 の整数です', path)
+    throw new BoardRequestError('bad_request', `${path} is not valid`, 'wrap is an integer from 1 to 50.', path)
   return v as number
 }
 
 /** 単位を1つ確かめて、そろえる。 */
 function unit(t: Tally, u: unknown, path: string): NUnit {
   if (!isObj(u))
-    throw new BoardRequestError('bad_request', `${path} の形が違います`, '単位は { "type": ... } の形です', path)
+    throw new BoardRequestError('bad_request', `${path} has the wrong shape`, 'A unit is { "type": ... }.', path)
   switch (u.type) {
     case 'section': {
       const id = t.id(u.id, `${path}.id`)
@@ -266,11 +291,12 @@ function unit(t: Tally, u: unknown, path: string): NUnit {
       if (charCount(title) > BOARD_LIMITS.nameChars)
         throw new BoardRequestError(
           'too_long',
-          `${path}.title が長すぎます（${BOARD_LIMITS.nameChars}字まで）`,
-          'セクションの題を短くしてください',
+          `${path}.title is too long (up to ${BOARD_LIMITS.nameChars} characters)`,
+          'Shorten the section title.',
           `${path}.title`,
         )
       const color = t.color(u.color, `${path}.color`) ?? 'yellow'
+      const icon = t.icon(u.icon, `${path}.icon`)
       const raw = t.list(u.notes, `${path}.notes`, { min: 0 })
       const notes = raw.map((n, i): NNote => {
         const p = `${path}.notes[${i}]`
@@ -278,16 +304,18 @@ function unit(t: Tally, u: unknown, path: string): NUnit {
         if (!isObj(n))
           throw new BoardRequestError(
             'bad_request',
-            `${p} の形が違います`,
-            '付箋は、文字か { "text": ..., "color": ... } です',
+            `${p} has the wrong shape`,
+            'A note is text or { "text": ..., "color": ..., "icon": ... }.',
             p,
           )
         const nid = t.id(n.id, `${p}.id`)
         const ncolor = t.color(n.color, `${p}.color`)
+        const nicon = t.icon(n.icon, `${p}.icon`)
         return {
           ...(nid ? { id: nid } : {}),
           text: t.str(n.text, `${p}.text`, { required: true })!,
           ...(ncolor ? { color: ncolor } : {}),
+          ...(nicon ? { icon: nicon } : {}),
         }
       })
       return {
@@ -295,6 +323,7 @@ function unit(t: Tally, u: unknown, path: string): NUnit {
         ...(id ? { id } : {}),
         title,
         color,
+        ...(icon ? { icon } : {}),
         layout: layoutHint(u.layout, `${path}.layout`),
         notes,
       }
@@ -302,11 +331,13 @@ function unit(t: Tally, u: unknown, path: string): NUnit {
     case 'note': {
       t.count(1, path)
       const id = t.id(u.id, `${path}.id`)
+      const icon = t.icon(u.icon, `${path}.icon`)
       return {
         type: 'note',
         ...(id ? { id } : {}),
         text: t.str(u.text, `${path}.text`, { required: true })!,
         color: t.color(u.color, `${path}.color`) ?? 'yellow',
+        ...(icon ? { icon } : {}),
       }
     }
     case 'flow': {
@@ -319,18 +350,20 @@ function unit(t: Tally, u: unknown, path: string): NUnit {
         if (!isObj(s))
           throw new BoardRequestError(
             'bad_request',
-            `${p} の形が違います`,
-            '箱は、文字か { "text": ..., "label": ... } です',
+            `${p} has the wrong shape`,
+            'A box is text or { "text": ..., "label": ..., "icon": ... }.',
             p,
           )
         const sid = t.id(s.id, `${p}.id`)
         const color = t.color(s.color, `${p}.color`)
         const label = t.str(s.label, `${p}.label`, { required: false })
+        const icon = t.icon(s.icon, `${p}.icon`)
         return {
           ...(sid ? { id: sid } : {}),
           text: t.str(s.text, `${p}.text`, { required: true })!,
           ...(color ? { color } : {}),
           ...(label !== undefined && label.trim() !== '' ? { label } : {}),
+          ...(icon ? { icon } : {}),
         }
       })
       return {
@@ -351,16 +384,18 @@ function unit(t: Tally, u: unknown, path: string): NUnit {
         if (!isObj(it))
           throw new BoardRequestError(
             'bad_request',
-            `${p} の形が違います`,
-            '項目は { "date": ..., "title": ..., "owner": ... } です',
+            `${p} has the wrong shape`,
+            'An item is { "date": ..., "title": ..., "owner": ..., "icon": ... }.',
             p,
           )
         const iid = t.id(it.id, `${p}.id`)
+        const icon = t.icon(it.icon, `${p}.icon`)
         return {
           ...(iid ? { id: iid } : {}),
           date: blankToEmpty(t.str(it.date, `${p}.date`, { required: false })),
           title: t.str(it.title, `${p}.title`, { required: true })!,
           owner: blankToEmpty(t.str(it.owner, `${p}.owner`, { required: false })),
+          ...(icon ? { icon } : {}),
         }
       })
       return {
@@ -379,16 +414,16 @@ function unit(t: Tally, u: unknown, path: string): NUnit {
       if (typeof size !== 'string' || !(TEXT_SIZES as readonly string[]).includes(size))
         throw new BoardRequestError(
           'bad_request',
-          `${path}.size が違います`,
-          'size は title、heading、body、small のどれかです',
+          `${path}.size is not valid`,
+          'size is one of title, heading, body, small.',
           path,
         )
       const width = u.width ?? TEXT_WIDTH.default
       if (typeof width !== 'number' || !Number.isFinite(width) || width < TEXT_WIDTH.min || width > TEXT_WIDTH.max)
         throw new BoardRequestError(
           'bad_request',
-          `${path}.width が違います`,
-          `width（折り返す幅）は ${TEXT_WIDTH.min}〜${TEXT_WIDTH.max} の数です`,
+          `${path}.width is not valid`,
+          `width (where the text wraps) is a number from ${TEXT_WIDTH.min} to ${TEXT_WIDTH.max}.`,
           path,
         )
       return {
@@ -402,27 +437,33 @@ function unit(t: Tally, u: unknown, path: string): NUnit {
     default:
       throw new BoardRequestError(
         'bad_request',
-        `${path}.type が違います: ${typeof u.type === 'string' ? u.type.slice(0, 40) : String(u.type)}`,
-        `type は ${UNIT_TYPES.join('、')} のどれかです`,
+        `${path}.type is not valid: ${typeof u.type === 'string' ? u.type.slice(0, 40) : String(u.type)}`,
+        `type is one of ${UNIT_TYPES.join(', ')}.`,
         path,
       )
   }
 }
 
-/** そろえた単位が作る要素の数（配置の結果と同じ。test/request.test.ts が確かめる）。 */
+/** アイコンが作る要素（線）の数。無ければ 0。 */
+export function iconCount(icon: IconName | undefined): number {
+  return icon ? ICON_STROKES[icon].length : 0
+}
+
+/** そろえた単位が作る要素の数（配置の結果と同じ。test/request.test.ts が確かめる）。アイコンの線も数える。 */
 export function elementCountOf(u: NUnit): number {
   switch (u.type) {
     case 'section':
-      return 1 + 2 * u.notes.length
+      return 1 + iconCount(u.icon) + u.notes.reduce((n, note) => n + 2 + iconCount(note.icon), 0)
     case 'note':
-      return 2
+      return 2 + iconCount(u.icon)
     case 'flow': {
       const labels = u.steps.filter((s, i) => s.label !== undefined && i < u.steps.length - 1).length
-      return (u.title ? 1 : 0) + 2 * u.steps.length + (u.steps.length - 1) + labels
+      const icons = u.steps.reduce((n, s) => n + iconCount(s.icon), 0)
+      return (u.title ? 1 : 0) + 2 * u.steps.length + (u.steps.length - 1) + labels + icons
     }
     case 'timeline': {
       let n = u.title ? 1 : 0
-      for (const it of u.items) n += 2 + (it.date !== '' ? 1 : 0) + (it.owner !== '' ? 1 : 0)
+      for (const it of u.items) n += 2 + (it.date !== '' ? 1 : 0) + (it.owner !== '' ? 1 : 0) + iconCount(it.icon)
       return n + u.items.length - 1
     }
     case 'text':
@@ -460,8 +501,8 @@ function checkRoom(live: number, adding: number): void {
   if (live + adding > BOARD_LIMITS.elements)
     throw new BoardRequestError(
       'board_full',
-      `ボードの要素が多くなりすぎます（今 ${live}、足すと ${live + adding}。${BOARD_LIMITS.elements} まで）`,
-      '足す量を減らすか、新しいボードに分けてください',
+      `The board would have too many elements (now ${live}, ${live + adding} after adding; up to ${BOARD_LIMITS.elements})`,
+      'Add less, or put the rest on a new board.',
     )
 }
 
@@ -473,38 +514,51 @@ export function checkBoardRequest(req: unknown, opts: CheckOptions = {}): { requ
   if (requestBytes(req) > BOARD_LIMITS.requestBytes)
     throw new BoardRequestError(
       'too_large',
-      `頼み方が大きすぎます（${BOARD_LIMITS.requestBytes / 1024} KiB まで）`,
-      '何回かに分けて送ってください',
+      `The request is too large (up to ${BOARD_LIMITS.requestBytes / 1024} KiB)`,
+      'Split it into several requests.',
     )
   if (!isObj(req))
     throw new BoardRequestError(
       'bad_request',
-      '頼み方の形が違います',
-      '{ "title": ..., "units": [ ... ] } の形で送ってください',
+      'The request has the wrong shape',
+      'Send it as { "title": ..., "units": [ ... ] }.',
     )
   const { taken, live } = existingState(opts.existing)
   const t = new Tally(taken)
   const title = t.str(req.title, 'title', { required: false })
+  const titleIcon = t.icon(req.titleIcon, 'titleIcon')
   if (!Array.isArray(req.units))
     throw new BoardRequestError(
       'bad_request',
-      'units がありません',
-      '{ "title": ..., "units": [ ... ] } の形で送ってください',
+      'units is missing',
+      'Send it as { "title": ..., "units": [ ... ] }.',
       'units',
     )
   if (req.units.length > BOARD_LIMITS.unitsPerRequest)
     throw new BoardRequestError(
       'too_many',
-      `単位が多すぎます（${BOARD_LIMITS.unitsPerRequest} 個まで）`,
-      '何回かに分けて送ってください',
+      `Too many units (up to ${BOARD_LIMITS.unitsPerRequest})`,
+      'Split it into several requests.',
       'units',
     )
   const units = req.units.map((u, i) => unit(t, u, `units[${i}]`))
   const hasTitle = title !== undefined && title.trim() !== ''
-  const elements = (hasTitle ? 1 : 0) + units.reduce((n, u) => n + elementCountOf(u), 0)
+  if (titleIcon && !hasTitle)
+    throw new BoardRequestError(
+      'bad_request',
+      'titleIcon needs a title',
+      'Give the board a "title", or leave "titleIcon" out.',
+      'titleIcon',
+    )
+  const elements = (hasTitle ? 1 + iconCount(titleIcon) : 0) + units.reduce((n, u) => n + elementCountOf(u), 0)
   checkRoom(live, elements)
   return {
-    request: { ...(hasTitle ? { title } : {}), layout: layoutHint(req.layout, 'layout'), units },
+    request: {
+      ...(hasTitle ? { title } : {}),
+      ...(hasTitle && titleIcon ? { titleIcon } : {}),
+      layout: layoutHint(req.layout, 'layout'),
+      units,
+    },
     elements,
   }
 }

@@ -44,7 +44,7 @@ import { defaultSettingsSelect } from '../authz/org-settings'
 import { normalizeEmail } from '../db/bootstrap-owner'
 import { type ActorColumns, actorOf } from '../db/actor'
 import { orgModeFor } from '../db/ensure-user'
-import { auditLog, invitations, mailOutbox, orgMembers, orgs, users } from '../db/schema'
+import { auditLog, invitations, mailOutbox, orgMembers, orgs, projectInvitations, users } from '../db/schema'
 import { batchAll } from '../lib/d1'
 import { isLoginProvider } from '../login-providers'
 import { writeLimit } from '../lib/write-limit'
@@ -541,7 +541,30 @@ export function createOrgsRoutes(deps: OrgsRouteDeps = ORGS_ROUTE_DEPS): Hono<Ap
             deleted,
           ),
         ),
+      // プロジェクトの招待も同じ（印は 'pinvite:' と招待の ID）。
+      db
+        .update(mailOutbox)
+        .set({ status: 'skipped', finishedAt: now, lastError: 'invite_closed', linkPath: '/invite' })
+        .where(
+          and(
+            eq(mailOutbox.status, 'pending'),
+            sql`${mailOutbox.dedupeKey} IN (SELECT 'pinvite:' || pv."id" FROM "project_invitations" pv
+              WHERE pv."org_id" = ${orgId} AND pv."revoked_at" IS NULL AND pv."accepted_at" IS NULL)`,
+            deleted,
+          ),
+        ),
       db.update(invitations).set({ revokedAt: now, revokedBy: person.userId }).where(and(openInvites, deleted)),
+      db
+        .update(projectInvitations)
+        .set({ revokedAt: now, revokedBy: person.userId })
+        .where(
+          and(
+            eq(projectInvitations.orgId, orgId),
+            isNull(projectInvitations.revokedAt),
+            isNull(projectInvitations.acceptedAt),
+            deleted,
+          ),
+        ),
       db
         .update(orgMembers)
         .set({ removedAt: now })

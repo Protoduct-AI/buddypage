@@ -1,8 +1,9 @@
 // ページの画面（段P。TP-4）。道は /p/:id（router.tsx。種類の表 lib/kinds.ts）。
 //
 //   上: 道具の帯（形・見方・描き直す。本人の決め「帯は上」）
-//   中: 見る（page-view.tsx。中身のオリジンの枠）とソース（source-editor.tsx。素の欄と Yjs の文字）。「両方」は広い画面で
-//       左右に並べる（狭い画面では、見るかソースのどちらか）。
+//   中: 見る（page-view.tsx。中身のオリジンの枠）とソース（source-editor.tsx。素の欄と Yjs の文字）の、どちらか一方。
+//       はじめはだれでも「見る」。並べる形は無い（2026-12-06 本人の指示）。ソースで直して「見る」に戻ると、自動なら
+//       待たずに今の中身を描く。応答しないで捨てた絵は、戻っても走らせ直さない（「描き直す」を押せば描く）。
 //
 // - 部屋への入口は文書・ボード・スライドと共通（doc/use-room.ts）。ページの決まりの版 `PAGE_RULES_TARGET` を名乗る。
 // - 持ち方（TP-2）: 根 `source`（Y.Text）と根 `page`（Y.Map の `format`。無ければ html）。
@@ -23,7 +24,6 @@ import { useParams } from 'react-router'
 import type * as Y from 'yjs'
 import { t } from '@/i18n'
 import { usePreferences } from '@/lib/preferences'
-import { cn } from '@/lib/utils'
 import { contentOrigin as loadContentOrigin } from '@/doc/diagram/render'
 import { RoomHint, RoomStopped } from '@/doc/room-notice'
 import { UnsentText } from '@/doc/unsent'
@@ -137,8 +137,11 @@ function PageBody({ doc, room, canType, title }: PageBodyProps) {
   const content = usePageContent(doc)
   const origin = useContentOrigin()
   const { toolbarLabels } = usePreferences()
-  const [mode, setMode] = useState<PageMode>(() => (canType ? 'both' : 'view'))
+  // はじめはだれでも「見る」（2026-12-06 本人の指示。直す人も、ソースは帯の「ソース」で開く）。
+  const [mode, setMode] = useState<PageMode>('view')
   const [auto, setAuto] = useState(true)
+  // 今の絵が、応答しないで捨てられたまま（「見る」に戻ったとき、同じ絵を走らせ直さない）。
+  const [stuck, setStuck] = useState(false)
   const [token, setToken] = useState(0)
   // 枠に渡している中身（自動なら、静かになってから今の中身に追いつく）。
   const [drawn, setDrawn] = useState(content)
@@ -151,11 +154,13 @@ function PageBody({ doc, room, canType, title }: PageBodyProps) {
   }, [auto, content, drawn])
 
   const redraw = () => {
+    setStuck(false)
     setDrawn(content)
     setToken((n) => n + 1)
   }
 
   const onFailure = useCallback((failure: PageViewFailure | null) => {
+    setStuck(failure === 'unresponsive')
     if (failure === 'unresponsive') setAuto(false)
   }, [])
 
@@ -165,8 +170,8 @@ function PageBody({ doc, room, canType, title }: PageBodyProps) {
   }
 
   const stale = drawn.source !== content.source || drawn.format !== content.format
-  const showView = mode !== 'source'
-  const showSource = mode !== 'view'
+  const showView = mode === 'view'
+  const showSource = mode === 'source'
 
   return (
     <>
@@ -176,7 +181,11 @@ function PageBody({ doc, room, canType, title }: PageBodyProps) {
           canType={canType}
           onFormat={setFormat}
           mode={mode}
-          onMode={setMode}
+          onMode={(next) => {
+            setMode(next)
+            // ソースを直してから「見る」に戻ったら、静かになるのを待たずに今の中身を描く（自動のときだけ）。
+            if (next === 'view' && auto && stale) redraw()
+          }}
           auto={auto}
           onAuto={(next) => {
             setAuto(next)
@@ -188,16 +197,9 @@ function PageBody({ doc, room, canType, title }: PageBodyProps) {
           onEscape={() => sourceRef.current?.querySelector('textarea')?.focus()}
         />
       </div>
-      <div
-        className={cn(
-          'page-panes grid min-h-0 flex-1 gap-4 px-4 pb-4',
-          // 狭い画面では「両方」の札を出さないので、選んであっても見るだけにする（ソースは隠す）。
-          mode === 'both' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1',
-        )}
-        data-mode={mode}
-      >
+      <div className="page-panes grid min-h-0 flex-1 grid-cols-1 gap-4 px-4 pb-4" data-mode={mode}>
         {showSource ? (
-          <div ref={sourceRef} className={cn('flex min-h-0 flex-col', mode === 'both' && 'max-md:hidden')}>
+          <div ref={sourceRef} className="flex min-h-0 flex-col">
             <SourceEditor
               doc={doc}
               awareness={room.awareness}
@@ -217,6 +219,7 @@ function PageBody({ doc, room, canType, title }: PageBodyProps) {
             renderToken={token}
             title={title}
             onFailure={onFailure}
+            heldFailure={stuck ? 'unresponsive' : undefined}
           />
         ) : null}
       </div>

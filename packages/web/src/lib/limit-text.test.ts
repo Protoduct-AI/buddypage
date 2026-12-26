@@ -19,6 +19,31 @@ describe('limit-text (TC-4): the screen says which limit was reached', () => {
     setLocale('ja')
   })
 
+  test('TU-5: a new account hears until when the smaller number of public links applies', () => {
+    const until = new Date(2026, 11, 27, 9, 30).getTime()
+    const body = { error: 'limit_reached', limit: 'publicLinks', max: 1, used: 1, until }
+    for (const locale of ['ja', 'en'] as const) {
+      setLocale(locale)
+      const text = limitTextOf(body)
+      expect(text).toContain('27')
+      expect(text).not.toBe(limitTextOf({ ...body, until: undefined }))
+    }
+    setLocale('ja')
+  })
+
+  test('members capped by the seats bought point to adding people in billing; other limits point to usage', () => {
+    setLocale('ja')
+    const seats = limitTextOf({ error: 'limit_reached', limit: 'members', max: 2, used: 2, seats: true })
+    expect(seats).toContain('支払いと請求書')
+    expect(seats).not.toContain('今の数と上限を確かめられます')
+    expect(limitTextOf({ error: 'limit_reached', limit: 'members', max: 3, used: 3 })).toContain('今の数と上限')
+    setLocale('en')
+    expect(limitTextOf({ error: 'limit_reached', limit: 'members', max: 2, used: 2, seats: true })).toContain(
+      'Payment and invoices',
+    )
+    setLocale('ja')
+  })
+
   test('other answers are not limit answers', () => {
     expect(limitTextOf({ error: 'forbidden', message: 'no' })).toBeNull()
     expect(limitTextOf(null)).toBeNull()

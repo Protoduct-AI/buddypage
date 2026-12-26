@@ -5,7 +5,7 @@
 // 操作、マスは判定の答え（`allow`、`needs_approval:<理由>`、`deny:<理由>`）。前からある操作だけを列にする（足した操作
 // `comment.answer` は、comment-reply-scope.test.ts）。公開リンクで共有中の文書（承認の分かれ目）も行に入れる。
 import { describe, expect, test } from 'bun:test'
-import { ACCOUNT_ACTIONS, type ApiKeyScope, type OAuthScope, ORG_ACTIONS } from '@app/shared'
+import { ACCOUNT_ACTIONS, type ApiKeyScope, type ArtifactAction, type OAuthScope, ORG_ACTIONS } from '@app/shared'
 import { seedApiKey, seedCast, seedLinkShare, seedOAuthGrant } from '../db/seed'
 import { makeDb } from '../test/harness'
 import { type AccessDecision, type Principal, collectFacts, decideAccount, decideArtifact, decideOrg } from './index'
@@ -55,6 +55,14 @@ const OLD_ARTIFACT_ACTIONS = [
   'approval.decide',
   'admin.room_repair',
 ] as const
+
+/**
+ * 名前だけ替えた操作（表の列は前の名前のまま。決まりが変わっていないことを、同じ表で確かめる）。
+ * `artifact.pin` → `artifact.star`（SPEC_projects v03 T1）。
+ */
+const RENAMED: Partial<Record<(typeof OLD_ARTIFACT_ACTIONS)[number], ArtifactAction>> = {
+  'artifact.pin': 'artifact.star',
+}
 
 const word = (d: AccessDecision) =>
   d.ok ? 'allow' : d.outcome === 'needs_approval' ? `needs_approval:${d.approval}` : `deny:${d.reason}`
@@ -115,7 +123,8 @@ describe('R1: the access decisions for old scope sets are exactly as before comm
         ['public', shared],
       ] as const) {
         for (const action of OLD_ARTIFACT_ACTIONS) {
-          cells[`${label} ${action}`] = word(decideArtifact(facts, row.principal, id, action, now))
+          const current = RENAMED[action] ?? (action as ArtifactAction)
+          cells[`${label} ${action}`] = word(decideArtifact(facts, row.principal, id, current, now))
         }
       }
       for (const action of ORG_ACTIONS)

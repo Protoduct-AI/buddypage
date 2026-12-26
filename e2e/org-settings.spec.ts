@@ -3,6 +3,7 @@ import { installSettingsApi } from './fixtures/settings-api'
 
 // 組織の決まりと監査の記録（TC-3）を、本物の Chromium で、キーボードだけで動かす。/api は偽物（fixtures/settings-api.ts）。
 // 写真は `ORG_SETTINGS_SHOTS=<置き場>` を付けたときだけ撮る（広い画面・狭い画面 × 明るい・暗い）。
+// R1 から、組織の決まりは「組織の決まり」のタブ（`?tab=rules`）、監査の記録は「記録」のタブ（`?tab=audit`）にある。
 
 test.use({ locale: 'ja-JP' })
 const SHOTS = process.env.ORG_SETTINGS_SHOTS
@@ -55,7 +56,7 @@ test('keyboard only: an admin turns agents off, lets members invite, limits doma
 }) => {
   const problems = watchErrors(page)
   const api = await installSettingsApi(page)
-  await page.goto('/settings')
+  await page.goto('/settings?tab=rules')
   const rules = page.getByRole('region', { name: '組織の決まり' })
   await expect(rules).toBeVisible()
 
@@ -116,7 +117,7 @@ test('keyboard only: an admin turns agents off, lets members invite, limits doma
 
   // 5. 監査の記録: 今の変更が上に出る。CSV のリンクに Tab で届く。
   const audit = page.getByRole('region', { name: '監査の記録' })
-  await page.reload()
+  await page.goto('/settings?tab=audit')
   await expect(audit.getByRole('group', { name: '監査の記録の表' })).toContainText(
     '通報の宛先: — → abuse@mihon.example',
   )
@@ -132,11 +133,18 @@ test('keyboard only: an admin turns agents off, lets members invite, limits doma
 test('a member sees the rules as words and no audit log', async ({ page }) => {
   const problems = watchErrors(page)
   await installSettingsApi(page, { admin: false })
-  await page.goto('/settings')
+  await page.goto('/settings?tab=rules')
   const rules = page.getByRole('region', { name: '組織の決まり' })
   await expect(rules).toContainText('この決まりを変えられるのは、組織の管理者だけです。')
   await expect(rules.getByRole('switch')).toHaveCount(0)
   await expect(page.getByRole('region', { name: '監査の記録' })).toHaveCount(0)
+  // 記録のタブも出ない。その道を開いても「自分」になる。
+  const tabs = page.getByRole('navigation', { name: '設定の区分' })
+  await expect(tabs.getByRole('link', { name: '記録' })).toHaveCount(0)
+  await page.goto('/settings?tab=audit')
+  await expect(tabs.getByRole('link', { name: '自分' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('region', { name: '監査の記録' })).toHaveCount(0)
+  await page.goto('/settings?tab=rules')
   await shots(page, '03_メンバーから', rules)
   expect(problems).toEqual([])
 })

@@ -4,14 +4,19 @@
 import { z } from 'zod'
 import { defineTool } from '../tool'
 import { TOOL_ID_PATTERN } from '../untrusted'
+import { FOLDER_ID_DESCRIPTION, PLACEMENT_OFF, createPlaced } from './placement'
 import { DOC_SERVICE_DEPS, type DocServiceDeps, EDIT_MAX_CHARS, createDoc } from './doc-core'
+import { KIND_USE_WHEN } from '../kinds-guide'
 
 export const DOC_CREATE_DESCRIPTION =
+  KIND_USE_WHEN.doc +
   'Creates a new document owned by the connected person, with Markdown content, and returns its "id", "url" and ' +
   '"version". A new document starts with one empty paragraph; the content replaces it. ' +
   `Content can be up to ${EDIT_MAX_CHARS} characters; add more afterwards with doc_edit (insert_after). ` +
-  'Links must be http, https, mailto or #…; images can only point to attachments. Markdown that documents do not ' +
-  'support (footnotes, <details>, other HTML, callouts and more; see get_guide) is not refused: it is kept as plain ' +
+  'Links must be http, https, mailto or #…; images can only point to attachments. Callouts, image captions and ' +
+  'image rows are supported, for example "> [!NOTE]" then "> text", and ![a](attachment:ID "Caption") ' +
+  '![b](attachment:ID) alone on one line for two images side by side (see get_guide). Markdown that documents do ' +
+  'not support (footnotes, <details>, other HTML and more; see get_guide) is not refused: it is kept as plain ' +
   'text or left out, and the answer names it in "markdown_losses" (kind and count). If the answer says the document ' +
   'was created but the content was not written ("created" in the error), do not create it again: write the content ' +
   'with doc_edit, or send the same request with the same "idempotency_key". With an "idempotency_key", sending the ' +
@@ -36,7 +41,7 @@ export function createDocCreateTool(deps: DocServiceDeps = DOC_SERVICE_DEPS) {
         .describe(
           'Which organization to create it in: an id from whoami "orgs" (owner, admin or member). Default: whoami "defaultOrgId" (the same every time; not the organization open in the app).',
         ),
-      folderId: z.string().regex(TOOL_ID_PATTERN).nullable().optional().describe('A folder in that organization.'),
+      folderId: z.string().regex(TOOL_ID_PATTERN).nullable().optional().describe(FOLDER_ID_DESCRIPTION),
       stream: z.boolean().optional().describe('Show the writing a little at a time. Default false.'),
       idempotency_key: z
         .string()
@@ -45,8 +50,9 @@ export function createDocCreateTool(deps: DocServiceDeps = DOC_SERVICE_DEPS) {
         .optional()
         .describe('Optional. Send the same key again to repeat the request safely: only one document is created.'),
     }),
+    projectsOff: PLACEMENT_OFF,
     async run(args, ctx) {
-      return createDoc(ctx, ctx.caller, args, deps)
+      return createPlaced(ctx, args, (c, a) => createDoc(c, c.caller, a, deps))
     },
   })
 }

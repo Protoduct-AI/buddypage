@@ -1,7 +1,7 @@
 // 設定の画面が使う API（T1-8a3 の /api/api-keys、T1-8a1 の /api/oauth-grants、T1-10 の /api/org）。
 // 形は、答えのうち画面が使う所だけを書く。本当の判定は、いつもサーバー（ここで権限を決めない）。
 import type { ApiKeyScope, OrgAllowance, OrgRole, OrgSettings } from '@app/shared'
-import { type MessageKey, t } from '@/i18n'
+import { type MessageKey, getLocale, t, formatDate } from '@/i18n'
 import { ApiError, api } from '@/lib/api'
 import { limitText } from '@/lib/limit-text'
 
@@ -43,6 +43,13 @@ export interface GrantItem {
   createdAt: number
   expiresAt: number
   lastUsedAt: number | null
+}
+
+/** エージェントの置き場（T6）。`folderId` は、`ok` と `paused` のときだけ。 */
+export interface AgentFolderView {
+  orgId: string
+  folderId: string | null
+  state: 'none' | 'ok' | 'paused' | 'lost'
 }
 
 /** 管理者の設定（TC-3）。`inviteDomainsBroken` は、保存されている一覧が読めない（だれも招けない）とき。 */
@@ -136,6 +143,8 @@ export interface BillingView {
   periodEnd: number | null
   hasAccount: boolean
   plans: string[]
+  /** 運営がプランを割り当てた組織（申し込みのボタンを出さない。古いサーバーは送らない＝undefined は false）。 */
+  assigned?: boolean
   canManage: boolean
 }
 
@@ -177,15 +186,27 @@ export const settingsApi = {
     api.post<{ orgId: string; left: true; moved: number; sharesRevoked: number }>(`/api/orgs/${enc(orgId)}/leave`, {
       transferTo,
     }),
+  /**
+   * エージェントの置き場（T6。`GET /api/me/agent-folder`）。切り替え `PROJECTS_MODE` が `on` でない配置では 404。
+   * `lost` は、決めた置き場が使えなくなった（直下に戻った）。
+   */
+  agentFolder: (orgId: string) => api.get<AgentFolderView>(`/api/me/agent-folder?orgId=${enc(orgId)}`),
+  /** 置き場を決める・外す（`folderId: null` で組織の直下）。 */
+  setAgentFolder: (orgId: string, folderId: string | null) =>
+    api.put<AgentFolderView>('/api/me/agent-folder', { orgId, folderId }),
   /** 上限と使用量（TC-4 の口。TK-2 の使用量の画面）。 */
   limits: (orgId: string) => api.get<OrgAllowance>(`/api/org/limits?orgId=${enc(orgId)}`),
   /** 契約の要約（TK-3。課金の差し込み口がある配置だけ。無ければ 404）。 */
   billing: (orgId: string) => api.get<BillingView>(`/api/org/billing?orgId=${enc(orgId)}`),
-  /** 申し込みの画面の URL（owner だけ）。送るのは組織とプランの名前だけ。 */
+  /**
+   * 申し込みの画面の URL（owner だけ）。送るのは組織とプランの名前と、画面の言語だけ（外の支払いの画面と領収書の
+   * 言語になる。SPEC_i18n_v01 の A9）。
+   */
   billingCheckout: (orgId: string, plan: string) =>
-    api.post<{ url: string }>('/api/org/billing/checkout', { orgId, plan }),
-  /** 請求の画面の URL（owner だけ）。 */
-  billingPortal: (orgId: string) => api.post<{ url: string }>('/api/org/billing/portal', { orgId }),
+    api.post<{ url: string }>('/api/org/billing/checkout', { orgId, plan, locale: getLocale() }),
+  /** 請求の画面の URL（owner だけ）。画面の言語も送る。 */
+  billingPortal: (orgId: string) =>
+    api.post<{ url: string }>('/api/org/billing/portal', { orgId, locale: getLocale() }),
   setExternalSharing: (orgId: string, enabled: boolean) =>
     api.patch<{ org: OrgInfo['org']; settings: OrgSettingsView }>('/api/org', {
       orgId,
@@ -262,9 +283,5 @@ export function failureText(error: unknown): string {
 /** 日付（年月日）。無ければ null。 */
 export function formatDay(ms: number | null | undefined): string | null {
   if (typeof ms !== 'number' || !Number.isFinite(ms)) return null
-  return new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  }).format(new Date(ms))
+  return formatDate(ms, { year: 'numeric', month: 'short', day: 'numeric' })
 }

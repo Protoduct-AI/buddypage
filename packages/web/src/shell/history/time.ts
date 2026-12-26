@@ -1,5 +1,5 @@
 // 日時の書き方（版の履歴・共有・公開リンク）。ブラウザーの Intl で、言葉に合わせて書く。
-import { getLocale, type Locale } from '@/i18n'
+import { dateTimeFormat, getLocale, type Locale, relativeTimeFormat } from '@/i18n'
 
 /** 「3分前」「今日 9:10」「11月20日」の形。 */
 export function formatWhen(iso: string, now: number = Date.now(), locale: Locale = getLocale()): string {
@@ -7,7 +7,7 @@ export function formatWhen(iso: string, now: number = Date.now(), locale: Locale
   const ms = at.getTime()
   if (Number.isNaN(ms)) return ''
   const diff = Math.max(0, now - ms)
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const rtf = relativeTimeFormat({ numeric: 'auto' }, locale)
   if (diff < 60_000) return rtf.format(0, 'second')
   if (diff < 3_600_000) return rtf.format(-Math.floor(diff / 60_000), 'minute')
   const today = new Date(now)
@@ -19,7 +19,7 @@ export function formatWhen(iso: string, now: number = Date.now(), locale: Locale
 export function formatTime(iso: string, locale: Locale = getLocale()): string {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return ''
-  return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(at)
+  return dateTimeFormat({ hour: 'numeric', minute: '2-digit' }, locale).format(at)
 }
 
 /** 「11月20日」（年が違えば年も）。 */
@@ -27,9 +27,9 @@ export function formatShortDate(iso: string, now: number = Date.now(), locale: L
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return ''
   const sameYear = at.getFullYear() === new Date(now).getFullYear()
-  return new Intl.DateTimeFormat(
-    locale,
+  return dateTimeFormat(
     sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' },
+    locale,
   ).format(at)
 }
 
@@ -37,7 +37,7 @@ export function formatShortDate(iso: string, now: number = Date.now(), locale: L
 export function formatDateTime(iso: string, locale: Locale = getLocale()): string {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return ''
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at)
+  return dateTimeFormat({ dateStyle: 'medium', timeStyle: 'short' }, locale).format(at)
 }
 
 /** 同じ日かを見分ける鍵（その端末の暦で）。 */

@@ -4,5 +4,5 @@
     "lib": ["ES2022"],
     "types": ["bun"]
   },
-  "include": ["./*.ts", "./lib/*.ts"]
+  "include": ["./*.ts", "./lib/*.ts", "./lib/messages/*.ts"]
 }

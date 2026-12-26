@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { ARTIFACT_ACTIONS, ORG_ACTIONS } from '@app/shared'
+import { ARTIFACT_ACTIONS, ORG_ACTIONS, PROJECT_ACTIONS } from '@app/shared'
 import {
   type AccessFactRows,
   type LinkFacts,
@@ -7,12 +7,13 @@ import {
   buildFacts,
   decideAccount,
   decideArtifact,
+  decideFolder,
   decideLink,
   decideOrg,
   decideOwnershipTransfer,
   effectiveRole,
 } from './access'
-import { denyResponse } from './index'
+import { denyResponse, folderDenyResponse } from './index'
 
 // 権限の判定（純粋な関数）のテスト。データベースは使わない。材料を手で作って渡す。
 //
@@ -769,5 +770,305 @@ describe('decideLink — public link only', () => {
 
   test('a link that expires later still works one millisecond before', () => {
     expect(decideLink(link({ expiresAt: NOW + 1 }), NOW)).toMatchObject({ ok: true, expiresAt: NOW + 1 })
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+// プロジェクト（SPEC_projects v06 の 5章・5.3・5.5・9.1）
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * プロジェクトの材料: いちばん上のフォルダ P（組織 ORG）と、その中の S、さらに中の T。文書 DOC は T に入る。
+ * u4 はゲスト。`project` の行は、言わなければ「共有中・止まっていない・組織の全員の役割なし」。
+ */
+function projectWorld(
+  o: {
+    project?: Partial<{
+      sharedAt: number | null
+      pausedAt: number | null
+      orgRole: string | null
+      hasManager: boolean
+    }> | null
+    members?: { userId: string; role: string; removedAt?: number | null }[]
+    shares?: ReturnType<typeof share>[]
+    external?: boolean
+    docFolder?: string | null
+    folders?: { id: string; orgId: string; parentId: string | null; projectId: string | null }[]
+  } = {},
+) {
+  const facts = world(
+    {
+      memberships: [{ orgId: ORG, userId: 'u4', role: 'guest', removedAt: null }],
+      artifacts: [],
+      shares: o.shares ?? [],
+    },
+    { external: o.external },
+  )
+  return buildFacts({
+    users: [...facts.users.values()],
+    orgs: [...facts.orgs.values()],
+    artifacts: [{ ...(facts.artifacts.get(DOC) as never), folderId: o.docFolder === undefined ? 'T' : o.docFolder }],
+    memberships: [...facts.memberships.values()],
+    shares: o.shares ?? [],
+    folders: [
+      { id: 'P', orgId: ORG, parentId: null, projectId: 'P' },
+      { id: 'S', orgId: ORG, parentId: 'P', projectId: 'P' },
+      { id: 'T', orgId: ORG, parentId: 'S', projectId: 'P' },
+      ...(o.folders ?? []),
+    ],
+    projects:
+      o.project === null
+        ? []
+        : [{ folderId: 'P', sharedAt: NOW - HOUR, pausedAt: null, orgRole: null, hasManager: true, ...o.project }],
+    projectMembers: (o.members ?? []).map((m) => ({ projectId: 'P', removedAt: null, ...m })),
+  })
+}
+const docOf = (facts: ReturnType<typeof projectWorld>) => facts.artifacts.get(DOC) as never
+
+describe('project roles on the items inside — SPEC_projects 5', () => {
+  test('a member role reaches items at any depth; a manager counts as an editor, not as the owner', () => {
+    for (const [role, item] of [
+      ['viewer', 'viewer'],
+      ['commenter', 'commenter'],
+      ['editor', 'editor'],
+      ['manager', 'editor'],
+    ] as const) {
+      const facts = projectWorld({ members: [{ userId: 'u2', role }] })
+      expect(effectiveRole(facts, docOf(facts), 'u2', NOW)).toEqual({ role: item, orgRole: 'member', expiresAt: null })
+      expect(read(facts, session('u2'))).toMatchObject({ ok: true, role: item })
+    }
+    // 管理の人でも、題名・置き場・共有は変えられない（編集の人と同じ）。
+    const facts = projectWorld({ members: [{ userId: 'u2', role: 'manager' }] })
+    expect(decideArtifact(facts, session('u2'), DOC, 'content.edit', NOW).ok).toBe(true)
+    expect(decideArtifact(facts, session('u2'), DOC, 'meta.rename', NOW)).toMatchObject({ ok: false, status: 403 })
+  })
+
+  test('the org-wide role reaches members, never guests; a guest member gets their own role', () => {
+    const facts = projectWorld({ project: { orgRole: 'commenter' }, members: [{ userId: 'u4', role: 'viewer' }] })
+    expect(read(facts, session('u2'))).toMatchObject({ ok: true, role: 'commenter' })
+    expect(read(facts, session('u3'))).toMatchObject({ ok: true, role: 'commenter' })
+    expect(read(facts, session('u4'))).toMatchObject({ ok: true, role: 'viewer', orgRole: 'guest' })
+    const noMemberRow = projectWorld({ project: { orgRole: 'editor' } })
+    expect(read(noMemberRow, session('u4'))).toMatchObject({ ok: false, status: 404 })
+    // メンバーの役割と組織の全員の役割は、強いほう。
+    const both = projectWorld({ project: { orgRole: 'commenter' }, members: [{ userId: 'u2', role: 'viewer' }] })
+    expect(read(both, session('u2'))).toMatchObject({ ok: true, role: 'commenter' })
+    // 知らない言葉の組織の全員の役割は、無いのと同じ。
+    for (const word of ['manager', 'owner', ''])
+      expect(read(projectWorld({ project: { orgRole: word } }), session('u2'))).toMatchObject({
+        ok: false,
+        status: 404,
+      })
+  })
+
+  test('nothing from a project that is not shared, is paused, or has no row; nor from a removed member or an unknown word', () => {
+    const member = [{ userId: 'u2', role: 'editor' }]
+    for (const facts of [
+      projectWorld({ project: null, members: member }),
+      projectWorld({ project: { sharedAt: null }, members: member }),
+      projectWorld({ project: { pausedAt: NOW - 1 }, members: member }),
+      projectWorld({ members: [{ userId: 'u2', role: 'editor', removedAt: NOW - 1 }] }),
+      projectWorld({ members: [{ userId: 'u2', role: 'owner' }] }),
+      // 置き場が無い文書、先祖の写しが空のフォルダ、別の組織のフォルダ。
+      projectWorld({ members: member, docFolder: null }),
+      projectWorld({
+        members: member,
+        docFolder: 'X',
+        folders: [{ id: 'X', orgId: ORG, parentId: 'P', projectId: null }],
+      }),
+      projectWorld({
+        members: member,
+        docFolder: 'Y',
+        folders: [{ id: 'Y', orgId: 'org-2', parentId: null, projectId: 'P' }],
+      }),
+    ]) {
+      expect(effectiveRole(facts, docOf(facts), 'u2', NOW).role).toBeNull()
+      expect(read(facts, session('u2'))).toMatchObject({ ok: false, status: 404 })
+    }
+  })
+
+  test('while paused, the owner and people with their own share keep exactly what they had', () => {
+    const facts = projectWorld({
+      project: { pausedAt: NOW - 1, orgRole: 'editor' },
+      members: [
+        { userId: 'u2', role: 'editor' },
+        { userId: 'u3', role: 'manager' },
+      ],
+      shares: [share({ subjectId: 'u2', role: 'commenter' })],
+    })
+    expect(read(facts, session('u1'))).toMatchObject({ ok: true, role: 'owner' })
+    expect(read(facts, session('u2'))).toMatchObject({ ok: true, role: 'commenter' })
+    expect(decideArtifact(facts, session('u2'), DOC, 'content.edit', NOW)).toMatchObject({ ok: false, status: 403 })
+    expect(read(facts, session('u3'))).toMatchObject({ ok: false, status: 404 })
+  })
+
+  test('the stronger of a share and the project role; a project role has no limit', () => {
+    const limited = share({ subjectId: 'u2', role: 'editor', expiresAt: NOW + HOUR })
+    const weaker = projectWorld({ members: [{ userId: 'u2', role: 'viewer' }], shares: [limited] })
+    expect(effectiveRole(weaker, docOf(weaker), 'u2', NOW)).toEqual({
+      role: 'editor',
+      orgRole: 'member',
+      expiresAt: NOW + HOUR,
+    })
+    const equal = projectWorld({ members: [{ userId: 'u2', role: 'editor' }], shares: [limited] })
+    expect(effectiveRole(equal, docOf(equal), 'u2', NOW)).toEqual({
+      role: 'editor',
+      orgRole: 'member',
+      expiresAt: null,
+    })
+    // 持ち主は、プロジェクトの役割より強い（持ち主のまま）。
+    const owner = projectWorld({ members: [{ userId: 'u1', role: 'manager' }] })
+    expect(effectiveRole(owner, docOf(owner), 'u1', NOW).role).toBe('owner')
+  })
+
+  test('while external sharing is off, a guest sees nothing in a project — items and folders alike', () => {
+    const facts = projectWorld({ external: false, members: [{ userId: 'u4', role: 'editor' }] })
+    expect(read(facts, session('u4'))).toMatchObject({ ok: false, status: 404, detail: 'external_sharing_off' })
+    for (const action of PROJECT_ACTIONS)
+      for (const folder of ['P', 'S', 'T'])
+        expect(decideFolder(facts, session('u4'), folder, action, NOW)).toMatchObject({
+          ok: false,
+          status: 404,
+          projectId: null,
+        })
+    // メンバーは変わらない。
+    const members = projectWorld({ external: false, members: [{ userId: 'u2', role: 'editor' }] })
+    expect(read(members, session('u2'))).toMatchObject({ ok: true, role: 'editor' })
+  })
+})
+
+describe('decideFolder — organize-only, shared and paused projects (SPEC_projects 5.3, 5.5, 9.1)', () => {
+  test('organize-only: any member does what folders allow today; shared-only actions are refused; a guest sees nothing', () => {
+    for (const project of [null, { sharedAt: null }]) {
+      const facts = projectWorld({ project, members: [{ userId: 'u2', role: 'manager' }] })
+      for (const folder of ['P', 'S', 'T']) {
+        expect(decideFolder(facts, session('u2'), folder, 'project.folder.create', NOW)).toMatchObject({
+          ok: true,
+          projectId: 'P',
+          projectState: 'organize',
+          projectRole: null,
+        })
+        expect(decideFolder(facts, session('u2'), folder, 'project.pins.manage', NOW)).toMatchObject({
+          ok: false,
+          status: 403,
+          detail: 'project_not_shared',
+        })
+        expect(decideFolder(facts, session('u4'), folder, 'project.read', NOW)).toMatchObject({
+          ok: false,
+          status: 404,
+        })
+      }
+    }
+  })
+
+  test('shared: the project role decides; without one, the folder does not exist — even for an org admin', () => {
+    const facts = projectWorld({
+      members: [
+        { userId: 'u1', role: 'viewer' },
+        { userId: 'u2', role: 'editor' },
+      ],
+    })
+    expect(decideFolder(facts, session('u1'), 'S', 'project.read', NOW)).toMatchObject({
+      ok: true,
+      projectState: 'shared',
+      projectRole: 'viewer',
+    })
+    expect(decideFolder(facts, session('u1'), 'S', 'project.folder.create', NOW)).toMatchObject({
+      ok: false,
+      status: 403,
+    })
+    expect(decideFolder(facts, session('u2'), 'S', 'project.folder.create', NOW).ok).toBe(true)
+    expect(decideFolder(facts, session('u2'), 'P', 'project.share', NOW)).toMatchObject({ ok: false, status: 403 })
+    // 答え（状態コードと本文）は、無いフォルダと同じ。
+    const missing = decideFolder(facts, session('u3'), 'missing', 'project.read', NOW)
+    if (missing.ok) throw new Error('a missing folder must be refused')
+    for (const action of PROJECT_ACTIONS.filter((a) => a !== 'project.manager.appoint')) {
+      const decision = decideFolder(facts, session('u3'), 'P', action, NOW)
+      expect(decision).toMatchObject({ ok: false, status: 404, projectId: null, projectRole: null })
+      if (!decision.ok) expect(folderDenyResponse(decision)).toEqual(folderDenyResponse(missing))
+    }
+  })
+
+  test('a guest member: reads and manages pins with their role, but not the member list, folders or adding items', () => {
+    const facts = projectWorld({ members: [{ userId: 'u4', role: 'editor' }] })
+    expect(decideFolder(facts, session('u4'), 'P', 'project.read', NOW).ok).toBe(true)
+    expect(decideFolder(facts, session('u4'), 'P', 'project.pins.manage', NOW).ok).toBe(true)
+    for (const action of ['project.members.read', 'project.items.add', 'project.folder.create'] as const)
+      expect(decideFolder(facts, session('u4'), 'P', action, NOW)).toMatchObject({
+        ok: false,
+        status: 403,
+        detail: 'guest_not_allowed',
+      })
+  })
+
+  test('appointing a manager: only an org admin (a member of the project or not), and only while the project has no manager', () => {
+    const none = projectWorld({ project: { hasManager: false } })
+    expect(decideFolder(none, session('u3'), 'P', 'project.manager.appoint', NOW).ok).toBe(true)
+    expect(decideFolder(none, session('u2'), 'P', 'project.manager.appoint', NOW)).toMatchObject({ status: 404 })
+    // 止まっていても決められる（できないと、だれも再開できない）。止まっている間は、役割が項目を開かない。
+    const pausedNone = projectWorld({ project: { hasManager: false, pausedAt: NOW - 1 } })
+    expect(decideFolder(pausedNone, session('u3'), 'P', 'project.manager.appoint', NOW)).toMatchObject({
+      ok: true,
+      projectState: 'paused',
+    })
+    const managed = projectWorld({ project: { hasManager: true } })
+    expect(decideFolder(managed, session('u3'), 'P', 'project.manager.appoint', NOW)).toMatchObject({
+      status: 404,
+      detail: 'project_has_manager',
+    })
+    // 管理者がメンバーでも、決められる（SPEC_projects v07 の 9.1。止まっている間も）。
+    for (const pausedAt of [null, NOW - 1]) {
+      const member = projectWorld({
+        project: { hasManager: false, pausedAt },
+        members: [{ userId: 'u3', role: 'viewer' }],
+      })
+      expect(decideFolder(member, session('u3'), 'P', 'project.manager.appoint', NOW)).toMatchObject({
+        ok: true,
+        projectRole: 'viewer',
+      })
+    }
+    // メンバーである管理者でも、管理の人が居るなら決められない（役割があるので 403）。
+    const memberManaged = projectWorld({ project: { hasManager: true }, members: [{ userId: 'u3', role: 'editor' }] })
+    expect(decideFolder(memberManaged, session('u3'), 'P', 'project.manager.appoint', NOW)).toMatchObject({
+      ok: false,
+      status: 403,
+      detail: 'project_has_manager',
+    })
+    // 管理者でないメンバーは、管理の人が居なくても決められない（役割があるので 403）。
+    const plainMember = projectWorld({ project: { hasManager: false }, members: [{ userId: 'u2', role: 'editor' }] })
+    expect(decideFolder(plainMember, session('u2'), 'P', 'project.manager.appoint', NOW)).toMatchObject({
+      ok: false,
+      status: 403,
+    })
+  })
+
+  test('paused: the role still counts, narrowing and reading pass, adding and widening answer 409 project_paused', () => {
+    const facts = projectWorld({ project: { pausedAt: NOW - 1 }, members: [{ userId: 'u2', role: 'manager' }] })
+    for (const action of ['project.read', 'project.members.read', 'project.narrow', 'project.items.remove'] as const)
+      expect(decideFolder(facts, session('u2'), 'P', action, NOW)).toMatchObject({ ok: true, projectState: 'paused' })
+    for (const action of [
+      'project.items.add',
+      'project.folder.create',
+      'project.widen',
+      'project.pins.manage',
+    ] as const) {
+      const decision = decideFolder(facts, session('u2'), 'S', action, NOW)
+      expect(decision).toMatchObject({ ok: false, outcome: 'project_paused', status: 409, projectRole: 'manager' })
+      if (!decision.ok) expect(folderDenyResponse(decision).status).toBe(409)
+    }
+    // 役割が足りない人には、止まっていることより先に、役割で断る。
+    const viewer = projectWorld({ project: { pausedAt: NOW - 1 }, members: [{ userId: 'u2', role: 'viewer' }] })
+    expect(decideFolder(viewer, session('u2'), 'P', 'project.widen', NOW)).toMatchObject({ ok: false, status: 403 })
+  })
+
+  test('a missing folder, an unknown person, a removed member', () => {
+    const facts = projectWorld({ members: [{ userId: 'u2', role: 'editor' }] })
+    expect(decideFolder(facts, session('u2'), 'nope', 'project.read', NOW)).toMatchObject({
+      status: 404,
+      detail: 'folder_missing',
+    })
+    expect(decideFolder(facts, session('stranger'), 'P', 'project.read', NOW)).toMatchObject({ status: 401 })
+    const removed = projectWorld({ members: [{ userId: 'u2', role: 'editor', removedAt: NOW - 1 }] })
+    expect(decideFolder(removed, session('u2'), 'P', 'project.read', NOW)).toMatchObject({ status: 404 })
   })
 })

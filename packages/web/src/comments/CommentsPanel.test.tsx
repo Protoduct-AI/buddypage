@@ -107,6 +107,8 @@ const setup = (fetcher: typeof fetch) => ({
   open: true,
   onClose: () => {},
   fetcher,
+  // 前は欄の既定が日本語だった（今は画面の言語。TI-2）。このテストは日本語の文で確かめる。
+  locale: 'ja' as const,
 })
 
 test('the panel is absent for viewers and public-link readers without fetching any comments', () => {

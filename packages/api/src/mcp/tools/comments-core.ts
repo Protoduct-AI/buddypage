@@ -174,9 +174,7 @@ export async function liveElementIds(ctx: ToolContext, artifactId: string): Prom
   const read = await readRoom(ctx.env, artifactId, { userId: ctx.caller.userId, kind: 'board' })
   if (!read.ok) return null
   const elements = (read as unknown as { elements?: { id?: unknown }[] }).elements
-  return Array.isArray(elements)
-    ? new Set(elements.flatMap((e) => (typeof e?.id === 'string' ? [e.id] : [])))
-    : null
+  return Array.isArray(elements) ? new Set(elements.flatMap((e) => (typeof e?.id === 'string' ? [e.id] : []))) : null
 }
 
 function threadOut(

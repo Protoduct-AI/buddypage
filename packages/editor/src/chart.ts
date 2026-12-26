@@ -193,7 +193,16 @@ const INK: Record<ChartTheme, { text: string; muted: string; grid: string; bg: s
 }
 /** 線の形（系列ごと）。 */
 const DASHES = ['', '6 4', '2 3', '10 3 2 3', '1 4', '8 6', '4 2 1 2', '12 4']
-const MARKERS = ['circle', 'square', 'triangle', 'diamond', 'cross', 'circle-open', 'square-open', 'triangle-open'] as const
+const MARKERS = [
+  'circle',
+  'square',
+  'triangle',
+  'diamond',
+  'cross',
+  'circle-open',
+  'square-open',
+  'triangle-open',
+] as const
 
 export interface ChartPicture {
   svg: string
@@ -228,13 +237,12 @@ function ticks(min: number, max: number, count = 5): number[] {
   return out
 }
 
-function patternDefs(theme: ChartTheme, n: number): string {
+function patternDefs(theme: ChartTheme, n: number, bg: string = INK[theme].bg, pre = ''): string {
   const colors = PALETTE[theme]
-  const bg = INK[theme].bg
   const parts: string[] = []
   for (let i = 0; i < n; i++) {
     const c = colors[i % colors.length]!
-    const id = `p${i}`
+    const id = `${pre}p${i}`
     // 0: 塗り。1〜: 模様（斜線・点・格子・横線・縦線・逆斜線・粗い点）。
     const body = [
       `<rect width="8" height="8" fill="${c}"/>`,
@@ -271,7 +279,8 @@ function marker(kind: (typeof MARKERS)[number], x: number, y: number, color: str
   }
 }
 
-const FONT = 'system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Hiragino Sans&quot;, &quot;Noto Sans JP&quot;, sans-serif'
+const FONT =
+  'system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Hiragino Sans&quot;, &quot;Noto Sans JP&quot;, sans-serif'
 
 /** 名前の幅の見積もり（全角は2つぶん）。 */
 const textWidth = (s: string, size: number) =>
@@ -290,15 +299,67 @@ const DEFAULT_WORDS: ChartWords = {
   noValue: '—',
 }
 
+/**
+ * 描き方の追加の指定（TJ-3。スライドの `<bp-chart>`）。**書かなければ、今までと1字も変わらない**（文書・型のスライドのグラフ）。
+ * 色は決まった値（`#rrggbb`）で渡す（SVG を絵として使う時に `var()` は解けないため）。形の合わない値は使わない（既定に戻す）。
+ */
+export interface ChartDrawOptions {
+  /** 絵の大きさ（px）。書くと、この大きさに合わせて描く（字の大きさも、大きさに合わせて変わる）。 */
+  size?: { width: number; height: number }
+  /** 文字・薄い文字・目盛りの線・地・強調の色（`#rrggbb`）。書いた分だけ替える。系列の色と模様は替えない（WCAG 1.4.1）。 */
+  ink?: Partial<Record<'text' | 'muted' | 'grid' | 'bg' | 'accent', string>>
+  /** 強調する項目の名前（1つ）。合う項目が無ければ何もしない。 */
+  highlight?: string
+  /** 値のラベルを、棒・点の上に出す（円は、もとから出している）。 */
+  values?: boolean
+  /** 模様の ID の頭（1つの文書に、グラフを並べて埋め込む時に、ID がぶつからないように）。`[a-z][a-z0-9-]*`、32 字まで。 */
+  idPrefix?: string
+}
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/
+/** 大きさを決めた時の、字の大きさの元にする大きさ（この大きさで、今の字の大きさになる）。 */
+const SIZED_BASE = { width: 480, height: 270 } as const
+/** 大きさの範囲（スライドの `<bp-chart>` の `w`・`h` と同じ。SPEC_slides_ext_v03 5.3）。 */
+export const CHART_SIZE = { minWidth: 80, maxWidth: 1280, minHeight: 60, maxHeight: 720 } as const
+
+const clampNum = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
 /** グラフを SVG にする。 */
-export function chartSvg(chart: ChartData, theme: ChartTheme = 'light', words: ChartWords = DEFAULT_WORDS): ChartPicture {
-  const ink = INK[theme]
+export function chartSvg(
+  chart: ChartData,
+  theme: ChartTheme = 'light',
+  words: ChartWords = DEFAULT_WORDS,
+  opts?: ChartDrawOptions,
+): ChartPicture {
+  const pick = (v: string | undefined, fallback: string) => (v !== undefined && HEX_COLOR.test(v) ? v : fallback)
+  const ink = {
+    text: pick(opts?.ink?.text, INK[theme].text),
+    muted: pick(opts?.ink?.muted, INK[theme].muted),
+    grid: pick(opts?.ink?.grid, INK[theme].grid),
+    bg: pick(opts?.ink?.bg, INK[theme].bg),
+  }
   const colors = PALETTE[theme]
-  const width = 640
+  const accent = pick(opts?.ink?.accent, colors[1]!)
+  const pre = opts?.idPrefix !== undefined && /^[a-z][a-z0-9-]{0,31}$/.test(opts.idPrefix) ? opts.idPrefix : ''
+  const showValues = opts?.values === true
+  const hi = opts?.highlight === undefined ? -1 : chart.categories.indexOf(opts.highlight)
+  // 大きさを決めた時: 中は「仮の大きさ」（W × H）で今までと同じ作りで描き、外の大きさに拡げる（字も同じ割合で拡がる）。
+  const sized = opts?.size
+    ? {
+        width: Math.round(clampNum(opts.size.width || 0, CHART_SIZE.minWidth, CHART_SIZE.maxWidth)),
+        height: Math.round(clampNum(opts.size.height || 0, CHART_SIZE.minHeight, CHART_SIZE.maxHeight)),
+      }
+    : null
+  const scale = sized
+    ? clampNum(Math.min(sized.width / SIZED_BASE.width, sized.height / SIZED_BASE.height), 0.75, 3)
+    : 1
+  const width = sized ? Number((sized.width / scale).toFixed(2)) : 640
+  const fixedH = sized ? Number((sized.height / scale).toFixed(2)) : null
   const titleH = chart.title ? 32 : 8
   const legendItems = chart.type === 'pie' ? [] : chart.series.map((s) => s.name)
   const parts: string[] = []
   let height = 360
+  const fill = (k: number) => `url(#${pre}p${k})`
 
   const table = {
     head: [chart.categoryLabel, ...chart.series.map((s) => s.name)],
@@ -317,52 +378,68 @@ export function chartSvg(chart: ChartData, theme: ChartTheme = 'light', words: C
     const items = chart.categories
       .map((name, i) => ({ name, value: values[i] ?? null, index: i }))
       .filter((x): x is { name: string; value: number; index: number } => x.value !== null)
-    height = Math.max(300, titleH + 40 + items.length * 22)
-    const cx = 170
+    height = fixedH ?? Math.max(300, titleH + 40 + items.length * 22)
+    const r = fixedH === null ? 120 : Math.max(20, Math.min((height - titleH - 24) / 2, (width - 32) * 0.28))
+    const cx = fixedH === null ? 170 : Number((24 + r).toFixed(2))
     const cy = titleH + (height - titleH) / 2
-    const r = 120
-    parts.push(patternDefs(theme, items.length))
+    const lx = fixedH === null ? 330 : Number((cx + r + 32).toFixed(2))
+    parts.push(patternDefs(theme, items.length, ink.bg, pre))
     let angle = -Math.PI / 2
     const labels: string[] = []
     items.forEach((item, k) => {
       const share = item.value / total
       const a2 = angle + share * Math.PI * 2
       const large = a2 - angle > Math.PI ? 1 : 0
-      const p = (a: number) => `${(cx + r * Math.cos(a)).toFixed(2)} ${(cy + r * Math.sin(a)).toFixed(2)}`
+      // 強調する切れは、外へ少しずらす。
+      const off = item.index === hi && items.length > 1 ? 10 : 0
+      const mid = (angle + a2) / 2
+      const ox = cx + off * Math.cos(mid)
+      const oy = cy + off * Math.sin(mid)
+      const p = (a: number) => `${(ox + r * Math.cos(a)).toFixed(2)} ${(oy + r * Math.sin(a)).toFixed(2)}`
       const d =
         items.length === 1
           ? `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`
-          : `M${cx} ${cy}L${p(angle)}A${r} ${r} 0 ${large} 1 ${p(a2)}Z`
-      parts.push(`<path d="${d}" fill="url(#p${k})" stroke="${ink.bg}" stroke-width="2"/>`)
+          : off
+            ? `M${ox.toFixed(2)} ${oy.toFixed(2)}L${p(angle)}A${r} ${r} 0 ${large} 1 ${p(a2)}Z`
+            : `M${cx} ${cy}L${p(angle)}A${r} ${r} 0 ${large} 1 ${p(a2)}Z`
+      parts.push(`<path d="${d}" fill="${fill(k)}" stroke="${ink.bg}" stroke-width="2"/>`)
       angle = a2
       const ly = titleH + 30 + k * 22
       const pct = `${(share * 100).toFixed(share < 0.1 ? 1 : 0)}%`
+      const bold = item.index === hi ? ' font-weight="700"' : ''
       labels.push(
-        `<rect x="330" y="${ly - 11}" width="14" height="14" rx="3" fill="url(#p${k})" stroke="${colors[k % colors.length]}"/>` +
-          `<text x="352" y="${ly}" fill="${ink.text}">${esc(clip(item.name, 28))}　${esc(pct)}（${esc(fmt(item.value))}）</text>`,
+        `<rect x="${lx}" y="${ly - 11}" width="14" height="14" rx="3" fill="${fill(k)}" stroke="${colors[k % colors.length]}"/>` +
+          `<text x="${lx + 22}" y="${ly}" fill="${ink.text}"${bold}>${esc(clip(item.name, 28))}　${esc(pct)}（${esc(fmt(item.value))}）</text>`,
       )
     })
     parts.push(`<g font-size="13" dominant-baseline="middle">${labels.join('')}</g>`)
   } else {
     const all = chart.series.flatMap((s) => s.values.filter((v): v is number => v !== null))
     const lo = Math.min(0, ...all)
-    const hi = Math.max(0, ...all)
-    const tk = ticks(lo, hi)
+    const hiV = Math.max(0, ...all)
+    const tk = ticks(lo, hiV)
     const yMin = tk[0]!
     const yMax = tk[tk.length - 1]!
     const legendRows = legendItems.length > 1 ? Math.ceil(legendItems.length / 4) : 0
     const left = 16 + Math.max(...tk.map((v) => textWidth(fmt(v), 12))) + 8
     const right = 16
-    const top = titleH + 12 + legendRows * 22
+    // 値のラベルを出す時は、上に1行ぶん空ける。
+    const top = titleH + 12 + legendRows * 22 + (showValues ? 14 : 0)
     const longest = Math.max(...chart.categories.map((c) => textWidth(clip(c, 16), 12)))
     const plotW = width - left - right
     const step = plotW / Math.max(1, chart.categories.length)
     const tilt = longest > step - 6
     const bottom = tilt ? Math.min(110, longest * 0.72 + 24) : 34
-    height = top + 240 + bottom
-    const plotH = 240
+    const plotH = fixedH === null ? 240 : Math.max(30, fixedH - top - bottom)
+    height = fixedH ?? top + 240 + bottom
     const y = (v: number) => top + plotH - ((v - yMin) / (yMax - yMin || 1)) * plotH
-    parts.push(patternDefs(theme, chart.series.length))
+    parts.push(patternDefs(theme, chart.series.length, ink.bg, pre))
+    // 強調する項目（棒が1系列の時は棒の色で。ほかは、その項目の帯を薄く敷く）。
+    const singleBar = chart.type === 'bar' && chart.series.length === 1
+    if (hi >= 0 && !singleBar)
+      parts.push(
+        `<rect x="${(left + step * hi).toFixed(2)}" y="${top}" width="${step.toFixed(2)}" height="${plotH}" fill="${ink.grid}" fill-opacity="0.5"/>`,
+      )
     // 格子と目盛り。
     for (const v of tk) {
       const yy = y(v).toFixed(2)
@@ -375,12 +452,15 @@ export function chartSvg(chart: ChartData, theme: ChartTheme = 'light', words: C
     chart.categories.forEach((c, i) => {
       const x = left + step * (i + 0.5)
       const name = esc(clip(c, 16))
+      const strong = i === hi ? ` font-weight="700"` : ''
+      const color = i === hi ? ink.text : ink.muted
       parts.push(
         tilt
-          ? `<text transform="translate(${x.toFixed(2)} ${top + plotH + 12}) rotate(-40)" text-anchor="end" fill="${ink.muted}" font-size="12">${name}</text>`
-          : `<text x="${x.toFixed(2)}" y="${top + plotH + 20}" text-anchor="middle" fill="${ink.muted}" font-size="12">${name}</text>`,
+          ? `<text transform="translate(${x.toFixed(2)} ${top + plotH + 12}) rotate(-40)" text-anchor="end" fill="${color}" font-size="12"${strong}>${name}</text>`
+          : `<text x="${x.toFixed(2)}" y="${top + plotH + 20}" text-anchor="middle" fill="${color}" font-size="12"${strong}>${name}</text>`,
       )
     })
+    const valueLabels: string[] = []
     if (chart.type === 'bar') {
       const n = chart.series.length
       const groupW = step * 0.72
@@ -392,9 +472,15 @@ export function chartSvg(chart: ChartData, theme: ChartTheme = 'light', words: C
           const y0 = y(Math.max(0, Math.min(v, yMax)))
           const y1 = y(Math.min(0, Math.max(v, yMin)))
           const h = Math.max(1, y1 - y0)
+          // 1系列の棒で強調がある時: 強調の棒は強調の色、ほかは薄い文字の色（線の色も同じ）。
+          const paint = singleBar && hi >= 0 ? (i === hi ? accent : ink.muted) : null
           parts.push(
-            `<rect x="${(x + 1).toFixed(2)}" y="${y0.toFixed(2)}" width="${Math.max(1, barW - 2).toFixed(2)}" height="${h.toFixed(2)}" rx="${Math.min(4, barW / 4).toFixed(2)}" fill="url(#p${k})" stroke="${colors[k % colors.length]}" stroke-width="1"/>`,
+            `<rect x="${(x + 1).toFixed(2)}" y="${y0.toFixed(2)}" width="${Math.max(1, barW - 2).toFixed(2)}" height="${h.toFixed(2)}" rx="${Math.min(4, barW / 4).toFixed(2)}" fill="${paint ?? fill(k)}" stroke="${paint ?? colors[k % colors.length]}" stroke-width="1"/>`,
           )
+          if (showValues)
+            valueLabels.push(
+              `<text x="${(x + barW / 2).toFixed(2)}" y="${(v < 0 ? y1 + 13 : y0 - 5).toFixed(2)}" text-anchor="middle" fill="${ink.text}" font-size="11"${i === hi ? ' font-weight="700"' : ''}>${esc(fmt(v))}</text>`,
+            )
         })
       })
     } else {
@@ -414,6 +500,10 @@ export function chartSvg(chart: ChartData, theme: ChartTheme = 'light', words: C
           d += `${pen ? 'L' : 'M'}${x} ${yy}`
           pen = true
           dots.push(marker(MARKERS[k % MARKERS.length]!, Number(x), Number(yy), color, ink.bg))
+          if (showValues)
+            valueLabels.push(
+              `<text x="${x}" y="${(Number(yy) - 9).toFixed(2)}" text-anchor="middle" fill="${ink.text}" font-size="11"${i === hi ? ' font-weight="700"' : ''}>${esc(fmt(v))}</text>`,
+            )
         })
         const dash = DASHES[k % DASHES.length]
         if (d)
@@ -423,6 +513,7 @@ export function chartSvg(chart: ChartData, theme: ChartTheme = 'light', words: C
         parts.push(...dots)
       })
     }
+    parts.push(...valueLabels)
     // 凡例（系列が2つ以上）。
     if (legendRows > 0) {
       const colW = (width - 32) / 4
@@ -432,7 +523,7 @@ export function chartSvg(chart: ChartData, theme: ChartTheme = 'light', words: C
         const color = colors[k % colors.length]!
         const swatch =
           chart.type === 'bar'
-            ? `<rect x="${lx}" y="${ly - 7}" width="14" height="14" rx="3" fill="url(#p${k})" stroke="${color}"/>`
+            ? `<rect x="${lx}" y="${ly - 7}" width="14" height="14" rx="3" fill="${fill(k)}" stroke="${color}"/>`
             : `<line x1="${lx - 2}" x2="${lx + 16}" y1="${ly}" y2="${ly}" stroke="${color}" stroke-width="2.4"${DASHES[k % DASHES.length] ? ` stroke-dasharray="${DASHES[k % DASHES.length]}"` : ''}/>${marker(MARKERS[k % MARKERS.length]!, lx + 7, ly, color, ink.bg)}`
         parts.push(
           `${swatch}<text x="${lx + 22}" y="${ly}" dominant-baseline="middle" fill="${ink.text}" font-size="12">${esc(clip(name, 18))}</text>`,
@@ -444,11 +535,17 @@ export function chartSvg(chart: ChartData, theme: ChartTheme = 'light', words: C
     ? `<text x="16" y="22" fill="${ink.text}" font-size="16" font-weight="600">${esc(chart.title)}</text>`
     : ''
   const alt = chartAlt(chart, words)
+  const vbH = Math.ceil(height)
+  const outW = sized ? sized.width : width
+  const outH = sized ? sized.height : vbH
+  // 大きさを決めた時は、仮の大きさの全体を見せる（小数のまま）。外の箱に行の隙間を作らないよう、block にする。
+  const viewBox = sized ? `0 0 ${width} ${fixedH}` : `0 0 ${width} ${vbH}`
+  const extra = sized ? ' style="display:block"' : ''
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${Math.ceil(height)}" viewBox="0 0 ${width} ${Math.ceil(height)}" role="img" font-family="${FONT}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="${viewBox}" role="img" font-family="${FONT}"${extra}>` +
     `<title>${esc(alt)}</title>` +
     `${title}${parts.join('')}</svg>`
-  return { svg, width, height: Math.ceil(height), alt, table }
+  return { svg, width: outW, height: outH, alt, table }
 }
 
 /** 代わりの文字（短く。全部の数は表で読める）。 */

@@ -13,7 +13,18 @@
 import { describe, expect, test } from 'bun:test'
 import { and, eq, sql } from 'drizzle-orm'
 import { listThreads } from '../db/comments'
-import { artifacts, auditLog, comments, orgMembers, orgs, users, versions } from '../db/schema'
+import {
+  artifacts,
+  auditLog,
+  comments,
+  orgMembers,
+  orgs,
+  projectInvitations,
+  projectMembers,
+  projects,
+  users,
+  versions,
+} from '../db/schema'
 import {
   seedApiKey,
   seedArtifact,
@@ -145,11 +156,20 @@ async function setup() {
   await db.run(
     sql`INSERT INTO "pins" ("user_id", "artifact_id", "created_at") VALUES (${alice.id}, ${carolDoc.id}, ${NOW})`,
   )
+  // 最後に開いた時刻（最近使ったもの）。文書は Carol のもので残るので、退会で消す。
+  await db.run(
+    sql`INSERT INTO "recent_opens" ("user_id", "artifact_id", "opened_at") VALUES (${alice.id}, ${carolDoc.id}, ${NOW})`,
+  )
   const carolComment = (await db.select().from(comments).where(eq(comments.threadId, thread)))[0]?.id as string
   await db.run(sql`INSERT INTO "comment_reactions" ("comment_id", "user_id", "emoji", "created_at")
     VALUES (${carolComment}, ${alice.id}, '👍', ${NOW})`)
   await db.run(sql`INSERT INTO "idempotency_keys" ("user_id", "operation", "key", "created_at", "expires_at")
     VALUES (${alice.id}, 'POST /api/artifacts', 'k1', ${NOW}, ${NOW + 1000})`)
+  // Alice のエージェントの、ほかの人の組織の文書へ上げる券（TD-6。文書は残るので、券は退会で消す）。
+  await db.run(sql`INSERT INTO "upload_tickets" ("id", "token_hash", "artifact_id", "actor_via", "actor_user_id",
+    "actor_credential_id", "requested_by", "content_hash", "size_bytes", "file_name", "expires_at", "created_at")
+    VALUES ('ut-alice', ${hex()}, ${carolDoc.id}, 'api_key', ${alice.id}, 'k-alice', ${alice.id}, ${hex()}, 10, 'a.pdf',
+    ${NOW + 1000}, ${NOW})`)
   await db.run(sql`INSERT INTO "notifications" ("id", "recipient_id", "type", "created_at")
     VALUES ('n-alice', ${alice.id}, 'agent.replied', ${NOW})`)
   // Carol への知らせで、した人が Alice（残す。ID だけ）。
@@ -282,8 +302,10 @@ describe('TK-5: the account is purged 30 days after the request, and nothing of 
       'oauth_grants',
       'oauth_consents',
       'pins',
+      'recent_opens',
       'comment_reactions',
       'idempotency_keys',
+      'upload_tickets',
       'notifications',
       'mail_outbox',
       'mail_blocks',
@@ -523,6 +545,24 @@ describe('TK-5: the account is purged 30 days after the request, and nothing of 
     expect(totalRemains(await remainsOf(t))).toBe(0)
   })
 
+  test('an upload ticket that names the person only as requested_by (another user is the actor) is counted and removed; tickets of others stay', async () => {
+    const t = await setup()
+    const ticket = (id: string, actor: string, requestedBy: string | null) =>
+      t.db.run(sql`INSERT INTO "upload_tickets" ("id", "token_hash", "artifact_id", "actor_via", "actor_user_id",
+        "actor_credential_id", "requested_by", "content_hash", "size_bytes", "file_name", "expires_at", "created_at")
+        VALUES (${id}, ${hex()}, ${t.carolDoc.id}, 'api_key', ${actor}, ${`k-${id}`}, ${requestedBy}, ${hex()}, 10,
+        'a.pdf', ${NOW + 1000}, ${NOW})`)
+    await ticket('ut-requested', t.carol.id, t.alice.id)
+    await ticket('ut-carol', t.carol.id, t.carol.id)
+    await t.request()
+    // 準備の券（ut-alice。Alice が出した）と、Alice が頼んだだけの券を数える。
+    expect((await remainsOf(t)).upload_tickets).toBe(2)
+    const report = await t.run()
+    expect(report).toMatchObject({ done: 1, partial: [], leftovers: 0 })
+    expect((await remainsOf(t)).upload_tickets).toBe(0)
+    expect(await t.db.all(sql`SELECT "id" FROM "upload_tickets" ORDER BY "id"`)).toEqual([{ id: 'ut-carol' }])
+  })
+
   test('without a provider delete in the slot, the purge finishes and reports it', async () => {
     const t = await setup()
     await t.request()
@@ -535,5 +575,49 @@ describe('TK-5: the account is purged 30 days after the request, and nothing of 
     expect(report).toMatchObject({ done: 1, externalUnsupported: 1, leftovers: 0 })
     const [row] = await t.db.select().from(users).where(eq(users.id, t.alice.id))
     expect(row?.externalId).toBe(`deleted:${t.alice.id}`)
+  })
+})
+
+describe('T3b: project members and project invitations of the person are purged and counted', () => {
+  test("Alice's project membership and the project invitations she sent or got are gone; Carol's project stays", async () => {
+    const t = await setup()
+    const project = await seedFolder(t.db, { orgId: t.t2, createdBy: t.carol.id })
+    await t.db
+      .insert(projects)
+      .values({ folderId: project, sharedAt: NOW, sharedBy: t.carol.id, createdAt: NOW, updatedAt: NOW })
+    await t.db.insert(projectMembers).values([
+      { projectId: project, userId: t.carol.id, role: 'manager', addedBy: t.carol.id, createdAt: NOW },
+      { projectId: project, userId: t.alice.id, role: 'editor', addedBy: t.carol.id, createdAt: NOW },
+    ])
+    const invite = (id: string, email: string, hash: string, invitedBy: string) => ({
+      id,
+      orgId: t.t2,
+      projectId: project,
+      role: 'viewer' as const,
+      email,
+      emailHash: hash,
+      tokenHash: hex(),
+      invitedBy,
+      createdAt: NOW,
+      expiresAt: NOW + 14 * 86_400_000,
+    })
+    await t.db
+      .insert(projectInvitations)
+      .values([
+        invite('pi-by-alice', 'friend@example.org', await emailHash('friend@example.org'), t.alice.id),
+        invite('pi-to-alice', 'alice@example.com', t.aliceHash, t.carol.id),
+      ])
+    expect((await t.request()).ok).toBe(true)
+    const before = await remainsOf(t)
+    expect(before.project_members).toBe(1)
+    expect(before.project_invitations).toBe(2)
+    await t.run()
+    const after = await remainsOf(t)
+    expect(after.project_members).toBe(0)
+    expect(after.project_invitations).toBe(0)
+    expect(totalRemains(after)).toBe(0)
+    expect((await t.db.select().from(projects).where(eq(projects.folderId, project))).length).toBe(1)
+    const left = await t.db.select().from(projectMembers).where(eq(projectMembers.projectId, project))
+    expect(left.map((m) => m.userId)).toEqual([t.carol.id])
   })
 })

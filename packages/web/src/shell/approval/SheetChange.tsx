@@ -170,7 +170,7 @@ export function SheetDetails({ view, change }: { view: ApprovalView; change: She
           sheetsOut: s.sheets_deleted,
         })}
         {(s.styles ?? 0) + (s.column_widths ?? 0) > 0
-          ? `・${t('approval.sheet.summaryLooks', { styles: s.styles ?? 0, widths: s.column_widths ?? 0 })}`
+          ? `${t('ui.separator')}${t('approval.sheet.summaryLooks', { styles: s.styles ?? 0, widths: s.column_widths ?? 0 })}`
           : null}
       </p>
       <h2 id="approval-details" className="text-small text-muted-foreground">

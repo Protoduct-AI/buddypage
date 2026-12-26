@@ -48,7 +48,8 @@ function Code({ text, slot, label }: { text: string; slot: string; label: string
   )
 }
 
-function Hunk({ hunk, index }: { hunk: PageHunk; index: number }) {
+/** 違う所1つ（スライドの HTML のソース・共通の CSS の下見も使う。TG-3）。 */
+export function Hunk({ hunk, index }: { hunk: PageHunk; index: number }) {
   const around =
     (hunk.clipped_before ? `${t('approval.page.clipped')}\n` : '') +
     hunk.context_before +
@@ -76,7 +77,7 @@ function Hunk({ hunk, index }: { hunk: PageHunk; index: number }) {
   )
 }
 
-const hasHidden = (hunks: readonly PageHunk[]) =>
+export const hasHidden = (hunks: readonly PageHunk[]) =>
   hunks.some((h) => [h.context_before, h.removed, h.added, h.context_after].some((s) => shownText(s).changed))
 
 export function PageDetails({ view, change }: { view: ApprovalView; change: PageChangeView }) {

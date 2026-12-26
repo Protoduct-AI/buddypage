@@ -6,6 +6,7 @@
 **Please do not open a public issue for a vulnerability.** Report it privately through GitHub's
 "Report a vulnerability" button on the repository's **Security** tab (private vulnerability reporting):
 <https://github.com/Protoduct-AI/buddypage/security/advisories/new>. We do not take reports by e-mail.
+Please write in English or Japanese.
 
 Please include:
 
@@ -29,6 +30,7 @@ For operators: if you suspect a leak, revoke keys and agent grants first, then r
 
 **弱い所は、公開の issue に書かないでください。** リポジトリの **Security** のタブの「Report a vulnerability」
 （GitHub の非公開の報告）から知らせてください: <https://github.com/Protoduct-AI/buddypage/security/advisories/new>。メールでは受けていません。
+英語か日本語で書いてください。
 
 書いてほしいこと:
 

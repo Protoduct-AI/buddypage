@@ -68,16 +68,17 @@ export interface DocScanPort {
   /** タブの一覧 `tabs` を使わない種類: 一覧の根とその値を、部屋にも書かせない。 */
   noTabsList?: boolean
   /**
-   * 文書の決まりの外の根を1つ、呼ぶ側の検査に任せる（スライドのマップ `slides`）。その根に入る項目（場所が分かったもの）は、
-   * 文書の決まりでは見ず、`check` を呼ぶ。`item` は、当てる前は更新の中の項目、保留の確かめでは文書の中の項目。
+   * 文書の決まりの外の根を、呼ぶ側の検査に任せる（スライドのマップ `slides`、HTML のスライドの根 `html:<ID>`・`deck`・
+   * `deck:css`。TG-2）。`owns` が真の根の直下に入る項目（場所が分かったもの）は、文書の決まりでは見ず、`check` を呼ぶ。
+   * `item` は、当てる前は更新の中の項目、保留の確かめでは文書の中の項目。
    */
   foreign?: {
-    root: string
+    owns: (root: string) => boolean
     /**
      * `content` は見る中身。当てる前は項目の中身そのもの。保留の確かめでは、まとめられた項目の、範囲の中の値1つずつ
      * （TF-1。範囲の外の受けた値で判定しない）。
      */
-    check: (item: Y.Item, key: string | null, content: Y.Item['content']) => string | null
+    check: (item: Y.Item, key: string | null, content: Y.Item['content'], root: string) => string | null
   }
 }
 
@@ -234,9 +235,9 @@ export function checkPlacedItem(
 
   if (parent.kind === 'root') {
     const name = parent.name
-    if (ctx.port?.foreign && name === ctx.port.foreign.root) {
+    if (ctx.port?.foreign?.owns(name)) {
       if (!ctx.item) return fail('doc.unknown-root')
-      const rule = ctx.port.foreign.check(ctx.item, key, content)
+      const rule = ctx.port.foreign.check(ctx.item, key, content, name)
       return rule === null ? OK : fail(rule)
     }
     if (name === TABS_ROOT) {

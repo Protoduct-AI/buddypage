@@ -276,4 +276,50 @@
     color: var(--ep-ink-muted);
     font-style: italic;
   }
+
+  /* 囲み（TE-4）: 印刷では地が出なくても分かるように、線と種類の名前で示す。 */
+  .export-print .ep-callout {
+    margin: 0 0 10pt;
+    padding: 6pt 10pt;
+    border: 1pt solid var(--ep-ink-sub);
+    border-radius: var(--radius-box);
+    background: var(--ep-wash);
+    break-inside: avoid;
+  }
+  .export-print .ep-callout > :last-child {
+    margin-bottom: 0;
+  }
+  .export-print .ep-callout-name {
+    margin: 0 0 4pt;
+    font-weight: 700;
+  }
+  .export-print .ep-caption {
+    margin: 4pt 0 0;
+    text-align: center;
+    color: var(--ep-ink-sub);
+    font-size: var(--ep-size-note);
+  }
+  /* 画像の横並び（TE-4）: 列の数の格子。切り抜かない。 */
+  .export-print .ep-gallery {
+    display: grid;
+    grid-template-columns: repeat(var(--ep-cols, 2), minmax(0, 1fr));
+    gap: 9pt;
+    align-items: start;
+    margin: 0 0 10pt;
+  }
+  .export-print .ep-gallery[data-cols="3"] {
+    --ep-cols: 3;
+  }
+  .export-print .ep-gallery[data-cols="4"] {
+    --ep-cols: 4;
+  }
+  .export-print .ep-gallery[data-cols="5"] {
+    --ep-cols: 5;
+  }
+  .export-print .ep-gallery[data-cols="6"] {
+    --ep-cols: 6;
+  }
+  .export-print .ep-gallery figure {
+    margin: 0;
+  }
 }

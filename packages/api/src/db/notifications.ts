@@ -59,6 +59,25 @@ export const NOTICE_TYPE = {
 export type NoticeType = (typeof NOTICE_TYPE)[keyof typeof NOTICE_TYPE]
 const NOTICE_TYPES: readonly NoticeType[] = Object.values(NOTICE_TYPE)
 
+/**
+ * プロジェクトの知らせ（T3b。SPEC_projects v08 の 5.1・5.5）。文書に結び付かないので `artifact_id` は空。`snippet` に、
+ * 組織とプロジェクトの ID と数だけを JSON で入れる（名前・題は入れない。読むときに、今も組織に居る人にだけ出す）。
+ *   project.paused         … 上限で、組織の共有のプロジェクトが止まった（組織ごとに1人1つ）
+ *   project.resumed        … 止まっていた共有が戻った（同じ）
+ *   project.items_returned … 共有に切り替えたプロジェクトから、自分の項目が直下へ戻された（持ち主へ）
+ * 今の一覧（`listNotices`）と読んでいない数には混ぜない（画面がまだ読めない形のため。口につなぐのは後の作業）。
+ * 上限（1人 100）・全部を既読・片づけには入れる。
+ */
+export const PROJECT_NOTICE_TYPE = {
+  paused: 'project.paused',
+  resumed: 'project.resumed',
+  itemsReturned: 'project.items_returned',
+} as const
+export type ProjectNoticeType = (typeof PROJECT_NOTICE_TYPE)[keyof typeof PROJECT_NOTICE_TYPE]
+const PROJECT_NOTICE_TYPES: readonly ProjectNoticeType[] = Object.values(PROJECT_NOTICE_TYPE)
+/** 上限・既読・片づけで扱う、行のある知らせの種類（room.damaged は入れない）。 */
+const STORED_NOTICE_TYPES: readonly string[] = [...NOTICE_TYPES, ...PROJECT_NOTICE_TYPES]
+
 export const NOTICE_LIMITS = {
   /** 1人あたりの数の上限（新しい順に残す）。 */
   perRecipient: 100,
@@ -119,7 +138,7 @@ export function trimStatement(db: DrizzleD1Database, recipientIs: SQL) {
       )`.as('rn'),
     })
     .from(notifications)
-    .where(and(recipientIs, inArray(notifications.type, [...NOTICE_TYPES])))
+    .where(and(recipientIs, inArray(notifications.type, [...STORED_NOTICE_TYPES])))
     .as('ranked')
   return db
     .delete(notifications)
@@ -459,7 +478,7 @@ export async function markAllNoticesRead(db: DrizzleD1Database, userId: string, 
       and(
         eq(notifications.recipientId, userId),
         isNull(notifications.readAt),
-        inArray(notifications.type, [...NOTICE_TYPES]),
+        inArray(notifications.type, [...STORED_NOTICE_TYPES]),
       ),
     )
 }
@@ -472,7 +491,7 @@ export async function sweepNotices(db: DrizzleD1Database, now: number): Promise<
     .delete(notifications)
     .where(
       and(
-        inArray(notifications.type, [...NOTICE_TYPES]),
+        inArray(notifications.type, [...STORED_NOTICE_TYPES]),
         or(
           lt(notifications.createdAt, anyBefore),
           and(isNotNull(notifications.readAt), lt(notifications.readAt, readBefore)),
@@ -480,4 +499,160 @@ export async function sweepNotices(db: DrizzleD1Database, now: number): Promise<
       ),
     )
   await sweepCommentSeen(db, now)
+}
+
+// ---------------------------------------------------------------------------------------------
+// プロジェクトの知らせ（T3b）
+// ---------------------------------------------------------------------------------------------
+
+/** 行の `snippet` の形（ID と数だけ）。 */
+interface ProjectNoticeData {
+  orgId: string
+  projectId?: string
+  /** 止まった・戻ったプロジェクトの数、または戻された項目の数。 */
+  count: number
+}
+
+/** 知らせの行を、相手の問い合わせ（列 `uid`）から足す文。相手ごとに1行（ID は SQL で作る）。 */
+function projectNoticeInsert(
+  db: DrizzleD1Database,
+  input: { type: ProjectNoticeType; data: ProjectNoticeData; actorUserId: string | null; now: number },
+  recipients: SQL,
+) {
+  const snippet = JSON.stringify(input.data)
+  return db.insert(notifications).select(sql`
+    SELECT lower(hex(randomblob(16))), r."uid", ${input.type}, ${input.actorUserId}, NULL, NULL, NULL, ${snippet}, NULL,
+      ${input.now}, NULL, NULL
+    FROM (${recipients}) r`)
+}
+
+/**
+ * 共有が止まった・戻った知らせ（SPEC_projects 5.5）。組織ごとに1人1つ: 相手は、組織の owner と、変わったプロジェクトの
+ * 外されていないメンバー（組織に今も居る人。ゲストも）。前の、読んでいない「止まった」「戻った」の知らせ（同じ組織）は
+ * 消してから足す（1人に1つ。やり直しても二重にしない）。`when` は「印が本当に変わる」条件（同じ batch の、印を書く文
+ * より前に置く）。
+ */
+export function projectStateNoticeStatements(
+  db: DrizzleD1Database,
+  input: { orgId: string; projectIds: readonly string[]; type: 'paused' | 'resumed'; now: number; when: SQL },
+): BatchItem<'sqlite'>[] {
+  const ids = JSON.stringify(input.projectIds)
+  const recipientsWhen = (when: SQL) => sql`
+    SELECT ro."user_id" AS "uid" FROM "org_members" ro JOIN "users" ru ON ru."id" = ro."user_id"
+    WHERE ro."org_id" = ${input.orgId} AND ro."role" = 'owner' AND ro."removed_at" IS NULL AND ru."is_active" = 1
+      AND ${when}
+    UNION
+    SELECT rp."user_id" AS "uid" FROM "project_members" rp
+    JOIN "org_members" rm ON rm."org_id" = ${input.orgId} AND rm."user_id" = rp."user_id" AND rm."removed_at" IS NULL
+    JOIN "users" rpu ON rpu."id" = rp."user_id" AND rpu."is_active" = 1
+    WHERE rp."removed_at" IS NULL AND rp."project_id" IN (SELECT "value" FROM json_each(${ids})) AND ${when}`
+  const recipients = recipientsWhen(input.when)
+  const sameOrg = and(
+    inArray(notifications.type, [PROJECT_NOTICE_TYPE.paused, PROJECT_NOTICE_TYPE.resumed]),
+    isNull(notifications.readAt),
+    sql`json_valid(${notifications.snippet}) AND json_extract(${notifications.snippet}, '$.orgId') = ${input.orgId}`,
+    sql`${notifications.recipientId} IN (SELECT "uid" FROM (${recipients}))`,
+  )
+  return [
+    db.delete(notifications).where(sameOrg),
+    projectNoticeInsert(
+      db,
+      {
+        type: input.type === 'paused' ? PROJECT_NOTICE_TYPE.paused : PROJECT_NOTICE_TYPE.resumed,
+        data: { orgId: input.orgId, count: input.projectIds.length },
+        actorUserId: null,
+        now: input.now,
+      },
+      recipients,
+    ),
+    // 上限の手入れは、印を書いた後に置かれるので、条件なしの相手で（多めに手入れしても害は無い）。
+    trimStatement(db, sql`${notifications.recipientId} IN (SELECT "uid" FROM (${recipientsWhen(sql`1`)}))`),
+  ]
+}
+
+/**
+ * 共有に切り替えたとき、ほかの人の項目を直下へ戻した知らせ（持ち主へ。SPEC_projects 5.1）。`owners` は、持ち主ごとの戻した
+ * 数（ごみ箱の中の項目は数えない）。`when` は「切り替えが入る」条件。
+ */
+export function itemsReturnedNoticeStatements(
+  db: DrizzleD1Database,
+  input: {
+    orgId: string
+    projectId: string
+    actorUserId: string
+    owners: ReadonlyMap<string, number>
+    now: number
+    when: SQL
+  },
+): BatchItem<'sqlite'>[] {
+  const out: BatchItem<'sqlite'>[] = []
+  for (const [ownerId, count] of input.owners) {
+    if (count <= 0) continue
+    out.push(
+      projectNoticeInsert(
+        db,
+        {
+          type: PROJECT_NOTICE_TYPE.itemsReturned,
+          data: { orgId: input.orgId, projectId: input.projectId, count },
+          actorUserId: input.actorUserId,
+          now: input.now,
+        },
+        sql`SELECT ${ownerId} AS "uid" WHERE ${input.when}`,
+      ),
+    )
+  }
+  if (out.length > 0) {
+    out.push(trimStatement(db, inArray(notifications.recipientId, [...input.owners.keys()])))
+  }
+  return out
+}
+
+/** プロジェクトの知らせの1件（中身は入れない。組織とプロジェクトの ID と数だけ）。 */
+export interface ProjectNoticeView {
+  id: string
+  type: ProjectNoticeType
+  createdAt: number
+  read: boolean
+  orgId: string
+  projectId: string | null
+  count: number
+}
+
+/**
+ * 自分あてのプロジェクトの知らせ（新しい順）。今もその組織に居る（外されていない）ときだけ出す。口につなぐのは後の作業
+ * （今の `GET /api/notifications` には混ぜない）。
+ */
+export async function listProjectNotices(db: DrizzleD1Database, userId: string): Promise<ProjectNoticeView[]> {
+  const rows = await db
+    .select({
+      id: notifications.id,
+      type: notifications.type,
+      createdAt: notifications.createdAt,
+      readAt: notifications.readAt,
+      snippet: notifications.snippet,
+    })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.recipientId, userId),
+        inArray(notifications.type, [...PROJECT_NOTICE_TYPES]),
+        sql`json_valid(${notifications.snippet})`,
+        sql`EXISTS (SELECT 1 FROM ${orgMembers} WHERE ${orgMembers.userId} = ${userId}
+          AND ${orgMembers.orgId} = json_extract(${notifications.snippet}, '$.orgId') AND ${orgMembers.removedAt} IS NULL)`,
+      ),
+    )
+    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .limit(NOTICE_LIMITS.listMax)
+  return rows.map((r) => {
+    const data = JSON.parse(r.snippet ?? '{}') as Partial<ProjectNoticeData>
+    return {
+      id: r.id,
+      type: r.type as ProjectNoticeType,
+      createdAt: r.createdAt,
+      read: r.readAt !== null,
+      orgId: String(data.orgId ?? ''),
+      projectId: typeof data.projectId === 'string' ? data.projectId : null,
+      count: Number(data.count ?? 0),
+    }
+  })
 }

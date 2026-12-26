@@ -27,7 +27,10 @@
     "WRITE_FREEZE": "0",
     // 中身の Worker（packages/content）のオリジン。置かないときは、この行を消す（文書の図は文のまま出る）。
     "CONTENT_ORIGIN": "REPLACE_WITH_CONTENT_ORIGIN",
-    "MAIL_PROVIDER": "none"
+    "MAIL_PROVIDER": "none",
+    // プロジェクト（共有の画面と口）の切り替え。新しく置く配置は "on"。"off" にするか行を消すと、プロジェクトの画面と口を出さない
+    // （コードの既定は off。前の版で置いた配置は、上げても `bun run setup`・`bun run upgrade` が足さない。docs/self-host.md の 7e、docs/upgrade.md）。
+    "PROJECTS_MODE": "on"
     // 組織の上限（TC-4。置かなければ上限なし）。置くときは、ここに "LIMIT_ARTIFACTS": "5000" などを足す
     // （名前の一覧は docs/self-host.md の 7d。bun run setup の流し直しでも消えない）。
   },

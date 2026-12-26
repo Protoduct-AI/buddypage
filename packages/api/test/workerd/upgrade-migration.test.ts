@@ -116,7 +116,7 @@ describe('TO-5 on a real local D1: the migrations after the baseline keep the ba
   }, 180_000)
 
   test('the sample fills every table of the baseline (one row or more each)', () => {
-    expect(before.tables.length).toBeGreaterThanOrEqual(29)
+    expect(before.tables.length).toBeGreaterThanOrEqual(30)
     expect(Object.entries(before.counts).filter(([, n]) => n === 0)).toEqual([])
   })
 

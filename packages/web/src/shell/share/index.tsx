@@ -20,6 +20,7 @@ import type { ShareRole } from '@app/shared'
 import { SHARE_ROLES } from '@app/shared'
 import { Building2, Check, ChevronDown, Copy, Globe, Link2, UserPlus, Users, X } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { NameNudge } from '@/components/display-name'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -50,6 +51,7 @@ import {
   type VersionChoice,
   type VersionSummary,
 } from './api'
+import { settleRoom } from '@/lib/room-settle'
 
 type Audience = 'people' | 'org' | 'link'
 type Expiry = 'none' | '1d' | '7d' | '30d'
@@ -246,6 +248,8 @@ export function SharePanel({ headingId, artifact, me, onClose, onChanged }: Shar
         }
       />
 
+      <NameNudge />
+
       {inviteBox ? (
         <InviteLinkBox
           who={inviteBox.who}
@@ -398,7 +402,13 @@ export function SharePanel({ headingId, artifact, me, onClose, onChanged }: Shar
               link={link}
               showRemake={!newLink}
               disabled={busy}
-              onVersion={(version) => run((metaRev) => shareApi.change(link.id, metaRev, { version }))}
+              onVersion={(version) =>
+                // TY-1 の S4: 「今」に替えると、今の中身を写す。送り切って、部屋が受け取るのを待ってから（上限 3 秒）。
+                run(async (metaRev) => {
+                  await settleRoom(artifact.id)
+                  return shareApi.change(link.id, metaRev, { version })
+                })
+              }
               onExpiry={(expiry) =>
                 run((metaRev) =>
                   shareApi.change(link.id, metaRev, { expiresAt: expiry === 'none' ? null : expiryAt(expiry) }),
@@ -460,11 +470,12 @@ function AddPerson({
   }
   return (
     <form onSubmit={(event) => void submit(event)} className="grid grid-cols-1 gap-2">
-      <div className="flex items-center gap-2">
+      {/* 狭い画面や長い言葉（SPEC_i18n_v01 の V3）で、メールの欄が潰れるなら、「足す」を次の行へ送る。 */}
+      <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={inputId} className="sr-only">
           {t('share.addLabel')}
         </label>
-        <div className="flex h-(--size-hit-main) min-w-0 flex-1 items-center gap-2 rounded-(--radius-input) border border-(--color-line-input) bg-(--color-bg-paper) px-3 has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-solid has-focus-visible:outline-(--color-focus)">
+        <div className="flex h-(--size-hit-main) min-w-48 flex-1 items-center gap-2 rounded-(--radius-input) border border-(--color-line-input) bg-(--color-bg-paper) px-3 has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-solid has-focus-visible:outline-(--color-focus)">
           <UserPlus aria-hidden="true" className="size-4 flex-none text-(--color-text-sub)" />
           <input
             id={inputId}
@@ -562,7 +573,17 @@ function ExpiryItems({ expiresAt, onExpiry }: { expiresAt: string | null; onExpi
 const safeAppeal = (href: unknown): string | null =>
   typeof href === 'string' && /^(https:\/\/|mailto:)[^\s<>"'`]+$/.test(href) ? href : null
 
-const HOLD_REASONS = ['spam', 'phishing', 'malware', 'sexual', 'violence', 'harassment', 'illegal', 'copyright', 'other'] as const
+const HOLD_REASONS = [
+  'spam',
+  'phishing',
+  'malware',
+  'sexual',
+  'violence',
+  'harassment',
+  'illegal',
+  'copyright',
+  'other',
+] as const
 
 /** 運営の止めの知らせ（TK-4。止められた人＝持ち主に、理由と申し立ての宛先を出す。SPEC 7.4）。 */
 export function HoldBox({ hold }: { hold: HoldNotice }) {

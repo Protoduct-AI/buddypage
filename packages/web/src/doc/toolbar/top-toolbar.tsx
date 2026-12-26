@@ -2,7 +2,10 @@
 // 並び: 元に戻す・やり直す ｜ 文字のスタイル（本文・見出し）｜ 太字・斜体・取り消し線・コード ｜ 箇条書き・番号つき・
 // チェックリスト ｜ リンク・表 ｜ そのほか（引用、コードのかたまり、区切り線）。
 // 画像（T2a-7）は、リンク・表の並び。上げられるとき（`onImage` がある）だけ出す。
+// 囲み（TE-3）は、表の後ろ。種類（5種）・引用にする・囲みを外す。囲みの頭を押したときにも開く（`callout.open`）。
+// 「画像の並び」（TE-3）は、そのほかのメニュー（画像をいくつか選んで、横並びで入れる）。
 // 見本から外したもの（SPEC v04 4.2 の決まり5「まだ無いボタンは出さない」）: 下線（文書の決まりに無い）、「AI に頼む」（段4）。
+import { CALLOUT_KINDS } from '@app/editor'
 import type { DocEditor, EditorCommand, HeadingLevel } from '@app/editor/browser'
 import {
   Bold,
@@ -11,13 +14,18 @@ import {
   Ellipsis,
   ImagePlus,
   Images,
+  Info,
   Italic,
+  Lightbulb,
   List,
   ListChecks,
   ListOrdered,
+  MessageSquareWarning,
+  OctagonAlert,
   Redo2,
   Strikethrough,
   Table,
+  TriangleAlert,
   Undo2,
 } from 'lucide-react'
 import { useRef } from 'react'
@@ -35,7 +43,7 @@ import {
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { LinkPopover } from './link-popover'
-import { closeToEditor, ToolButton, ToolSeparator, toolLook } from './parts'
+import { barLook, closeToEditor, ToolButton, ToolSeparator, toolLook } from './parts'
 import type { Roving } from './roving'
 
 /** 帯に出す見出しの段（文書は 1〜6 を持てる。帯から作るのは 1〜3）。 */
@@ -52,7 +60,20 @@ export interface ToolbarProps {
   onImage?: () => void
   /** 画像の一覧（T2b-5）。 */
   onImages?: () => void
+  /** 画像をいくつか選んで横並びで入れる（TE-3）。無ければ、メニューに出さない。 */
+  onImageRow?: () => void
+  /** 囲みのメニューの開け閉め（TE-3。囲みの頭を押すと開くため、外が持つ）。 */
+  callout: { open: boolean; onOpenChange(open: boolean): void }
 }
+
+/** 囲みの種類の絵（飾り。名前と一緒に出す）。 */
+const CALLOUT_ICONS = {
+  note: Info,
+  tip: Lightbulb,
+  important: MessageSquareWarning,
+  warning: TriangleAlert,
+  caution: OctagonAlert,
+} as const
 
 /** 今の段落の種類（帯の「文字のスタイル」に出す名前と、選ばれている値）。 */
 export function currentStyle(editor: DocEditor): { value: string; name: string } {
@@ -64,7 +85,18 @@ export function currentStyle(editor: DocEditor): { value: string; name: string }
   return { value: 'p', name: t('toolbar.style.paragraph') }
 }
 
-export function TopToolbar({ editor, roving, barRef, hintId, showLabels, link, onImage, onImages }: ToolbarProps) {
+export function TopToolbar({
+  editor,
+  roving,
+  barRef,
+  hintId,
+  showLabels,
+  link,
+  onImage,
+  onImages,
+  onImageRow,
+  callout,
+}: ToolbarProps) {
   // メニューは、焦点を閉じ込めない形（modal でない）。閉じる動きの間に人が動いた焦点を、引き戻さないため。
   // メニューで操作を選んだら、閉じた後は本文へ（Radix の既定はメニューのボタンへ戻す。Esc でやめたときは既定のまま）。
   const chose = useRef(false)
@@ -89,6 +121,7 @@ export function TopToolbar({ editor, roving, barRef, hintId, showLabels, link, o
   })
   const style = currentStyle(editor)
   const inTable = editor.isActive({ type: 'table' })
+  const calloutKind = editor.calloutKind()
   const tableOps = [
     'addRowBefore',
     'addRowAfter',
@@ -109,7 +142,7 @@ export function TopToolbar({ editor, roving, barRef, hintId, showLabels, link, o
       data-testid="doc-toolbar"
       onKeyDown={roving.onKeyDown}
       onFocus={roving.onFocus}
-      className="flex min-w-0 flex-wrap items-center justify-center gap-0.5 rounded-(--radius-bar) border border-(--color-line-btn) bg-(--color-bg-sunken) p-1"
+      className={barLook}
     >
       <ToolButton
         tool="undo"
@@ -250,6 +283,64 @@ export function TopToolbar({ editor, roving, barRef, hintId, showLabels, link, o
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+      <DropdownMenu modal={false} open={callout.open} onOpenChange={callout.onOpenChange}>
+        <DropdownMenuTrigger asChild>
+          <ToolButton
+            tool="callout"
+            label={t('toolbar.callout')}
+            showLabel={showLabels}
+            pressed={calloutKind !== null}
+            aria-haspopup="menu"
+          >
+            <Info aria-hidden="true" />
+          </ToolButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="min-w-52 p-1.5"
+          data-testid="callout-menu"
+          onCloseAutoFocus={closeFocus}
+        >
+          <DropdownMenuRadioGroup
+            value={calloutKind ?? ''}
+            onValueChange={(kind) => {
+              if (kind === calloutKind) {
+                chose.current = true
+                return
+              }
+              runFromMenu({ type: 'setCallout', kind })
+            }}
+          >
+            {CALLOUT_KINDS.map((kind) => {
+              const Icon = CALLOUT_ICONS[kind]
+              return (
+                <DropdownMenuRadioItem
+                  key={kind}
+                  value={kind}
+                  disabled={kind !== calloutKind && !editor.can({ type: 'setCallout', kind })}
+                  className="gap-2"
+                >
+                  <Icon aria-hidden="true" className="doc-callout-menu-icon" data-callout={kind} />
+                  {t(`doc.callout.${kind}`)}
+                </DropdownMenuRadioItem>
+              )
+            })}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            disabled={!editor.can({ type: 'calloutToQuote' })}
+            onSelect={() => runFromMenu({ type: 'calloutToQuote' })}
+          >
+            {t('toolbar.callout.toQuote')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!editor.can({ type: 'unsetCallout' })}
+            onSelect={() => runFromMenu({ type: 'unsetCallout' })}
+          >
+            {t('toolbar.callout.remove')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {onImage ? (
         <ToolButton
           tool="image"
@@ -301,6 +392,19 @@ export function TopToolbar({ editor, roving, barRef, hintId, showLabels, link, o
           >
             {t('toolbar.horizontalRule')}
           </DropdownMenuItem>
+          {onImageRow ? (
+            <DropdownMenuItem
+              // 表のセルには並びを置けない（縦に積むだけになる）ので、押せなくする。
+              disabled={inTable || !editor.can({ type: 'insertImage', attachment: '0'.repeat(32) })}
+              onSelect={() => {
+                // 画像を選ぶ窓は、メニューが閉じてから開く（焦点の取り合いをしない）。
+                chose.current = true
+                setTimeout(onImageRow, 0)
+              }}
+            >
+              {t('toolbar.imageRow')}
+            </DropdownMenuItem>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

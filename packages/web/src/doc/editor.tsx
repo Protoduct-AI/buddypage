@@ -7,7 +7,7 @@
 // - 大きい文書（SPEC v05 の条件 d）: 2 MiB か 5,000 ブロックを超えると、読むだけで開き、「編集する」を押してから編集する。
 //   見えていないブロックの配置は CSS で省く（editor.css）。作るのは描いた後（読み込み中を先に出す）。
 // - 入れ子の深さ（32）を超える編集は、エディターが通さない（@app/editor）。
-import { listTabs, tabBody, tabsArray } from '@app/editor'
+import { isCalloutKind, listTabs, tabBody, tabsArray } from '@app/editor'
 import { type CaretPeer, createDocEditor, type DocEditor } from '@app/editor/browser'
 import { LIMITS } from '@app/shared'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
@@ -44,6 +44,7 @@ import {
 } from './images'
 import { ImageList } from './image-list'
 import { DocTools } from './toolbar'
+import { LinkTap } from './toolbar/link-tap'
 import { DocMentionPicker, NAMES_REFRESH_MS, useChipNames } from './chips'
 
 /** テストが、画面のエディターを受け取る口（本体では何もしない）。 */
@@ -196,6 +197,8 @@ export function DocBody({
   const [tooBig, setTooBig] = useState(false)
   const hintId = useId()
   const fileRef = useRef<HTMLInputElement>(null)
+  // 画像を選ぶ窓を「画像の並び」から開いたか（TE-3）。窓を開く道具ごとに決め直す。
+  const rowPickRef = useRef(false)
   const editorRef = useRef<DocEditor | null>(null)
   editorRef.current = editor
   const artifactRef = useRef(artifactId)
@@ -205,9 +208,14 @@ export function DocBody({
   const chipOptions = chipNames.options
 
   // 画像を上げて、今のカーソルの所に入れる（T2a-7）。1つずつ上げ、進み具合と断られた理由を知らせる。
-  const addImages = useCallback(async (files: File[]) => {
+  // 何枚かまとめて選んだときは、最初のカーソルの所（ブロックの ID）を覚えて、選んだ順に続けて並べる。上げている間に
+  // 人が打っても、ほかの人の変更が届いても、ずれない。上げられなかった1枚は飛ばして詰める（2026-12-06 の直し）。
+  // 「画像の並び」（TE-3）で選んだときは、入れ終わった後に、入れた画像を横並びにまとめる（2枚以上入ったとき）。
+  const addImages = useCallback(async (files: File[], asRow = false) => {
     const target = artifactRef.current
     if (!target) return
+    let spot = editorRef.current?.imageSpot() ?? null
+    const inserted: string[] = []
     for (const file of files) {
       const problem = checkImageFile(file)
       if (problem) {
@@ -220,7 +228,10 @@ export function DocBody({
           toast.loading(t('doc.image.uploading', { percent }), { id }),
         )
         const ed = editorRef.current
-        if (ed?.run({ type: 'insertImage', attachment: up.id, alt: altFromName(file.name) })) {
+        const next = ed ? ed.insertImageAt(spot, up.id, altFromName(file.name)) : null
+        if (next) {
+          spot = next
+          if (next.block) inserted.push(next.block)
           // T2b-5: 新しく上げた画像なら、すぐに取り消せる（本文から外し、部屋が受けた後に、上げた画像も取り消す）。
           // 前からこの文書にあった画像（同じ中身）は、ほかの所で使っているかもしれないので、取り消しを出さない。
           if (up.created) {
@@ -239,6 +250,7 @@ export function DocBody({
         )
       }
     }
+    if (asRow && inserted.length >= 2) editorRef.current?.run({ type: 'wrapGallery', blocks: inserted })
   }, [])
   // 上げた直後の取り消し（T2b-5）: 本文から外す → 画像を取り消す。取り消せなければ、理由を出す（本文から外したのは、
   // 取り消しの履歴で戻せる）。
@@ -276,7 +288,12 @@ export function DocBody({
         editable: editableRef.current && !big,
         label: tabLabelRef.current ? t('doc.body.labelTab', { tab: tabLabelRef.current }) : t('doc.body.label'),
         // エディターの中の部品の読み上げの名前も、画面の言葉で渡す（無いと Tiptap の英語のまま）。
-        labels: { checkbox: checkboxLabel },
+        labels: {
+          checkbox: checkboxLabel,
+          callout: (kind) => (isCalloutKind(kind) ? t(`doc.callout.${kind}`) : kind),
+          convertQuote: (kind) =>
+            t('doc.callout.convert', { kind: isCalloutKind(kind) ? t(`doc.callout.${kind}`) : kind }),
+        },
         caret,
         maxChangeBytes: MAX_CHANGE_BYTES,
         // 画像の URL は、その文書の添付の経路だけ（T2a-7）。文書の中の値は ID だけ。
@@ -396,7 +413,8 @@ export function DocBody({
 
   if (!tabId) return <RoomLoading variant="doc" />
   return (
-    <div className="grid gap-4">
+    // 列は minmax(0, 1fr)（grid-cols-1）。長い行のコードで本文が広がらない（2026-12-07）。
+    <div className="grid grid-cols-1 gap-4">
       {large && canType && !unlocked ? (
         <div
           role="status"
@@ -449,9 +467,26 @@ export function DocBody({
         showLabels={toolbarLabels}
         onComment={commentWrite ? startComment : undefined}
         commentKey={commentKey}
-        onImage={artifactId ? () => fileRef.current?.click() : undefined}
+        onImage={
+          artifactId
+            ? () => {
+                rowPickRef.current = false
+                fileRef.current?.click()
+              }
+            : undefined
+        }
+        onImageRow={
+          artifactId
+            ? () => {
+                rowPickRef.current = true
+                fileRef.current?.click()
+              }
+            : undefined
+        }
         onImages={artifactId ? () => setImagesOpen(true) : undefined}
       />
+      {/* スマホでリンクを押したときの吹き出し（2026-12-11。打てるときだけ。読むだけのときはブラウザーがそのまま開く）。 */}
+      {editor && editable ? <LinkTap editor={editor} host={hostRef.current} /> : null}
       {artifactId && editable && editor ? (
         <DocMentionPicker editor={editor} artifactId={artifactId} keyHandler={chipNames.keyHandler} />
       ) : null}
@@ -470,7 +505,9 @@ export function DocBody({
           onChange={(e) => {
             const files = Array.from(e.currentTarget.files ?? [])
             e.currentTarget.value = ''
-            if (files.length > 0) void addImages(files)
+            const asRow = rowPickRef.current
+            rowPickRef.current = false
+            if (files.length > 0) void addImages(files, asRow)
           }}
         />
       ) : null}

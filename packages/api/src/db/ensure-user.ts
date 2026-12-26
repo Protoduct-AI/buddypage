@@ -103,13 +103,18 @@ export type EnsureUserOptions =
       /**
        * 申し込みの門（TK-7。auth/person.ts が、差し込んだ門があるときだけ渡す）。**まだ利用者の行が無い人のときだけ**、
        * 書く前に1回呼ぶ。`admit: false` なら、何も書かずに `not_admitted`。`unavailable` なら、何も書かずに
-       * `admission_unavailable`。入れるときに `verifiedEmail` があれば、それを新しい行のメールにする。
+       * `admission_unavailable`。`limited` なら、何も書かずに `signup_limited`（登録が多すぎる。TU-6）。
+       * 入れるときに `verifiedEmail` があれば、それを新しい行のメールにする。
        */
       admitNew?: () => Promise<AdmitNew>
     })
 
 /** 申し込みの門の答え（`admitNew`）。 */
-export type AdmitNew = { admit: true; verifiedEmail: string | null } | { admit: false } | { unavailable: true }
+export type AdmitNew =
+  | { admit: true; verifiedEmail: string | null }
+  | { admit: false }
+  | { limited: true }
+  | { unavailable: true }
 
 export interface EnsuredUser {
   user: UserIdentity
@@ -147,6 +152,8 @@ export type EnsureUserResult =
   | { ok: false; reason: 'write_frozen' }
   /** 申し込みの門（`admitNew`）が、まだ居ない人を入れなかった。**何も書いていない**。呼ぶ側は 403 で断る。 */
   | { ok: false; reason: 'not_admitted' }
+  /** 申し込みの門が、登録が多すぎるので今は入れなかった（TU-6）。**何も書いていない**。呼ぶ側は 429 で断る。 */
+  | { ok: false; reason: 'signup_limited' }
   /** 申し込みの門が、確かめられなかった。**何も書いていない**。呼ぶ側は 503 で断る。 */
   | { ok: false; reason: 'admission_unavailable' }
 
@@ -283,6 +290,7 @@ export async function ensureUser(
   if (found === undefined && options.orgMode === 'personal' && options.admitNew) {
     const answer = await options.admitNew()
     if ('unavailable' in answer) return { ok: false, reason: 'admission_unavailable' }
+    if ('limited' in answer) return { ok: false, reason: 'signup_limited' }
     if (!answer.admit) return { ok: false, reason: 'not_admitted' }
     email = normalizeEmail(answer.verifiedEmail) ?? email
   }

@@ -93,6 +93,18 @@ describe('migrations on a real local D1', () => {
     expect(migrationOutput).toContain('0015_team_orgs.sql')
     // 0016: 退会（account_deletions と users.deleted_at。TK-5。表と列を足すだけ）。
     expect(migrationOutput).toContain('0016_account_deletion.sql')
+    // 0017: メールの言語（mail_outbox.locale_v2 と、前からいる人の空のメールの言語を ja に。TI-5）。
+    expect(migrationOutput).toContain('0017_mail_locale.sql')
+    // 0018: 一覧のカードの下見（artifact_previews。TH-2。表を足すだけ）。
+    expect(migrationOutput).toContain('0018_artifact_previews.sql')
+    // 0019: 招待メールの全体の数を数える索引（mail_outbox_purpose_created。TU-3。索引を足すだけ）。
+    expect(migrationOutput).toContain('0019_mail_outbox_purpose.sql')
+    // 0020: エージェントの上げる券（upload_tickets。TD-6。表を足すだけ）。
+    expect(migrationOutput).toContain('0020_upload_tickets.sql')
+    // 0021: 最後に開いた時刻（recent_opens。左のメニューの「最近使ったもの」。表を足すだけ）。
+    expect(migrationOutput).toContain('0021_recent_opens.sql')
+    // 0022: プロジェクト（projects・project_members・project_pins・project_invitations と folders.project_id の写し）。
+    expect(migrationOutput).toContain('0022_projects.sql')
     const schema = await run<{ tables: string[]; triggers: string[]; indexes: number; applied: string[] }>('schema')
     expect(schema.applied).toEqual([
       '0000_tables.sql',
@@ -112,8 +124,19 @@ describe('migrations on a real local D1', () => {
       '0014_email_checked.sql',
       '0015_team_orgs.sql',
       '0016_account_deletion.sql',
+      '0017_mail_locale.sql',
+      '0018_artifact_previews.sql',
+      '0019_mail_outbox_purpose.sql',
+      '0020_upload_tickets.sql',
+      '0021_recent_opens.sql',
+      '0022_projects.sql',
     ])
-    expect(schema.tables).toHaveLength(30)
+    expect(schema.tables).toHaveLength(37)
+    expect(schema.tables).toContain('recent_opens')
+    expect(schema.tables).toContain('projects')
+    expect(schema.tables).toContain('project_invitations')
+    expect(schema.tables).toContain('artifact_previews')
+    expect(schema.tables).toContain('upload_tickets')
     expect(schema.tables).toContain('account_deletions')
     expect(schema.tables).toContain('questions')
     expect(schema.tables).toContain('oauth_refresh_tokens')
@@ -135,6 +158,10 @@ describe('migrations on a real local D1', () => {
       '0010_comment_created.sql',
       '0011_invitations.sql',
       '0016_account_deletion.sql',
+      '0019_mail_outbox_purpose.sql',
+      '0020_upload_tickets.sql',
+      '0021_recent_opens.sql',
+      '0022_projects.sql',
     ]
       .map((f) => readFileSync(join(API_DIR, 'drizzle', f), 'utf8').match(/^CREATE (UNIQUE )?INDEX /gm)?.length ?? 0)
       .reduce((a, b) => a + b, 0)
@@ -253,10 +280,10 @@ describe('the permission decision on D1', () => {
     expect(r.guestCreates).toBe('403:role_insufficient')
     expect(r.guestOff).toEqual(['404:external_sharing_off', 'ok:editor', 'ok:editor'])
     expect(r.missing).toBe('404:artifact_missing')
-    // 材料集めは、1人でも125人でも、D1 への問い合わせ1回・文7つ。部屋（roomAccess）は、カーソルの名前の文を
-    // 1つ相乗りさせるので8つ（T1-9。問い合わせは1回のまま）。
-    expect(r.single).toEqual({ batches: 1, loose: 0, statements: 7 })
-    expect(r.many).toEqual({ batches: 1, loose: 0, statements: 8 })
+    // 材料集めは、1人でも125人でも、D1 への問い合わせ1回・文10（プロジェクトの3つを含む）。部屋（roomAccess）は、
+    // カーソルの名前の文を1つ相乗りさせるので11（T1-9。問い合わせは1回のまま）。
+    expect(r.single).toEqual({ batches: 1, loose: 0, statements: 10 })
+    expect(r.many).toEqual({ batches: 1, loose: 0, statements: 11 })
     expect(r.roomSize).toBe(3 + 60)
     // T2a-13: 部屋は、同じ1回で、文書の今の meta_rev も受け取る（書く直前の照らし直しに使う）。
     expect(r.roomOwner).toEqual({
@@ -418,6 +445,44 @@ describe('removing a person or turning them into a guest, on D1', () => {
       audit: before.audit + 5,
       shareEvents: was.shareEvents + 2,
     })
+  })
+})
+
+describe('list card previews on D1（TH-2・TH-4）', () => {
+  test('newer wins on write; 24 IDs in one read return only the readable ones; purge removes the row', async () => {
+    const r = await run<{
+      afterOld: { rev: number; json: string }
+      afterSame: { rev: number; json: string }
+      missing: string | null
+      missingRows: number
+      status: number
+      cacheControl: string
+      asked: number
+      returned: string[]
+      mine: string[]
+      first: { rev: number; data: unknown }
+      afterPurge: number
+      roomReset: { rev: number; json: string }
+      cronAfter: { rev: number; json: string }
+      roomAhead: { rev: number; json: string }
+    }>('previews')
+    expect(r.afterOld.rev).toBe(5)
+    expect(r.afterOld.json).toContain('rev5')
+    expect(r.afterSame.json).toContain('same')
+    expect(r.missing).toBeNull()
+    expect(r.missingRows).toBe(0)
+    expect(r.asked).toBe(24)
+    expect(r.status).toBe(200)
+    expect(r.cacheControl).toBe('private, no-store')
+    // 組織の外の1つは答えに入らない。
+    expect(r.returned).toEqual(r.mine)
+    expect(r.first).toEqual({ rev: 5, data: { v: 1, kind: 'doc', blocks: [{ t: 'p', s: 'same' }] } })
+    expect(r.afterPurge).toBe(0)
+    // 部屋の書き込み: rev 5 の行に、数え直した部屋の rev 1 → 6。低い rev の cron は負ける。部屋の rev が上なら、そのまま。
+    expect(r.roomReset.rev).toBe(6)
+    expect(r.roomReset.json).toContain('room1')
+    expect(r.cronAfter).toEqual(r.roomReset)
+    expect(r.roomAhead.rev).toBe(30)
   })
 })
 

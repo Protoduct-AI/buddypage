@@ -113,7 +113,79 @@ export interface RandomOptions {
   edgeBreaks?: boolean
   /** チップ（T2b-7）も混ぜる（メンションと日付。前後の文字に `@` も置く）。 */
   chips?: boolean
+  /** ファイルのブロック（TD-2）も混ぜる（名前は Markdown に見える字を含むもの、名前なしも）。 */
+  files?: boolean
+  /** 文書の表現（TE-1）も混ぜる: 囲み、画像の横並び、キャプション、表のセルの中の画像。既定は混ぜない（前の種を変えない）。 */
+  rich?: boolean
 }
+
+const IMAGE_IDS = [
+  '0f8fad5b-d9cb-469f-a165-70867728950e',
+  '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+  '0123456789abcdef0123456789abcdef',
+]
+const CAPTIONS = [
+  'ホームの画面',
+  'a "quoted" \\ caption',
+  '表 | 縦線',
+  '[!NOTE] 題',
+  '*星* と _下線_',
+  '&amp; と &#x20;',
+]
+const CALLOUT_KINDS = ['note', 'tip', 'important', 'warning', 'caution']
+
+function randomImage(r: () => number): DocNode {
+  const caption = r() < 0.5 ? null : CAPTIONS[Math.floor(r() * CAPTIONS.length)]!
+  return {
+    type: 'image',
+    attrs: {
+      attachment: IMAGE_IDS[Math.floor(r() * IMAGE_IDS.length)]!,
+      alt: r() < 0.3 ? null : PIECES[Math.floor(r() * PIECES.length)]!,
+      ...(caption === null ? {} : { caption }),
+    },
+  }
+}
+
+/** 文書の表現（TE-1）の部品を1つ。 */
+function randomRich(r: () => number, depth: number, opts: RandomOptions): DocNode {
+  const k = Math.floor(r() * 4)
+  if (k === 0)
+    return {
+      type: 'callout',
+      attrs: { kind: CALLOUT_KINDS[Math.floor(r() * CALLOUT_KINDS.length)]! },
+      content: Array.from({ length: 1 + Math.floor(r() * 2) }, () => randomBlock(r, depth + 1, opts)),
+    }
+  if (k === 1) {
+    const n = 2 + Math.floor(r() * 9)
+    const columns = r() < 0.4 ? null : 2 + Math.floor(r() * 5)
+    return { type: 'gallery', attrs: { columns }, content: Array.from({ length: n }, () => randomImage(r)) }
+  }
+  if (k === 2) return randomImage(r)
+  const cols = 1 + Math.floor(r() * 3)
+  return table(
+    ...Array.from({ length: 1 + Math.floor(r() * 3) }, (_, ri) =>
+      Array.from({ length: cols }, () => {
+        const parts = Array.from({ length: 1 + Math.floor(r() * 3) }, () =>
+          r() < 0.4 ? randomImage(r) : para(...randomInline(r, true, opts)),
+        )
+        return cell(ri === 0 ? 'tableHeader' : 'tableCell', ...parts)
+      }),
+    ),
+  )
+}
+
+/** ファイルの表示名の見本（TD-2）。Markdown の記号・括弧・文字参照に見える字・長い名前・名前なし。 */
+export const FILE_NAMES: (string | null)[] = [
+  '報告書.pdf',
+  null,
+  'a [b] (c) *d* _e_ `f` ~g~ <h> | \\ !',
+  '&amp; &#9; https://e.com/x www.e.com a@b.co',
+  '# 見出し？',
+  '1. 番号',
+  '@[人](person:u_1)',
+  'x'.repeat(200),
+  '動画 2026-12-06.mp4',
+]
 
 const CHIPS: DocNode[] = [
   { type: 'mention', attrs: { person: 'u_1' } },
@@ -168,6 +240,7 @@ function middle(r: () => number, allowBreak: boolean, out: DocNode[], opts: Rand
 }
 
 export function randomBlock(r: () => number, depth: number, opts: RandomOptions = {}): DocNode {
+  if (opts.rich && r() < 0.35) return randomRich(r, depth, opts)
   const k = Math.floor(r() * (depth > 2 ? 4 : 10))
   switch (k) {
     case 0:
@@ -217,6 +290,14 @@ export function randomBlock(r: () => number, depth: number, opts: RandomOptions 
       )
     }
     case 8:
+      if (opts.files && r() < 0.5)
+        return {
+          type: 'file',
+          attrs: {
+            attachment: r() < 0.5 ? '0123456789abcdef0123456789abcdef' : '0f8fad5b-d9cb-469f-a165-70867728950e',
+            name: FILE_NAMES[Math.floor(r() * FILE_NAMES.length)]!,
+          },
+        }
       return r() < 0.5
         ? { type: 'horizontalRule' }
         : {

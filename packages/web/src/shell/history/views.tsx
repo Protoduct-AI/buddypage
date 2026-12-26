@@ -61,7 +61,8 @@ function DocVersionView({ artifactId, content }: VersionViewProps): ReactNode {
   const empty = tabs.every((tab) => !Array.isArray(tab.blocks) || tab.blocks.length === 0)
   return (
     <ChipNamesContext.Provider value={names}>
-      <div className="grid gap-8">
+      {/* 列は minmax(0, 1fr)（grid-cols-1）。長い行のコードで版の本文とページが横に広がらない（2026-12-07）。 */}
+      <div className="grid grid-cols-1 gap-8">
         {empty ? <p className="text-muted-foreground">{t('history.view.empty')}</p> : null}
         {tabs.length > 1 ? (
           tabs.map((tab, i) => (
@@ -97,7 +98,16 @@ function SlidesVersionView({ artifactId, content, title }: VersionViewProps): Re
   const slides = Array.isArray(content.slides) ? content.slides : []
   if (slides.length === 0) return <Empty />
   // 画像は、その文書の添付の経路だけ（サーバーは、見えている欄の画像だけを中身に入れている）。
-  return <PublicSlides slides={slides} title={title} images={(attachment) => attachmentUrl(artifactId, attachment)} />
+  // テーマと共通の CSS も渡す（渡さないと、HTML のスライドが今の見た目と違って出る。TJ-12）。
+  return (
+    <PublicSlides
+      slides={slides}
+      title={title}
+      theme={content.theme}
+      css={content.css}
+      images={(attachment) => attachmentUrl(artifactId, attachment)}
+    />
+  )
 }
 
 function SheetVersionView({ content }: VersionViewProps): ReactNode {

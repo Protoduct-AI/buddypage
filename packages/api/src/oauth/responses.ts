@@ -40,6 +40,18 @@ export const refreshBusy = () =>
     'Do not send this refresh token again. Read the newer tokens your other request saved, or sign in again.',
   )
 
+/**
+ * 利用者が無効（退会の猶予の間、運営が止めた）なので、更新しない（SPEC v08 2g.10 の D4）。許可は止めていない。
+ * 利用者が戻れば、期限の内なら同じ更新券で続けられる。**`Retry-After` は付けない**（すぐには戻らない）。
+ */
+export const accountUnavailable = () =>
+  oauthError(
+    503,
+    'temporarily_unavailable',
+    'This account cannot use agents right now.',
+    'Ask the account owner or an administrator. The connection works again once the account is active.',
+  )
+
 export function rateLimited(allowance: 'limited' | 'not_configured'): Response {
   return allowance === 'limited'
     ? oauthError(429, 'too_many_requests', 'Too many requests.', 'Wait a minute, then try again.', {

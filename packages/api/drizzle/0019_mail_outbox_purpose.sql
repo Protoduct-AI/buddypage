@@ -1,0 +1,1 @@
+CREATE INDEX `mail_outbox_purpose_created` ON `mail_outbox` (`purpose`,`created_at`);

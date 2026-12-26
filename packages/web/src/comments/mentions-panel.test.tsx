@@ -2,8 +2,12 @@
 // 窓を閉じる。2回目で欄を閉じる」）を、今の欄（CommentsPanel）で書き直して戻した。ほかは T2b-7 で足した。
 import { expect, test } from 'bun:test'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { setLocale } from '@/i18n'
 import { CommentsPanel } from './CommentsPanel'
 import type { CommentItem, CommentThreadItem } from './use-comments'
+
+// 欄の文は辞書から（TI-2）。このテストは日本語の画面で見る（ブラウザーの言語に任せない）。
+setLocale('ja')
 
 const item = (fields: Partial<CommentItem> = {}): CommentItem => ({
   id: 'c1',
@@ -53,6 +57,8 @@ const props = (fetcher: typeof fetch, onClose = () => {}) => ({
   open: true,
   onClose,
   fetcher,
+  // 欄の既定は画面の言語（TI-2）。このテストは日本語の文で確かめる。
+  locale: 'ja' as const,
 })
 
 test('本文のメンションは、今の名前のチップ。名前を引けない人は「見られない人」（ID しか無い本文から名前は出ない）', async () => {

@@ -1,0 +1,28 @@
+import type { diagramJa } from '../ja/diagram'
+
+export const diagramZhHant: Partial<Record<keyof typeof diagramJa, string>> = {
+  'diagram.kind.mermaid': '圖表',
+  'diagram.kind.chart': '統計圖',
+  'diagram.loading': '正在繪製圖表…',
+  'diagram.showSource': '顯示原始碼',
+  'diagram.hideSource': '隱藏原始碼',
+  'diagram.retry': '重新繪製',
+  'diagram.empty': '在下方的方框中撰寫圖表原始碼，即會在此處繪製。',
+  'diagram.off': '此部署沒有可繪製圖表的位置（內容來源），因此以文字形式顯示原始碼。',
+  'diagram.failed': '無法繪製圖表：{reason}',
+  'diagram.timeout': '繪製時間過長，已停止。請縮短原始碼或重新繪製。',
+  'diagram.moved': '圖表框架試圖跳至其他位置，因此已被停止。',
+  'diagram.noPicture': '未傳回任何圖片。',
+  'diagram.unknown': '原因不明。',
+  'diagram.alt.mermaid': '圖表（{type}）',
+  'diagram.chart.bar': '長條圖',
+  'diagram.chart.line': '折線圖',
+  'diagram.chart.pie': '圓餅圖',
+  'diagram.chart.noValue': '（無值）',
+  'diagram.chart.skipped': '已略過 {count} 個非數字的儲存格。',
+  'diagram.chart.dropped': '超出上限（100 列、8 個數列）的 {count} 列或欄未繪製。',
+  'diagram.chart.empty': '沒有表格。請在第一行放置標題列，從第二行開始放置「項目 | 數字 | 數字…」。',
+  'diagram.chart.no_numbers': '沒有可繪製的數字。請從第二欄開始放置數字。',
+  'diagram.chart.too_large': '原始碼過長（最多 100,000 個字元）。',
+  'diagram.chart.unknown_type': '類型請使用 bar、line 或 pie。',
+}

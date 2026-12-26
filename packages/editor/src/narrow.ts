@@ -36,6 +36,14 @@ export interface EditorNarrow {
   maxChars?: number
   /** 字数の数え方（中身の素の JSON）。無ければ narrowChars（コードポイント＋改行1字）。 */
   chars?(nodes: DocNode[]): number
+  /**
+   * 中身まるごとの形の問題の数（スライドの本文の表の大きさ・グラフの数・グラフでないコードの塊。`@app/slides` の
+   * slotShapeOver。TQ-12）。増えて 0 を越える手元の取引は通さない（`notAllowed`）。数えるのは、`shapeNodes` の種類の節が
+   * 文書にあるときだけ（打つたびに素の JSON を作らない）。
+   */
+  shape?(nodes: DocNode[]): number
+  /** `shape` が見る節の種類（無ければ、いつも数える）。 */
+  shapeNodes?: readonly string[]
 }
 
 type Emit = (event: 'narrowed' | 'notAllowed' | 'tooLong') => void
@@ -99,6 +107,22 @@ function charsOver(doc: PMNode, narrow: EditorNarrow): number | null {
 
 export type NarrowProblem = 'notAllowed' | 'tooLong' | null
 
+/** 形の問題の数（`shape` が無い・見る種類の節が無ければ 0）。 */
+export function narrowShape(doc: PMNode, narrow: EditorNarrow): number {
+  if (!narrow.shape) return 0
+  const kinds = narrow.shapeNodes
+  if (kinds) {
+    let found = false
+    doc.descendants((node) => {
+      if (found) return false
+      if (kinds.includes(node.type.name)) found = true
+      return !found
+    })
+    if (!found) return 0
+  }
+  return narrow.shape((doc.toJSON().content ?? []) as DocNode[])
+}
+
 /** before → after で、決まりの外へ増えたか。 */
 export function narrowProblem(before: PMNode, after: PMNode, narrow: EditorNarrow): NarrowProblem {
   if (after === before) return null
@@ -106,6 +130,10 @@ export function narrowProblem(before: PMNode, after: PMNode, narrow: EditorNarro
   if (v > 0 && v > narrowViolations(before, narrow)) return 'notAllowed'
   if (narrow.maxBlocks !== undefined && after.childCount > narrow.maxBlocks && after.childCount > before.childCount)
     return 'notAllowed'
+  if (narrow.shape) {
+    const s = narrowShape(after, narrow)
+    if (s > 0 && s > narrowShape(before, narrow)) return 'notAllowed'
+  }
   const c = charsOver(after, narrow)
   if (c !== null && c > (narrow.maxChars as number)) {
     const b = charsOver(before, narrow) ?? 0

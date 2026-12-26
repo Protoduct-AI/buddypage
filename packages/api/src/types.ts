@@ -52,6 +52,12 @@ export interface Bindings {
   /** "1" → writes answer 503 + Retry-After (maintenance). */
   WRITE_FREEZE?: string
   /**
+   * プロジェクトの切り替え（SPEC_projects 10章。`on` のときだけ入る。無い・ほかの値は `off`）。`off` の間は、新しい動き
+   * （中のフォルダを消したときの行き先が1つ上、上限 `topFolders` の確かめ、プロジェクトの口）を止める。フォルダの口の
+   * 判定は、切り替えではなく、そのフォルダのプロジェクトの形で選ぶ（lib/projects.ts）。
+   */
+  PROJECTS_MODE?: string
+  /**
    * 中身の Worker（packages/content）のオリジン（SPEC v07 4.2、v08 の T2b-12）。文書の図を描く枠の出どころ。
    * あるときだけ、殻の CSP の `frame-src` がこれ1つになり、画面が図を描く。無い・形が違う・本体と同じなら、図は文のまま。
    * 画面の静的ファイルの `_headers` にも、ビルドのときに同じ値を渡す（packages/web の vite の設定の CONTENT_ORIGIN）。
@@ -63,6 +69,8 @@ export interface Bindings {
   MAIL_FROM?: string
   /** Cloudflare のメール送信の束ね（`"send_email": [{ "name": "MAIL" }]`。cloudflare のときだけ）。 */
   MAIL?: SendEmail
+  /** 招待メールの全体の上限と、登録したての人の枠（SPEC_open_abuse_v01 の TU-3。JSON。mail/config.ts の readMailCaps）。 */
+  MAIL_CAPS?: string | Record<string, unknown>
 
   // --- secrets (SPEC 9.3) ---
   // The cloud login's own settings are not declared here; its slot reads them (docs/SLOTS.md 8).
@@ -97,6 +105,11 @@ export interface SessionPerson {
   /** `users.id` */
   userId: string
   loginProvider: LoginProvider
+  /**
+   * ログインの提供元が、この要求で名前を渡したか（TV-2）。渡す人の名前は、要求のたびに提供元の名前で上書きされる
+   * （db/ensure-user.ts）ので、画面から変えさせない（`PUT /api/me/name` は 409）。無い（undefined）は渡していない。
+   */
+  nameFromLogin?: boolean
   scopes?: never
   credentialId?: never
   clientId?: never
@@ -142,9 +155,15 @@ export type PersonResult =
   /** 申し込みの門（クラウド版の招待制。TK-7）が、まだ利用者でない人を入れなかった → 403 `signup_closed`。
    *  利用者の行は作っていない。答えは、どの理由でも同じ（招待・許したメール・ほかの利用者の有無を教えない）。 */
   | { ok: false; reason: 'not_admitted' }
+  /** 短い間に、同じ接続元からの新しい登録が多すぎて、まだ利用者でない人を今は入れなかった（クラウド版。TU-6）→ 429
+   *  `signup_limited`。利用者の行は作っていない。待てば入れる。もう居る人には起きない。 */
+  | { ok: false; reason: 'signup_limited' }
   /** 退会の猶予の間の人（TK-5。クラウド版）→ 403 `account_deletion_pending`。取り消しと状態を読む道
    *  （routes/account.ts の `ACCOUNT_PENDING_PATHS`）だけは通す（門が `account.pending` に入れる）。 */
   | { ok: false; reason: 'deletion_pending'; userId: string; requestedAt: number; purgeAt: number }
+  /** 運営が無効にした人（SPEC_open_abuse_v01 の TU-2。クラウド版）→ 403 `account_suspended`。`hold` は理由の言葉と
+   *  申し立ての宛先だけ。どの道も通さない（退会の取り消しの道も）。API キーと OAuth の答えは変えない（401・invalid_token）。 */
+  | { ok: false; reason: 'account_suspended'; hold: { reason: string; appeal: string | null } }
 
 /** Hono context variables set by middleware (`c.get(…)` / `c.set(…)`).
  *

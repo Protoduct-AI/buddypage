@@ -39,7 +39,7 @@ export function info(fields: Partial<ArtifactInfo> = {}): ArtifactInfo {
     folderId: null,
     role: 'owner',
     owner: { id: ME.id, name: ME.name, avatarUrl: null },
-    pinned: false,
+    starred: false,
     metaRev: 3,
     currentVersion: 3,
     url: `http://localhost/${kind === 'board' ? 'b' : 'd'}/${id}`,
@@ -162,6 +162,8 @@ export function frameServer(start: Partial<FrameStore> = {}) {
       credentials: init?.credentials ?? null,
     })
     if (store.fail) return json({ error: 'failed' }, store.fail)
+    // 開いたことの記録（左のメニューの「最近使ったもの」）。答えは使わない。ほかの書き換えの断り（refuseNext）を横取りしない。
+    if (url.pathname.endsWith('/opened') && method === 'PUT') return new Response(null, { status: 204 })
     if (method !== 'GET' && store.refuseNext) {
       const { status, error } = store.refuseNext
       store.refuseNext = null
@@ -197,9 +199,9 @@ export function frameServer(start: Partial<FrameStore> = {}) {
       if (method === 'DELETE') return json({ id: a.id, deletedAt: '', purgeAt: '' })
     }
     if (path === `/api/artifacts/${a.id}/duplicate`) return json(info({ id: 'copy', title: `${a.title}（複製）` }), 201)
-    if (path === `/api/artifacts/${a.id}/pin`) {
-      a.pinned = method === 'PUT'
-      return json({ id: a.id, pinned: a.pinned })
+    if (path === `/api/artifacts/${a.id}/star`) {
+      a.starred = method === 'PUT'
+      return json({ id: a.id, starred: a.starred })
     }
     if (path === `/api/artifacts/${a.id}/page-width` && method === 'PUT') {
       a.pageWidth = body.pageWidth

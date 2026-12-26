@@ -8,6 +8,7 @@ import type * as Y from 'yjs'
 import { checkAttribute, checkMark } from './check'
 import { isBlockId } from './ids'
 import { pmSchema } from './model'
+import { MAX_GALLERY_IMAGES } from './rules'
 import type { DocNode } from './types'
 import { docModel } from './yjs'
 
@@ -75,8 +76,13 @@ function checkAttrs(n: DocNode, path: number[], add: Add): void {
     if (n.type === 'heading' && !('level' in a)) add('bad_attribute', 'heading level must be 1 to 6', path)
     if (n.type === 'image' && !('attachment' in a))
       add('bad_attribute', 'image must point at an attachment of the document', path)
+    if (n.type === 'file' && !('attachment' in a))
+      add('bad_attribute', 'file must point at an attachment of the document', path)
     if (n.type === 'mention' && !('person' in a)) add('bad_attribute', 'mention must point at a person id', path)
     if (n.type === 'date' && !('date' in a)) add('bad_attribute', 'date must be a calendar day YYYY-MM-DD', path)
+    // 並びの画像の数（TE-1）。部屋の項目ごとの検査は数を見ない（同時の編集で越えうるため）。中身まるごとの確かめだけ。
+    if (n.type === 'gallery' && (n.content ?? []).length > MAX_GALLERY_IMAGES)
+      add('bad_attribute', `a gallery holds up to ${MAX_GALLERY_IMAGES} images`, path)
   } else if ('id' in a && a.id !== null && !isBlockId(a.id)) {
     add('bad_id', `${n.type}: id has a bad shape`, path)
   }

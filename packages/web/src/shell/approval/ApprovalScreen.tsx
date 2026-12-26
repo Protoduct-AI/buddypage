@@ -14,6 +14,7 @@
 // - 承認済みでも実行されなかったもの（`notCarriedOut`）は、「実行されませんでした。もう1度頼んでください」と
 //   出す（直しの一覧の 38）。
 // - T3a-4: ボードの書き込みは、足す・直す・消す要素の種類と文字を並べる（BoardChange.tsx）。
+// - T6: 共有のプロジェクトへ移す頼みは、行き先と見える人の数、組織の外の人が居るかを出す（MoveChange.tsx）。
 // - T2a-13: 本文の変更（エージェントの文書の書き込み、版の復元）は、触るブロックの前と後を文字で並べる
 //   （ContentChange.tsx）。人が変わるブロックを打っている間に承認したら（409 `block_busy`）、待ちのまま、少し待って
 //   もう一度、と出す。
@@ -22,7 +23,7 @@ import { Copy } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
-import { type MessageKey, getLocale, t } from '@/i18n'
+import { type MessageKey, t, formatDate } from '@/i18n'
 import { type ApiAnswer, type ApprovalView, type ShareRole, type VersionChoice, approvalApi } from './api'
 import {
   ContentDetails,
@@ -33,13 +34,22 @@ import {
   isContentChange,
 } from './ContentChange'
 import { artifactKindKey } from './kinds'
+import { MoveDetails, isMoveChange } from './MoveChange'
 
 type ErrorCode = 'not_found' | 'signin' | 'unavailable' | 'maintenance' | 'rate_limited' | 'busy'
 
 type Screen =
   | { kind: 'loading' }
   | { kind: 'error'; code: ErrorCode }
-  | { kind: 'ready'; view: ApprovalView; busy: boolean; notice: ErrorCode | null; url: string | null }
+  | {
+      kind: 'ready'
+      view: ApprovalView
+      busy: boolean
+      notice: ErrorCode | null
+      url: string | null
+      /** 承認した時に、サーバーが返した「実行できなかった理由」（例: 型のスライドをやめた後の型の頼み。TJ-12）。 */
+      cause?: string | null
+    }
 
 function errorOf(answer: ApiAnswer<unknown>): ErrorCode {
   if (answer.status === 404 || answer.status === 403) return 'not_found'
@@ -52,7 +62,7 @@ function errorOf(answer: ApiAnswer<unknown>): ErrorCode {
 const formatTime = (iso: string) => {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
-  return new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return formatDate(date, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 const roleText = (role: ShareRole) => t(`approval.role.${role}` as MessageKey)
@@ -110,6 +120,7 @@ function Details({ view }: { view: ApprovalView }) {
   const change = view.change
   if (!change) return null
   if (isContentChange(change)) return <ContentDetails view={view} change={change} />
+  if (isMoveChange(change)) return <MoveDetails view={view} change={change} />
   const subject = change.subject
   const who =
     subject.type === 'org'
@@ -180,10 +191,11 @@ function Requester({ view }: { view: ApprovalView }) {
   )
 }
 
-function Outcome({ view, url }: { view: ApprovalView; url: string | null }) {
+function Outcome({ view, url, cause }: { view: ApprovalView; url: string | null; cause?: string | null }) {
   const [copied, setCopied] = useState(false)
   const lost = view.state === 'approved' && view.notCarriedOut
   const content = isContentChange(view.change) ? contentOutcomeKeys(view.change) : null
+  const move = isMoveChange(view.change)
   const title = lost
     ? t('approval.state.notCarriedOut.title')
     : view.state === 'approved'
@@ -196,17 +208,19 @@ function Outcome({ view, url }: { view: ApprovalView; url: string | null }) {
   const body = lost
     ? t(content ? content.notCarriedOut : 'approval.state.notCarriedOut.body')
     : view.state === 'approved'
-      ? t(content ? content.approved : 'approval.state.approved.body')
+      ? t(content ? content.approved : move ? 'approval.state.approved.bodyMove' : 'approval.state.approved.body')
       : view.state === 'rejected'
         ? t('approval.state.rejected.body')
         : view.state === 'expired'
           ? t('approval.state.expired.body')
           : `${t(
-              view.invalidReason === 'content_changed' && content
-                ? content.contentChanged
-                : view.invalidReason
-                  ? (`approval.invalid.${view.invalidReason}` as MessageKey)
-                  : 'approval.invalid.generic',
+              view.state === 'invalid' && cause === 'layout_removed'
+                ? 'approval.invalid.layout_removed'
+                : view.invalidReason === 'content_changed' && content
+                  ? content.contentChanged
+                  : view.invalidReason
+                    ? (`approval.invalid.${view.invalidReason}` as MessageKey)
+                    : 'approval.invalid.generic',
             )} ${t('approval.invalid.fix')}`
   return (
     <>
@@ -276,7 +290,9 @@ export function ApprovalScreen({ id }: { id: string }) {
       const url = answer.body && 'url' in answer.body && typeof answer.body.url === 'string' ? answer.body.url : null
       // 人が変わるブロックを今打っている（承認は待ちのまま）。
       const notice: ErrorCode | null = answer.body?.error === 'block_busy' ? 'busy' : null
-      setScreen({ kind: 'ready', view: approval, busy: false, notice, url })
+      const cause =
+        answer.body && 'cause' in answer.body && typeof answer.body.cause === 'string' ? answer.body.cause : null
+      setScreen({ kind: 'ready', view: approval, busy: false, notice, url, cause })
       return
     }
     if (answer.status === 404 || answer.status === 401 || answer.status === 403) {
@@ -311,19 +327,21 @@ export function ApprovalScreen({ id }: { id: string }) {
 
   const { view, busy, notice, url } = screen
   const content = isContentChange(view.change) ? view.change : null
+  const move = isMoveChange(view.change)
   if (view.state !== 'pending') {
     return (
       <Frame>
-        <Outcome view={view} url={url} />
+        <Outcome view={view} url={url} cause={screen.cause} />
       </Frame>
     )
   }
   return (
     <Frame>
       <header className="flex flex-col gap-2">
-        <Heading>{t(content ? contentTitleKey(content) : 'approval.title')}</Heading>
+        <Heading>{t(content ? contentTitleKey(content) : move ? 'approval.title.move' : 'approval.title')}</Heading>
         <p className="text-body text-muted-foreground">{t('approval.lead')}</p>
         {content && <p className="text-body text-muted-foreground">{t(contentLeadKey(content))}</p>}
+        {move && <p className="text-body text-muted-foreground">{t('approval.move.lead')}</p>}
       </header>
       <Requester view={view} />
       <Details view={view} />
@@ -331,7 +349,9 @@ export function ApprovalScreen({ id }: { id: string }) {
         {content ? (
           <p>{t(contentBindingKey(content))}</p>
         ) : (
-          view.baseMetaRev !== null && <p>{t('approval.base', { n: view.baseMetaRev })}</p>
+          view.baseMetaRev !== null && (
+            <p>{t(move ? 'approval.move.binding' : 'approval.base', { n: view.baseMetaRev })}</p>
+          )
         )}
         <p>{t('approval.requestExpires', { time: formatTime(view.expiresAt) })}</p>
       </div>

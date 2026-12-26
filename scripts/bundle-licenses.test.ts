@@ -100,6 +100,12 @@ describe('bundle-licenses — packages only the content bundle may carry (TP-1)'
     for (const where of ['worker', 'web', 'content'] as const) expect(isBannedIn(where, 'elkjs')).toBe(true)
     expect(isBannedIn('content', 'sharp')).toBe(true)
   })
+  test('pdfjs-dist is allowed in the content bundle only (TD-3)', () => {
+    expect(isBannedIn('content', 'pdfjs-dist')).toBe(false)
+    expect(isBannedIn('web', 'pdfjs-dist')).toBe(true)
+    expect(isBannedIn('worker', 'pdfjs-dist')).toBe(true)
+    expect(isBannedIn('calc', 'pdfjs-dist')).toBe(true)
+  })
 })
 
 describe('bundle-licenses — licences read from the licence file (KNOWN_LICENSES)', () => {
@@ -305,14 +311,14 @@ describe('bundle-licenses — the NOTICE lists (TO-2)', () => {
     'Hand-written paragraph.',
     '',
     'Web bundle:',
-    '  c 3.0.0                                        ISC',
+    '  c 2.5.0                                        ISC',
     '',
     'End.',
   ].join('\n')
 
   test('a list runs past blank lines inside an entry, up to the next unindented paragraph', () => {
     expect(noticeList(notice, NOTICE_HEADINGS.worker)).toHaveLength(7)
-    expect(noticeList(notice, NOTICE_HEADINGS.web)).toEqual(['  c 3.0.0                                        ISC'])
+    expect(noticeList(notice, NOTICE_HEADINGS.web)).toEqual(['  c 2.5.0                                        ISC'])
   })
 
   test('a bundled package missing from NOTICE is named; a listed one is not', () => {
@@ -323,7 +329,7 @@ describe('bundle-licenses — the NOTICE lists (TO-2)', () => {
           { name: 'a', version: '1.1.0', license: 'MIT' },
         ],
         web: [
-          { name: 'c', version: '3.0.0', license: 'ISC' },
+          { name: 'c', version: '2.5.0', license: 'ISC' },
           { name: 'd', version: '1.0.0', license: 'MIT' },
         ],
       }),
@@ -333,7 +339,7 @@ describe('bundle-licenses — the NOTICE lists (TO-2)', () => {
   test('rewriting replaces only the lists; hand-written text stays byte for byte', () => {
     const list = entryLines({ name: 'z', version: '9.0.0', license: 'MIT OR GPL-3.0' }, facts)
     const out = replaceNoticeLists(notice, { worker: list })
-    expect(out).toContain('Hand-written paragraph.\n\nWeb bundle:\n  c 3.0.0')
+    expect(out).toContain('Hand-written paragraph.\n\nWeb bundle:\n  c 2.5.0')
     expect(noticeList(out, NOTICE_HEADINGS.worker)).toEqual([
       '  z 9.0.0                                        MIT',
       '      (dual-licensed "MIT OR GPL-3.0"; we use it under MIT)',
@@ -344,10 +350,10 @@ describe('bundle-licenses — the NOTICE lists (TO-2)', () => {
 
   test('an unindented line ends a list even without a blank line before it (review 1)', () => {
     const tight =
-      'Worker bundle:\n  a 1.0.0                                        MIT\nNext section.\n\nWeb bundle:\n  c 3.0.0  ISC\n'
+      'Worker bundle:\n  a 1.0.0                                        MIT\nNext section.\n\nWeb bundle:\n  c 2.5.0  ISC\n'
     expect(noticeList(tight, NOTICE_HEADINGS.worker)).toEqual(['  a 1.0.0                                        MIT'])
     expect(replaceNoticeLists(tight, { worker: [] })).toBe(
-      'Worker bundle:\nNext section.\n\nWeb bundle:\n  c 3.0.0  ISC\n',
+      'Worker bundle:\nNext section.\n\nWeb bundle:\n  c 2.5.0  ISC\n',
     )
   })
 

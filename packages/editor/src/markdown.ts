@@ -16,6 +16,10 @@
 //     長さの違う行、列の幅、同じ列の中で違う寄せ方、変わった文字を含むコードの言語、インラインのコードの中の改行、
 //     リストや引用の中のコードブロックのタブ、文字の中の "\n"（改行になる）、中身が改行1つだけの段落。
 //   - 画像（添付だけ）: `![代替](attachment:ID)` の1行。代替の文字の改行は空白になる。
+//   - ファイル（添付だけ。TD-2）: `[名前](attachment:ID)` の1行（段落の中身がそれ1つだけのとき、ファイルのブロック）。
+//     文の中・ほかの文字と並んだ `[名前](attachment:…)` は、名前の文字だけを残す（inline_attachment_file_as_text）。
+//     名前は1行の素の文字（書式は付けない。200 字まで）。題（`"…"`）は落とす（file_title_removed）。取り込み
+//     （`imageAttachment` を渡す読み）は、ファイルを取り込まない（SPEC_files 3.2。前と同じく、ただのリンクとして読む）。
 //   - チップ（T2b-7）: メンションは `@[名前](person:ID)`、日付は `@[2026-11-27](date:2026-11-27)`。読むときは ID と日付
 //     だけを見る（`[…]` の名前は使わない。頭の `@` は無くても読む）。書くときの名前は、呼ぶ側が渡す（serializeMarkdown の
 //     `personLabel`。文書は名前を持たない）。形の合わない ID・暦に無い日は、`[…]` の文字のまま残して chip_as_text で知らせる。
@@ -28,14 +32,22 @@ import { Lexer, type Token, Tokenizer, type Tokens } from 'marked'
 import { canonical, stripIds, textOf } from './model'
 import type { DocMark, DocNode } from './types'
 import { marker } from './ids'
+import { MAX_DEPTH } from './validate'
 import {
   ATTACHMENT_SCHEME,
   DATE_SCHEME,
+  GALLERY_MAX_COLUMNS,
+  galleryColumns,
   isAttachmentId,
+  isCalloutKind,
   isChipDate,
   isPersonId,
   LANGUAGE_RE,
   MAX_ALT,
+  MAX_CAPTION,
+  MAX_GALLERY_IMAGES,
+  normalizeCaption,
+  normalizeFileName,
   PERSON_SCHEME,
 } from './rules'
 
@@ -76,7 +88,8 @@ export interface ParseOptions {
   /**
    * `attachment:` でない画像の URL（ファイルの中の道、`data:` など）を、添付の ID に読み替える（T2b-11 の取り込みだけが
    * 渡す。画面の中で、画像を添付に上げる前の仮の ID を返す）。null を返せば、いつもどおり（外の URL はリンクにする）。
-   * 部屋とエンジンは渡さない（決まりは変わらない）。
+   * 部屋とエンジンは渡さない（決まりは変わらない）。これを渡した読み（取り込み）は、`[名前](attachment:ID)` をファイルの
+   * ブロックにせず、前と同じくリンクとして読む（取り込みはファイルを取り込まない。SPEC_files 3.2）。
    */
   imageAttachment?(href: string): string | null
 }
@@ -87,20 +100,28 @@ let readImage: ((href: string) => string | null) | null = null
  * 読むときに、黙って形を変えたもの・文書で使えない書き方（呼ぶ側がエージェントに知らせるため。SPEC v08 2d 章の B7:
  * 黙って文字にしない。断らずに、種類と数を答えに入れる）。決まりの中身（何を許すか）は変えない。
  * - outside_image_as_link: 外の URL の画像を、代替の文字へのリンクにした。
- * - inline_attachment_image_as_text: 文の中・リンクの中の添付の画像を、代替の文字にした。
+ * - inline_attachment_image_as_text: 文の中・リンクの中の添付の画像を、代替の文字にした（TE-1 から: 文字と混ざった画像だけ。
+ *   表のセルの中と、画像だけの段落の画像は、画像になるので出さない）。
  * - html_as_text: HTML を文字のまま残した（ブロックの HTML と、文の中の知らないタグ）。書式として読むタグ
  *   （<b>・<strong>・<i>・<em>・<s>・<del>・<code>・<br>）には出さない（形は変えていないため）。
  * - details_as_text: 折りたたみ（`<details>`・`<summary>`）を文字のまま残した（数は `<details>` の数）。
  * - footnote_as_text: 脚注（`[^1]` と `[^1]: 説明`）を文字のまま残した（数は書いた所の数。参照と説明の両方）。
- * - callout_as_quote: コールアウト（`> [!NOTE]` など）を、ふつうの引用として読んだ（印は文字になる）。
+ * - callout_as_quote: 5種（NOTE・TIP・IMPORTANT・WARNING・CAUTION）のほかの印（`> [!FOO]`）の引用を、ふつうの引用として
+ *   読んだ（印は文字になる）。5種の印は囲み（`callout`。TE-1）になるので出さない。
  * - front_matter_as_text: 頭の `---` で囲んだ前付け（YAML）を、区切り線と文字として読んだ。
  * - math_as_text: 数式の塊（`$$`）を文字のまま残した。
  * - table_of_contents_as_text: 目次の印（`[TOC]`・`[[TOC]]`）を文字のまま残した。
  * - html_comment_removed: HTML のコメントを落とした（ブロックの ID の印と、中身の無い `<!-- -->` は数えない）。
  * - link_definition_removed: 使われていないリンクの定義（`[名前]: URL`）を落とした（使われた定義は、リンクになる）。
  * - code_language_removed: コードの塊の言語の名前を、決まりに合わないので落とした・頭の語だけにした。
- * - image_title_removed: 添付の画像の題（`![代替](attachment:ID "題")` の "題"）を落とした（画像は題を持たない）。
+ * - image_title_removed: 画像の題を落とした。TE-1 から、添付の画像の題（`![代替](attachment:ID "題")`）はキャプションに
+ *   なるので出さない（名前は残す）。
  * - chip_as_text: `person:`・`date:` のチップの形だが、ID の形が合わない・暦に無い日なので、`[…]` の文字のまま残した。
+ * - inline_attachment_file_as_text: 文の中・ほかの文字と並んだファイル（`[名前](attachment:ID)`）と、ID の形が合わない
+ *   `attachment:` のリンクを、名前の文字にした（TD-2。ファイルのブロックは、段落にそれ1つだけのとき）。
+ * - file_title_removed: ファイルの題（`[名前](attachment:ID "題")` の "題"）を落とした（ファイルは名前だけを持つ）。
+ * - image_caption_truncated: 画像のキャプション（添付の画像の題）が 500 字を越えたので、切った（TE-1）。
+ * - gallery_reflowed: 画像の横並びの列の数を 6 に直した、または 24 枚ごとの並びに分けた（TE-1）。
  */
 export const READ_NOTES = [
   'outside_image_as_link',
@@ -117,6 +138,10 @@ export const READ_NOTES = [
   'code_language_removed',
   'image_title_removed',
   'chip_as_text',
+  'inline_attachment_file_as_text',
+  'file_title_removed',
+  'image_caption_truncated',
+  'gallery_reflowed',
 ] as const
 export type ReadNote = (typeof READ_NOTES)[number]
 
@@ -144,7 +169,12 @@ class DocTokenizer extends Tokenizer {
 
 /** 脚注の印（`[^名前]`）。逃がしていない文字の中だけで数える。 */
 const FOOTNOTE = /\[\^[^\]\s]+\]/g
-const CALLOUT = /^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i
+/** 囲みの印（引用の最初の行）。5種だけ。大文字と小文字は分けない。印の後の同じ行の文字は、最初の段落になる。 */
+// 印の直後が `(`・`[`・`:` なら、リンクかリンクの定義（`[!NOTE](https://…)`・`[!NOTE][名前]`・`[!NOTE]: …`）なので囲みに
+// しない（コードレビュー TE-1 の④）。
+const CALLOUT = /^[ \t]*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?![([:])[ \t]*/i
+/** 5種のほかの印（`[!FOO]`）。ふつうの引用として読み、callout_as_quote で知らせる。 */
+const OTHER_ALERT = /^[ \t]*\[![A-Za-z]+\](?![([:])/
 const TOC = /^\[{1,2}_?toc_?\]{1,2}$/i
 const FRONT_MATTER = /^---[ \t]*\n(?![ \t]*\n)(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\n|$)/
 /** 落としても数えないコメント: ブロックの ID の印と、書き手がリストの間に置く `<!-- -->`。 */
@@ -152,14 +182,64 @@ const QUIET_COMMENT = /^<!--\s*(?:b:[^\s>]*\s*)?-->$/
 
 const labelKey = (label: string) => label.trim().toLowerCase().replace(/\s+/g, ' ')
 
+type LinkDefs = Lexer['tokens']['links']
+
+/** 外の Markdown のリンクの定義（囲みの中を読み直すときに渡す）。 */
+let outerLinks: LinkDefs | null = null
+
+/** ブロックを字句に分ける（囲みの中身を、印を除いて読み直すとき。外のリンクの定義も使う）。 */
+function lexBlocks(source: string): Token[] {
+  const lexer = new Lexer({ gfm: true, tokenizer: new DocTokenizer() })
+  if (outerLinks) Object.assign(lexer.tokens.links, outerLinks)
+  return lexer.lex(source)
+}
+
+/**
+ * 字の中の入れ子の深さの見積もりが `limit` を越えるか: 行の頭の入れ物の印（引用の `>` は1、リストの印は2）を行ごとに数える。
+ * コードの塊の中の行も数えるので、多めに出ることがある（読み直すかどうかを決めるだけに使う）。
+ */
+function deeperThan(text: string, limit: number): boolean {
+  let start = 0
+  while (start <= text.length) {
+    const end = text.indexOf('\n', start)
+    const line = text.slice(start, end === -1 ? text.length : end)
+    const prefix = /^(?:[ \t]*(?:>|[-+*](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)))*/.exec(line)![0]
+    let depth = 0
+    for (const m of prefix.matchAll(/>|[-+*]|\d{1,9}[.)]/g)) depth += m[0] === '>' ? 1 : 2
+    // 越えた所で止める（深い入れ子で、階ごとに全部の行を見ないため）。
+    if (depth > limit) return true
+    if (end === -1) break
+    start = end + 1
+  }
+  return false
+}
+
+/** 囲みの中身を読み直してよい、残りの字数（parseInner が入力の字数＋2万字で始める）。 */
+let relexBudget = 0
+/** 直前の読みで、囲みの中身として読み直した字数の合計（上限が効いているかをテストで確かめるため）。 */
+let relexed = 0
+
+/** テスト用: 直前の parseMarkdown・readMarkdown で、囲みの中身として読み直した字数。 */
+export function lastRelexedChars(): number {
+  return relexed
+}
+
 function parseInner(markdown: string): DocNode[] {
   const source = markdown.replace(/\r\n?/g, '\n')
+  relexBudget = source.length + 20_000
+  relexed = 0
   const tokens = new Lexer({ gfm: true, tokenizer: new DocTokenizer() }).lex(source)
+  outerLinks = (tokens as Token[] & { links?: LinkDefs }).links ?? null
   if (tokens[0]?.type === 'hr' && FRONT_MATTER.test(source)) note('front_matter_as_text')
   if (readCounts || readNotes) unusedDefinitions(tokens)
   details.opens = 0
   details.any = false
-  const blocks = readBlocks(tokens)
+  let blocks: DocNode[]
+  try {
+    blocks = readBlocks(tokens)
+  } finally {
+    outerLinks = null
+  }
   if (details.any) note('details_as_text', Math.max(1, details.opens))
   try {
     return canonical(blocks)
@@ -225,8 +305,11 @@ function readBlock(t: Token): DocNode[] {
       const raw = (t as Tokens.Paragraph).text.trim()
       if (TOC.test(raw)) note('table_of_contents_as_text')
       if (raw.startsWith('$$')) note('math_as_text')
-      const image = attachmentImage((t as Tokens.Paragraph).tokens)
-      return image ? [image] : [p(readInline((t as Tokens.Paragraph).tokens))]
+      const tokens = (t as Tokens.Paragraph).tokens
+      const images = imageParagraph(tokens)
+      if (images) return images
+      const file = attachmentFile(tokens)
+      return file ? [file] : [p(readInline(tokens))]
     }
     case 'text': {
       const tt = t as Tokens.Text
@@ -253,8 +336,35 @@ function readBlock(t: Token): DocNode[] {
       ]
     }
     case 'blockquote': {
-      if (CALLOUT.test((t as Tokens.Blockquote).text)) note('callout_as_quote')
-      const children = readBlocks((t as Tokens.Blockquote).tokens)
+      const bq = t as Tokens.Blockquote
+      // 囲み（TE-1）: 最初の行が 5種の印。印を除いた中身を読み直す（外の読みと同じ形にするため、頭から読み直す）。
+      // ただし、中身の入れ子が決まりの深さ（MAX_DEPTH）を越えるときは読み直さない: 階ごとに中身を全部読み直すと、深い
+      // 入れ子で時間が深さの3乗で延びる（深さ 400 で 134 秒。コードレビュー TE-1 の③）。越える文書はどのみち決まりで
+      // 断られるので、そのときは字句に分けたものから印だけを除く（読み直しと、まれに形が違うことがある）。読み直す字の合計にも
+      // 上限（入力と同じ字数＋2万字。ほぼ1回ぶんの読み直し）を置く: 上限の深さの中でも、長い続きの行を持つ囲みを何段も重ねると、段ごとに全部を読み直すため
+      // （コードレビュー TE-1 の任意(2)。31 段 × 19 万字で 3.4 秒）。
+      const callout = CALLOUT.exec(bq.text)
+      if (callout) {
+        const kind = callout[1]!.toLowerCase()
+        let children: DocNode[] = []
+        if (!isCalloutKind(kind)) children = []
+        else if (relexBudget >= bq.text.length && !deeperThan(bq.text, MAX_DEPTH)) {
+          relexBudget -= bq.text.length
+          relexed += bq.text.length
+          children = readBlocks(lexBlocks(bq.text.slice(callout[0].length)))
+        } else {
+          const first = bq.tokens[0]
+          const lead = first ? CALLOUT.exec(first.raw) : null
+          const rest = first && lead ? first.raw.slice(lead[0].length) : ''
+          children = [
+            ...(rest.trim() === '' ? [] : readBlocks(lexBlocks(rest))),
+            ...readBlocks(first && lead ? bq.tokens.slice(1) : bq.tokens),
+          ]
+        }
+        return [{ type: 'callout', attrs: { kind }, content: children.length ? children : [p([])] }]
+      }
+      if (OTHER_ALERT.test(bq.text)) note('callout_as_quote')
+      const children = readBlocks(bq.tokens)
       return [{ type: 'blockquote', content: children.length ? children : [p([])] }]
     }
     case 'hr':
@@ -273,21 +383,100 @@ function readBlock(t: Token): DocNode[] {
   }
 }
 
-/** 段落の中身が、添付を指す画像1つだけなら、画像のブロックにする（`![代替](attachment:ID)`）。 */
-function attachmentImage(tokens: Token[] | undefined): DocNode | null {
-  const real = (tokens ?? []).filter((t) => !(t.type === 'text' && (t as Tokens.Text).text.trim() === ''))
-  if (real.length !== 1 || real[0]!.type !== 'image') return null
-  const img = real[0] as Tokens.Image
+/**
+ * 段落の中身が、添付を指す画像だけなら、画像のブロックにする（`![代替](attachment:ID "キャプション")`）。TE-1 から:
+ *   - 1枚なら画像1つ。
+ *   - 1行目に2枚以上あれば、画像の横並び（`gallery`）。列の数は1行目の枚数（6 を越えたら 6）。24 枚ごとに分ける。
+ *   - 1行目が1枚で、行を変えて続くなら、1枚ずつの画像。
+ * 画像でない物（文字・外の URL の画像）が混ざっていれば null（ふつうの段落として読む）。
+ */
+function imageParagraph(tokens: Token[] | undefined): DocNode[] | null {
+  const rows: Tokens.Image[][] = [[]]
+  for (const t of tokens ?? []) {
+    if (t.type === 'text' && (t as Tokens.Text).text.trim() === '') {
+      if ((t as Tokens.Text).text.includes('\n')) rows.push([])
+      continue
+    }
+    if (t.type === 'br') {
+      rows.push([])
+      continue
+    }
+    if (t.type !== 'image') return null
+    rows[rows.length - 1]!.push(t as Tokens.Image)
+  }
+  const lines = rows.filter((r) => r.length > 0)
+  const all = lines.flat()
+  if (all.length === 0) return null
+  // 先に全部が添付の画像かを見る（知らせは、画像にすると決めた後に出す）。
+  if (!all.every((img) => attachmentOf(img) !== null)) return null
+  const images = all.map((img) => attachmentImageNode(img)!)
+  if (images.length === 1 || lines[0]!.length === 1) return images
+  const columns = Math.min(lines[0]!.length, GALLERY_MAX_COLUMNS)
+  // 1つの段落で1回（列を直した・分けた）。
+  if (lines[0]!.length > GALLERY_MAX_COLUMNS || images.length > MAX_GALLERY_IMAGES) note('gallery_reflowed')
+  const out: DocNode[] = []
+  for (let i = 0; i < images.length; i += MAX_GALLERY_IMAGES) {
+    const part = images.slice(i, i + MAX_GALLERY_IMAGES)
+    out.push(part.length === 1 ? part[0]! : { type: 'gallery', attrs: { columns }, content: part })
+  }
+  return out
+}
+
+/** 添付を指す画像の、添付の ID（小文字）。指さなければ null。 */
+function attachmentOf(img: Tokens.Image): string | null {
   const href = decodeEntities(img.href)
   const mapped = href.startsWith(ATTACHMENT_SCHEME) ? null : (readImage?.(href) ?? null)
   if (!href.startsWith(ATTACHMENT_SCHEME) && mapped === null) return null
   // 添付の ID は小文字で作る。大文字で書かれても同じ ID として読む（黙って文字に変えない。レビュー2回目の指摘）。
   const attachment = (mapped ?? href.slice(ATTACHMENT_SCHEME.length)).toLowerCase()
-  if (!isAttachmentId(attachment)) return null
+  return isAttachmentId(attachment) ? attachment : null
+}
+
+/** 添付を指す画像1つ → 画像の節。題はキャプション（TE-1。500 字を越えたら切って知らせる）。 */
+function attachmentImageNode(img: Tokens.Image): DocNode | null {
+  const attachment = attachmentOf(img)
+  if (attachment === null) return null
   // 代替の文字は、逃がしと文字参照を戻した素の文字（書式は付けない）。
   const alt = altText(readInline(img.tokens))
-  if (img.title) note('image_title_removed')
-  return { type: 'image', attrs: { attachment, alt } }
+  const title = img.title ? decodeEntities(img.title) : ''
+  const caption = normalizeCaption(title)
+  if (caption !== null && [...title.replace(/\s+/g, ' ').trim()].length > MAX_CAPTION) note('image_caption_truncated')
+  return { type: 'image', attrs: caption === null ? { attachment, alt } : { attachment, alt, caption } }
+}
+
+/**
+ * 段落の中身が、添付を指すリンク1つだけなら、ファイルのブロックにする（`[名前](attachment:ID)`。TD-2）。
+ * 取り込み（`imageAttachment` を渡す読み）では作らない。ID の形が合わなければ null（文の中と同じく、名前の文字になる）。
+ */
+function attachmentFile(tokens: Token[] | undefined): DocNode | null {
+  if (readImage !== null) return null
+  const real = (tokens ?? []).filter((t) => !(t.type === 'text' && (t as Tokens.Text).text.trim() === ''))
+  if (real.length !== 1 || real[0]!.type !== 'link') return null
+  const link = real[0] as Tokens.Link
+  const href = decodeEntities(link.href)
+  if (!href.startsWith(ATTACHMENT_SCHEME)) return null
+  // 添付の ID は小文字で作る。大文字で書かれても同じ ID として読む（画像と同じ）。
+  const attachment = href.slice(ATTACHMENT_SCHEME.length).toLowerCase()
+  if (!isAttachmentId(attachment)) return null
+  // 名前は、逃がしと文字参照を戻した素の文字（書式は付けない）。名前の中身は知らせない（書き手は名前の角括弧を文字参照で
+  // 書くので、戻した字の `[^1]` などを脚注と数えてしまう。名前は、どのみち1行の素の文字になる）。
+  const [savedNotes, savedCounts] = [readNotes, readCounts]
+  readNotes = null
+  readCounts = null
+  let name: string | null
+  try {
+    name = normalizeFileName(plainText(readInline(link.tokens)))
+  } finally {
+    readNotes = savedNotes
+    readCounts = savedCounts
+  }
+  if (link.title) note('file_title_removed')
+  return { type: 'file', attrs: { attachment, name } }
+}
+
+/** 行の中の節の素の文字（改行は空白。チップは字を持たない）。 */
+function plainText(nodes: DocNode[]): string {
+  return nodes.map((n) => (n.type === 'hardBreak' ? ' ' : (n.text ?? ''))).join('')
 }
 
 /** 代替の文字の決まり: 1行の素の文字。空白は1つにまとめ、前後は削る。空なら null。 */
@@ -367,11 +556,53 @@ function readTable(table: Tokens.Table): DocNode {
   const cell = (c: Tokens.TableCell, type: 'tableHeader' | 'tableCell', col: number): DocNode => ({
     type,
     attrs: align[col] ? { align: align[col] } : {},
-    content: splitCellParagraphs(readInline(c.tokens)),
+    content: cellBlocks(splitCellParagraphs(readCellInline(c.tokens))),
   })
   const rows: DocNode[] = [{ type: 'tableRow', content: table.header.map((c, i) => cell(c, 'tableHeader', i)) }]
   for (const r of table.rows) rows.push({ type: 'tableRow', content: r.map((c, i) => cell(c, 'tableCell', i)) })
   return { type: 'table', content: rows }
+}
+
+/** 表のセルの中を読んでいる間（添付の画像を、文字にせず画像の節にする。TE-1）。 */
+let inCell = false
+
+function readCellInline(tokens: Token[] | undefined): DocNode[] {
+  inCell = true
+  try {
+    return readInline(tokens)
+  } finally {
+    inCell = false
+  }
+}
+
+/**
+ * セルの段落の中の画像（読むときに行の中に置いた画像の節）を、段落の外に出す: 前の文字は段落、画像は画像、後の文字は
+ * 段落（TE-1）。画像の隣の改行は落とす。空になった段落は作らない（セルが空なら、空の段落1つ）。
+ */
+function cellBlocks(paras: DocNode[]): DocNode[] {
+  const out: DocNode[] = []
+  for (const para of paras) {
+    const content = para.content ?? []
+    if (!content.some((n) => n.type === 'image')) {
+      out.push(para)
+      continue
+    }
+    let run: DocNode[] = []
+    const flush = () => {
+      while (run[0]?.type === 'hardBreak') run.shift()
+      while (run[run.length - 1]?.type === 'hardBreak') run.pop()
+      if (run.length) out.push(p(run))
+      run = []
+    }
+    for (const n of content) {
+      if (n.type === 'image') {
+        flush()
+        out.push(n)
+      } else run.push(n)
+    }
+    flush()
+  }
+  return out.length ? out : [p([])]
 }
 
 /** セルの中では、続いた改行2つ（`<br><br>`）が段落の区切り。 */
@@ -463,6 +694,14 @@ function walkInline(tokens: Token[], marks: DocMark[], out: Seg[], state: Inline
           readChip(chipHref, l, effective(), out)
           break
         }
+        // ファイルのブロックになるのは、段落にそれだけがある `[名前](attachment:ID)`（attachmentFile）。ここに来るのは、
+        // 文の中のものと、ID の形が合わないもの: 名前の文字だけを残す（attachment: はリンクにできないため。画像と同じ）。
+        // 取り込みでは、前と同じくリンクのまま（取り込みの検査が数えて落とす）。
+        if (readImage === null && chipHref.startsWith(ATTACHMENT_SCHEME)) {
+          note('inline_attachment_file_as_text')
+          pushText(out, plainText(readInline(l.tokens)).replace(/\s+/g, ' ').trim(), effective(), false)
+          break
+        }
         const link: DocMark = {
           type: 'link',
           attrs: { href: decodeEntities(l.href), title: l.title ? decodeEntities(l.title) : null },
@@ -484,6 +723,11 @@ function walkInline(tokens: Token[], marks: DocMark[], out: Seg[], state: Inline
         // 文の中の添付の画像は、代替の文字だけを残す（attachment: はリンクにできないため）。
         const img = t as Tokens.Image
         const href = decodeEntities(img.href)
+        // 表のセルの中の添付の画像は、画像の節にする（TE-1。セルを読み終えた後に、段落の外へ出す: cellBlocks）。
+        if (inCell && attachmentOf(img) !== null) {
+          out.push({ br: true, chip: attachmentImageNode(img)! })
+          break
+        }
         if (href.startsWith(ATTACHMENT_SCHEME) || (readImage !== null && readImage(href) !== null)) {
           note('inline_attachment_image_as_text')
           pushText(out, decodeEntities(img.text ?? '').trim(), effective(), false)
@@ -825,20 +1069,74 @@ function blockLines(node: DocNode): string[] {
       return tableLines(node)
     case 'horizontalRule':
       return ['---']
-    case 'image': {
-      const attachment = node.attrs?.attachment
-      const alt = normalizeAlt(node.attrs?.alt) ?? ''
-      const text = escapeText(alt, { lineStart: false, mode: 'block' })
-      // 添付を指さない画像は決まりの外（検査が断る）。黙って消さず、代替の文字を書く。
-      if (!isAttachmentId(attachment)) return [escapeText(alt, { lineStart: true, mode: 'block' }) || '<br>']
-      const url = imageUrl?.(attachment)
-      if (url && /^[^\s()<>]+$/.test(url)) return [`![${text}](${url})`]
-      return [`![${text}](${ATTACHMENT_SCHEME}${attachment})`]
+    case 'image':
+      return [imageMarkdown(node, 'block')]
+    case 'callout': {
+      // 囲み（TE-1）: `> [!NOTE]` の行と、続く `> 中身`（GitHub と同じ形）。
+      const kind = isCalloutKind(node.attrs?.kind) ? node.attrs.kind : 'note'
+      const inner = childBlocks(node.content ?? [])
+      return [
+        `> [!${kind.toUpperCase()}]`,
+        ...(inner.length ? inner : ['<br>']).map((l) => (l === '' ? '>' : `> ${l}`)),
+      ]
     }
+    case 'file': {
+      // 書き出し（packages/web/src/doc/export/）は、ここを通さずに名前の1行だけを書く。
+      const attachment = node.attrs?.attachment
+      const name = normalizeFileName(node.attrs?.name) ?? ''
+      // 添付を指さないファイルは決まりの外（検査が断る）。黙って消さず、名前を書く。
+      if (!isAttachmentId(attachment)) return [escapeText(name, { lineStart: true, mode: 'block' }) || '<br>']
+      // 名前の角括弧は文字参照で書く（marked は、リンクの文字の中の `\[`・`\]` の逃がしを外してから読み直すので、
+      // 名前の中の `[…](…)` がリンクやチップになってしまう）。
+      const label = escapeText(name, { lineStart: false, mode: 'block' })
+        .replace(/\\\[/g, '&#91;')
+        .replace(/\\\]/g, '&#93;')
+      return [`[${label}](${ATTACHMENT_SCHEME}${attachment})`]
+    }
+    case 'gallery':
+      return galleryLines(node)
     default:
       // 決まりに無い種類: 黙って消えないように、文字を書く。
       return [escapeText(textOf(node), { lineStart: true, mode: 'block' })]
   }
+}
+
+/**
+ * 画像1つの Markdown: `![代替](attachment:ID "キャプション")`。セルの中（`cell`）では、`|` を逃がす。添付を指さない画像は
+ * 決まりの外（検査が断る）。黙って消さず、代替の文字を書く。
+ */
+function imageMarkdown(node: DocNode, mode: 'block' | 'cell'): string {
+  const attachment = node.attrs?.attachment
+  const alt = normalizeAlt(node.attrs?.alt) ?? ''
+  const text = escapeText(alt, { lineStart: false, mode })
+  if (!isAttachmentId(attachment)) return escapeText(alt, { lineStart: true, mode }) || (mode === 'cell' ? '' : '<br>')
+  const url = imageUrl?.(attachment)
+  const target = url && /^[^\s()<>]+$/.test(url) ? url : `${ATTACHMENT_SCHEME}${attachment}`
+  const caption = normalizeCaption(node.attrs?.caption)
+  // 読むときは文字参照を戻すので、文字参照に見える `&` は `&amp;` にして書く。
+  const title = caption === null ? '' : linkTitle(caption.replace(/&(?=#?[A-Za-z0-9]+;)/g, '&amp;'))
+  return `![${text}](${target}${mode === 'cell' ? title.replace(/\|/g, '\\|') : title})`
+}
+
+/**
+ * 画像の横並び（TE-1）: 画像だけの段落。1行に列の数だけ書き、行を変える（読むときは、1行目の枚数が列の数）。空の並びは
+ * 何も書かない。1枚の並びは、ふつうの画像の行。
+ */
+function galleryLines(node: DocNode): string[] {
+  const images = (node.content ?? []).filter((n) => n.type === 'image')
+  if (images.length === 0) return []
+  if (images.length === 1) return [imageMarkdown(images[0]!, 'block')]
+  const columns = Math.max(2, galleryColumns(node.attrs?.columns, images.length))
+  const lines: string[] = []
+  for (let i = 0; i < images.length; i += columns) {
+    lines.push(
+      images
+        .slice(i, i + columns)
+        .map((img) => imageMarkdown(img, 'block'))
+        .join(' '),
+    )
+  }
+  return lines
 }
 
 function codeBlockLines(node: DocNode): string[] {
@@ -939,7 +1237,15 @@ function writeTextblock(node: DocNode, mode: Mode): string {
  */
 function writeCell(paras: DocNode[]): string {
   const write = (tags: boolean) =>
-    paras.map((para) => ((para.content ?? []).length ? writeInline(para.content!, 'cell', tags) : '')).join('<br><br>')
+    paras
+      .map((para) =>
+        para.type === 'image'
+          ? imageMarkdown(para, 'cell')
+          : (para.content ?? []).length
+            ? writeInline(para.content!, 'cell', tags)
+            : '',
+      )
+      .join('<br><br>')
   const plain = write(false)
   let back: DocNode[] | null = null
   try {
@@ -950,10 +1256,11 @@ function writeCell(paras: DocNode[]): string {
   const same =
     back !== null &&
     back.length === paras.length &&
-    back.every(
-      (p, i) =>
-        JSON.stringify(normalizeInline(p.content ?? [])) === JSON.stringify(normalizeInline(paras[i]!.content ?? [])),
-    )
+    back.every((p, i) => {
+      const want = paras[i]!
+      if (want.type === 'image' || p.type === 'image') return p.type === want.type
+      return JSON.stringify(normalizeInline(p.content ?? [])) === JSON.stringify(normalizeInline(want.content ?? []))
+    })
   return same ? plain : write(true)
 }
 
@@ -1269,13 +1576,24 @@ function tableLosses(table: DocNode, found: Set<MarkdownLoss>): void {
 
 /** Markdown からせいぜい戻る形の節: 正しい形、ID なし、太字・斜体・取り消し線の端の空白は外。 */
 export function normalizeForMarkdown(nodes: DocNode[]): DocNode[] {
-  const walk = (n: DocNode): DocNode => {
-    if (n.type === 'codeBlock') return n
-    if (n.type === 'image') return { ...n, attrs: { ...n.attrs, alt: normalizeAlt(n.attrs?.alt) } }
-    if (n.content?.some((c) => typeof c.text === 'string' || c.type === 'hardBreak' || isChip(c))) {
-      return { ...n, content: expelEdgeSpaces(n.content) }
+  const walk = (n: DocNode): DocNode[] => {
+    if (n.type === 'codeBlock') return [n]
+    if (n.type === 'image')
+      return [
+        { ...n, attrs: { ...n.attrs, alt: normalizeAlt(n.attrs?.alt), caption: normalizeCaption(n.attrs?.caption) } },
+      ]
+    if (n.type === 'file') return [{ ...n, attrs: { ...n.attrs, name: normalizeFileName(n.attrs?.name) } }]
+    // 画像の横並び（TE-1）: 空は消え、1枚はふつうの画像、列の数は書いた1行目の枚数（自動の列も数になる）。
+    if (n.type === 'gallery') {
+      const images = (n.content ?? []).flatMap(walk)
+      if (images.length <= 1) return images
+      const columns = Math.min(images.length, Math.max(2, galleryColumns(n.attrs?.columns, images.length)))
+      return [{ ...n, attrs: { ...n.attrs, columns }, content: images }]
     }
-    return n.content ? { ...n, content: n.content.map(walk) } : n
+    if (n.content?.some((c) => typeof c.text === 'string' || c.type === 'hardBreak' || isChip(c))) {
+      return [{ ...n, content: expelEdgeSpaces(n.content) }]
+    }
+    return [n.content ? { ...n, content: n.content.flatMap(walk) } : n]
   }
-  return canonical(stripIds(nodes.map(walk)))
+  return canonical(stripIds(nodes.flatMap(walk)))
 }

@@ -7,6 +7,9 @@
 //   （上限で通さなかった操作は、理由を知らせる）。
 // - キーボード: 本文から Alt+F10 で帯へ（文字を選んでいれば浮く帯、でなければ上の帯）。帯の中は左右の矢印・Home・End。
 //   Esc で本文へ。本文で Ctrl/⌘+K でリンクの窓。浮く帯は、本文で Esc を押すと、選び直すまで隠れる。
+// - 上の帯は、既定で閉じる（PC もスマホも。2026-12-06）。外枠の上の帯の「書式」のボタンで開け閉めし、この端末で覚える
+//   （lib/format-bar.ts）。閉じていても、本文の近道（⌘B など）と `/`・Markdown の入力の決まりは効く（帯を描かないだけ）。
+//   閉じているときに Alt+F10（帯へ）か、選ばずに Ctrl/⌘+K（上の帯のリンクの窓）を押したら、帯を開いてから移る。
 // - 絵だけのボタンには名前（読み上げと、乗せたときの名前）。`showLabels` で文字も出せる（既定は絵だけ。SPEC v05 5章）。
 import type { DocEditor } from '@app/editor/browser'
 import { MAX_DEPTH } from '@app/editor'
@@ -14,6 +17,7 @@ import { useCallback, useEffect, useId, useReducer, useRef, useState } from 'rea
 import { createPortal, flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import { t } from '@/i18n'
+import { FORMAT_BAR_ID, setFormatBarOpen, useFormatBarHost, useFormatBarOpen } from '@/lib/format-bar'
 import { isSingleKey } from '@/lib/single-keys'
 import { canLink } from './link-popover'
 import { useEditorTick } from './parts'
@@ -42,6 +46,8 @@ export interface DocToolsProps {
   onImage?: () => void
   /** 画像の一覧（取り消し）を開く（T2b-5。上げられるときだけ）。 */
   onImages?: () => void
+  /** 画像をいくつか選んで、横並びで入れる（TE-3。上げられるときだけ）。 */
+  onImageRow?: () => void
 }
 
 type LinkFrom = 'top' | 'bubble' | null
@@ -74,6 +80,7 @@ export function DocTools({
   commentKey = false,
   onImage,
   onImages,
+  onImageRow,
 }: DocToolsProps) {
   if (!editor || (!editable && !onComment)) return null
   return (
@@ -87,6 +94,7 @@ export function DocTools({
       commentKey={commentKey}
       onImage={onImage}
       onImages={onImages}
+      onImageRow={onImageRow}
     />
   )
 }
@@ -101,6 +109,7 @@ function Tools({
   commentKey,
   onImage,
   onImages,
+  onImageRow,
 }: {
   editor: DocEditor
   host: HTMLElement | null
@@ -111,6 +120,7 @@ function Tools({
   commentKey: boolean
   onImage?: () => void
   onImages?: () => void
+  onImageRow?: () => void
 }) {
   const tick = useEditorTick(editor)
   const topRef = useRef<HTMLDivElement>(null)
@@ -121,10 +131,23 @@ function Tools({
   const [dismissed, setDismissed] = useState(false)
   // 代替の文字の窓（T2b-5）。開いている間は、焦点が窓の中（本文の外）でも浮く帯を消さない。
   const [altOpen, setAltOpen] = useState(false)
+  // キャプションの窓と並びのメニュー（TE-3）。代替の文字の窓と同じく、開いている間は浮く帯を消さない。
+  const [captionOpen, setCaptionOpen] = useState(false)
+  const [rowOpen, setRowOpen] = useState(false)
+  // 囲みのメニュー（TE-3）。囲みの頭を押したときにも開く。
+  const [calloutOpen, setCalloutOpen] = useState(false)
   // 焦点が本文か浮く帯の中にあるか（焦点が移り終わってから測る。本文から帯へ Tab で移る間に帯を消さない）。
   const [focusWithin, setFocusWithin] = useState(false)
   // 今のエディターの選びで、すぐ描き直す（本文で選んだ直後の Tab。TF-4）。
   const [, redraw] = useReducer((n: number) => n + 1, 0)
+
+  const barOpen = useFormatBarOpen()
+  useFormatBarHost(editable)
+  /** 閉じた上の帯を、すぐ描いて開く（Alt+F10・Ctrl/⌘+K で帯の中へ移る前）。 */
+  const openBarNow = useCallback(() => {
+    if (barOpen) return
+    flushSync(() => setFormatBarOpen(true))
+  }, [barOpen])
 
   const toEditor = useCallback(() => editor.focus(), [editor])
   const topRoving = useRoving(topRef, toEditor)
@@ -173,12 +196,19 @@ function Tools({
     [editor],
   )
 
+  // 囲みの頭を押した（TE-3）: 道具の帯の「囲み」のメニューを開く。
+  useEffect(() => editor.on('calloutMenu', () => setCalloutOpen(true)), [editor])
+
   const hasSelection = editor.hasSelection()
-  // 選びが外れたら、代替の文字の窓の印も外す（帯が消えた後に、焦点の外で帯を出し続けない）。
+  // 選びが外れたら、代替の文字・キャプションの窓と並びのメニューの印も外す（帯が消えた後に、焦点の外で帯を出し続けない）。
   useEffect(() => {
-    if (!hasSelection && altOpen) setAltOpen(false)
-  }, [hasSelection, altOpen])
-  const bubbleShown = hasSelection && !dismissed && (focusWithin || link.from === 'bubble' || altOpen)
+    if (hasSelection) return
+    if (altOpen) setAltOpen(false)
+    if (captionOpen) setCaptionOpen(false)
+    if (rowOpen) setRowOpen(false)
+  }, [hasSelection, altOpen, captionOpen, rowOpen])
+  const imageWindow = altOpen || captionOpen || rowOpen
+  const bubbleShown = hasSelection && !dismissed && (focusWithin || link.from === 'bubble' || imageWindow)
 
   // 本文のキー: Alt+F10（帯へ）、Ctrl/⌘+K（リンク）、Esc（浮く帯を隠す）。
   useEffect(() => {
@@ -188,6 +218,8 @@ function Tools({
       if (event.altKey && event.key === 'F10') {
         event.preventDefault()
         if (bubbleShown && bubbleRoving.focusCurrent()) return
+        if (!editable) return
+        openBarNow()
         topRoving.focusCurrent()
         return
       }
@@ -239,7 +271,9 @@ function Tools({
         // リンクを付けられない所（コードのかたまりの中など）では開かない（ボタンも押せない札）。
         if (!canLink(editor)) return
         setDismissed(false)
-        setLink({ from: editor.hasSelection() ? 'bubble' : 'top', byKey: true })
+        const from = editor.hasSelection() ? 'bubble' : 'top'
+        if (from === 'top') openBarNow()
+        setLink({ from, byKey: true })
         return
       }
       if (event.key === 'Escape' && bubbleShown) {
@@ -249,7 +283,7 @@ function Tools({
     }
     host.addEventListener('keydown', onKey)
     return () => host.removeEventListener('keydown', onKey)
-  }, [host, editor, bubbleShown, bubbleRoving, topRoving, editable, onComment, commentKey, dismissed])
+  }, [host, editor, bubbleShown, bubbleRoving, topRoving, editable, onComment, commentKey, dismissed, openBarNow])
 
   const linkProps = (from: Exclude<LinkFrom, null>) => ({
     open: link.from === from,
@@ -257,11 +291,13 @@ function Tools({
     onOpenChange: (open: boolean) => setLink(open ? { from, byKey: false } : { from: null, byKey: false }),
   })
 
-  const topLimit = useCallback(() => rowRef.current?.getBoundingClientRect().bottom ?? 0, [])
+  // 浮く帯の上の限り: 上の帯の下（閉じていれば、帯を置く場所＝外枠の上の帯の下）。
+  const topLimit = useCallback(() => (rowRef.current ?? slot)?.getBoundingClientRect().bottom ?? 0, [slot])
 
   const top = (
     <div
       ref={rowRef}
+      id={FORMAT_BAR_ID}
       className="flex justify-center border-b border-(--color-line-div) bg-background px-4 pt-0.5 pb-2.5"
       data-testid="doc-toolrow"
     >
@@ -277,13 +313,15 @@ function Tools({
         link={linkProps('top')}
         onImage={onImage}
         onImages={onImages}
+        onImageRow={onImageRow}
+        callout={{ open: calloutOpen, onOpenChange: setCalloutOpen }}
       />
     </div>
   )
 
   return (
     <>
-      {editable ? (slot ? createPortal(top, slot) : top) : null}
+      {editable && barOpen ? (slot ? createPortal(top, slot) : top) : null}
       {bubbleShown ? (
         <SelectionToolbar
           editor={editor}
@@ -296,6 +334,9 @@ function Tools({
           formatting={editable}
           onComment={onComment}
           alt={{ open: altOpen, onOpenChange: setAltOpen }}
+          caption={{ open: captionOpen, onOpenChange: setCaptionOpen }}
+          row={{ open: rowOpen, onOpenChange: setRowOpen }}
+          onImage={onImage}
         />
       ) : null}
     </>

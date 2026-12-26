@@ -8,6 +8,7 @@
 //   https://developers.cloudflare.com/email-service/observability/local-development/sending/
 // まねは断りの種類（1日の上限など）を返さないので、断りの動きは、偽の束ね（テスト）で確かめる。
 
+import { PRODUCT } from '@app/shared'
 import type { MailConfig } from './config'
 
 export interface OutgoingMail {
@@ -88,11 +89,12 @@ export function transportFor(config: MailConfig): MailTransport | null {
   const { binding, from } = config
   return {
     async send(mail) {
-      // 送り元は設定の1つだけ。表示名は製品の名前ではなく、住所だけにする（資料の EmailAddress は name が要る。
-      // 名前を付けると、利用者の名前を送り元に入れる道を作りやすいので、付けない）。
+      // 送り元は設定の1つだけ。表示名は製品の名前（決まった文字）だけを付ける（TV-2 の後の直し: 名前が無いと、
+      // 受け取った人のメールの一覧に住所の頭の「notify」が出ていた）。利用者の名前は、送り元に入れない（なりすましの道を作らない）。
+      // 資料の EmailAddress は email と name の両方が要る: https://developers.cloudflare.com/email-service/api/send-emails/workers-api/ （2026-12-10 確認）
       const result = await binding.send({
         to: mail.to,
-        from,
+        from: { email: from, name: PRODUCT.name },
         subject: mail.subject,
         text: mail.text,
         html: mail.html,

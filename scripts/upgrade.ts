@@ -7,6 +7,8 @@
 //   bun run upgrade --allow-major            major を上げる（壊す変更。CHANGELOG.md の「### 壊す変更」を読んでから）
 //   bun run upgrade --rollback               コードだけを前の版に戻して置く（移行は流さない。D1 はそのまま）
 //
+// 出力の言語は setup と同じ（--lang=ja|en → LC_ALL・LANG → 英語。scripts/lib/messages）。
+//
 // 順（どこで止まっても、もう一度流せば続きから。setup と同じく、今あるものを先に見る）:
 //   1. 今の版（状態のファイル）と、このコードの版（根の package.json）を比べる。古い版へは --rollback だけ。major は --allow-major
 //   2. 版の記録（CHANGELOG.md）の、間の版の節を出す（壊す変更を先に）
@@ -24,6 +26,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from './lib/files'
+import { type MessageKey, resolveLang, setLang, t } from './lib/messages'
 import {
   BREAKING_HEADING,
   bumpKind,
@@ -33,6 +36,8 @@ import {
   parseChangelog,
   parseVersion,
   pendingAfter,
+  readDeployedVersion,
+  versionSchemeMark,
 } from './lib/release'
 import {
   arg,
@@ -65,7 +70,10 @@ export interface UpgradeFlags {
 }
 
 export interface UpgradePlan {
+  /** 置いた版（新番号。印の無い状態の旧番号は読み替えた値）。 */
   from: string | null
+  /** 旧番号から読み替えたときの、状態のファイルの字（読み替えなければ null）。 */
+  fromLegacy: string | null
   to: string
   kind: ReturnType<typeof bumpKind> | 'unknown'
   /** 間の版の節（新しい順）。戻すときは、戻す前の版までの節（戻すと無くなるもの）。 */
@@ -87,92 +95,100 @@ export function makeUpgradePlan(
 ): UpgradePlan {
   const problems: string[] = []
   const warnings: string[] = []
-  const from = state.version ?? null
+  const deployed = readDeployedVersion(state.version, state.versionScheme)
+  const from = deployed.version
+  const fromLegacy = deployed.legacy
   if (to === null || !parseVersion(to)) {
-    problems.push('このコードの版（package.json の version）を読めない')
-    return { from, to: to ?? '?', kind: 'unknown', changes: [], pending: [], problems, warnings }
+    problems.push(t('upgrade.codeVersionUnreadable'))
+    return { from, fromLegacy, to: to ?? '?', kind: 'unknown', changes: [], pending: [], problems, warnings }
   }
   const fv = from ? parseVersion(from) : null
   const kind = fv ? bumpKind(fv, parseVersion(to) as NonNullable<ReturnType<typeof parseVersion>>) : 'unknown'
-  if (from === null) warnings.push('置いた版が状態のファイルに無い（TO-5 より前の setup）。間の版の記録は、全部を出す')
-  if (kind === 'older' && !flags.rollback)
-    problems.push(
-      `このコード（${to}）は、置いた版（${from}）より古い。戻すときは --rollback を付ける（移行は流さない。docs/self-host.md の 2b）`,
-    )
+  if (from === null) warnings.push(t('upgrade.noVersion'))
+  if (kind === 'older' && !flags.rollback) {
+    problems.push(t('upgrade.older', { to, from: from ?? t('common.unknown') }))
+    // 印の無い状態で、表に無い版（旧番号の版を手で書いた、など）。番号の付け直しを案内する。
+    if (from !== null && !deployed.marked && fromLegacy === null) problems.push(t('upgrade.olderLegacy', { from }))
+  }
   if (flags.rollback && kind !== 'older')
-    problems.push(`--rollback は、置いた版（${from ?? '不明'}）より古いコードでだけ使う（このコードは ${to}）`)
+    problems.push(t('upgrade.rollbackNotOlder', { from: from ?? t('common.unknown'), to }))
   const entries = changelog === null ? [] : parseChangelog(changelog).entries
-  if (changelog === null) warnings.push('CHANGELOG.md が無い')
+  if (changelog === null) warnings.push(t('upgrade.noChangelog'))
   const changes = (flags.rollback ? entriesBetween(entries, to, from ?? to) : entriesBetween(entries, from, to)).map(
     (e) => ({ version: e.version, date: e.date, breaking: e.breaking, body: e.body }),
   )
   const breaking = changes.flatMap((c) => c.breaking)
   if (!flags.rollback && (kind === 'major' || breaking.length > 0) && !flags.allowMajor)
     problems.push(
-      `壊す変更がある（${kind === 'major' ? `major ${from} → ${to}` : '版の記録'}）。CHANGELOG.md の「### ${BREAKING_HEADING}」を読み、手ですることを済ませてから --allow-major を付ける`,
+      t('upgrade.breaking', {
+        what: kind === 'major' ? `major ${from} → ${to}` : t('upgrade.breakingChangelog'),
+        heading: BREAKING_HEADING,
+      }),
     )
   if (flags.rollback && breaking.length > 0)
     warnings.push(
-      `戻す間に壊す変更がある（${changes
-        .filter((c) => c.breaking.length)
-        .map((c) => c.version)
-        .join(', ')}）。前の版のコードで動かない恐れ。D1 ごと戻すなら、控えた印で time-travel restore`,
+      t('upgrade.rollbackBreaking', {
+        versions: changes
+          .filter((c) => c.breaking.length)
+          .map((c) => c.version)
+          .join(', '),
+      }),
     )
-  for (const p of migrationProblems) problems.push(`移行の決まり: ${p}`)
+  for (const p of migrationProblems) problems.push(t('upgrade.migrationRule', { problem: p }))
   const pending = flags.rollback || migrationNames === null ? [] : pendingAfter(migrationNames, state.migrations ?? [])
-  if (!flags.rollback && state.migrations === undefined)
-    warnings.push(
-      '当てた移行が状態のファイルに無い。当てる移行は、本当の回で D1 に聞く（当たった分は wrangler が飛ばす）',
-    )
-  return { from, to, kind, changes, pending, problems, warnings }
+  if (!flags.rollback && state.migrations === undefined) warnings.push(t('upgrade.noMigrations'))
+  return { from, fromLegacy, to, kind, changes, pending, problems, warnings }
+}
+
+/** 計画の文に出す、置いた版（旧番号なら「1.0.1（旧番号。新番号の 0.1.1）」）。 */
+export function fromText(plan: Pick<UpgradePlan, 'from' | 'fromLegacy'>): string {
+  if (plan.from === null) return t('common.unknown')
+  return plan.fromLegacy ? t('upgrade.legacyVersion', { legacy: plan.fromLegacy, version: plan.from }) : plan.from
 }
 
 export function formatUpgradePlan(plan: UpgradePlan, inp: Inputs, flags: UpgradeFlags): string[] {
   const out: string[] = []
-  const kindText: Record<string, string> = {
-    same: '同じ版。流し直す',
-    older: '古い版へ戻す（コードだけ）',
-    major: 'major（壊す変更）',
-    minor: 'minor（足し）',
-    patch: 'patch（直し）',
-    unknown: '置いた版が分からない',
-  }
-  out.push(`配置の名前: ${inp.name}`)
-  out.push(`置いた版: ${plan.from ?? '不明'} → このコードの版: ${plan.to}（${kindText[plan.kind]}）`)
+  out.push(t('setup.plan.name', { name: inp.name }))
   const breaking = plan.changes.filter((c) => c.breaking.length)
+  // 1.0.0 までは、壊す変更も minor で入る（0.■.0）。「足し」とだけ出して、下の壊す変更と食い違わせない。
+  const kindKey =
+    plan.kind === 'minor' && breaking.length > 0 ? 'upgrade.kind.minorBreaking' : `upgrade.kind.${plan.kind}`
+  out.push(
+    t('upgrade.plan.versions', {
+      from: fromText(plan),
+      to: plan.to,
+      kind: t(kindKey as MessageKey),
+    }),
+  )
   if (breaking.length) {
-    out.push('', `${BREAKING_HEADING}（先に読む）:`)
+    out.push('', t('upgrade.plan.breaking', { heading: BREAKING_HEADING }))
     for (const c of breaking) for (const b of c.breaking) out.push(`  - ${c.version}: ${b}`)
   }
-  out.push('', flags.rollback ? '戻すと無くなる版（CHANGELOG.md）:' : '間の版（CHANGELOG.md）:')
-  if (plan.changes.length === 0) out.push('  （無い）')
-  for (const c of plan.changes) out.push(`  - ${c.version}（${c.date ?? '未公開'}）`)
-  out.push(
-    '',
-    flags.rollback
-      ? '当てる移行: 無い（戻すときは流さない。D1 はそのまま）'
-      : '当てる移行（状態のファイルの記録との差）:',
-  )
+  out.push('', t(flags.rollback ? 'upgrade.plan.lost' : 'upgrade.plan.between'))
+  if (plan.changes.length === 0) out.push(`  ${t('common.none')}`)
+  for (const c of plan.changes)
+    out.push(`  - ${t('upgrade.plan.change', { version: c.version, date: c.date ?? t('upgrade.plan.unreleased') })}`)
+  out.push('', t(flags.rollback ? 'upgrade.plan.pendingRollback' : 'upgrade.plan.pending'))
   if (!flags.rollback) {
-    if (plan.pending.length === 0) out.push('  （無い）')
+    if (plan.pending.length === 0) out.push(`  ${t('common.none')}`)
     for (const m of plan.pending) out.push(`  - ${m}`)
   }
   const n = names(inp.name)
   out.push(
     '',
-    'する順:',
-    '  1. ログインを確かめる → 置き場（新しい版で足したものだけ作る）→ 設定のファイルを作り直す（手で足した・変えた値は引き継ぐ）',
-    `  2. D1 ${n.d1} の今の時点の印（Time Travel）を取って、${STATE_DIR}/${inp.name}.json に控える`,
-    flags.rollback ? '  3. 移行は流さない' : '  3. 当たっていない移行を流す（前へだけ）',
-    `  4. 置く: ${inp.calc ? `${n.calc} → ` : ''}${inp.contentOrigin !== null ? `${n.content} → ` : ''}${n.api}`,
-    '  5. 新しい版で足した秘密だけ入れる（今ある秘密は作り直さない）',
+    t('upgrade.plan.order'),
+    `  ${t('upgrade.plan.step1')}`,
+    `  ${t('upgrade.plan.step2', { d1: n.d1, file: `${STATE_DIR}/${inp.name}.json` })}`,
+    `  ${t(flags.rollback ? 'upgrade.plan.step3Rollback' : 'upgrade.plan.step3')}`,
+    `  ${t('upgrade.plan.step4', { order: `${inp.calc ? `${n.calc} → ` : ''}${inp.contentOrigin !== null ? `${n.content} → ` : ''}${n.api}` })}`,
+    `  ${t('upgrade.plan.step5')}`,
   )
   if (plan.warnings.length) {
-    out.push('', '気をつけること:')
+    out.push('', t('setup.plan.warnings'))
     for (const w of plan.warnings) out.push(`  - ${w}`)
   }
   if (plan.problems.length) {
-    out.push('', '直すこと（このままでは上げない）:')
+    out.push('', t('upgrade.plan.problems'))
     for (const p of plan.problems) out.push(`  - ${p}`)
   }
   return out
@@ -241,7 +257,7 @@ export async function runUpgrade(
   plan: UpgradePlan,
   flags: UpgradeFlags,
 ): Promise<void> {
-  if (plan.problems.length) throw new SetupError(`上げない:\n- ${plan.problems.join('\n- ')}`)
+  if (plan.problems.length) throw new SetupError(`${t('upgrade.refuse')}\n- ${plan.problems.join('\n- ')}`)
   const n = names(inp.name)
   const record: UpgradeRecord = {
     from: plan.from,
@@ -255,23 +271,21 @@ export async function runUpgrade(
   save(state)
 
   const beforeMigrations = async () => {
-    deps.log(`D1 の戻せる時点（Time Travel）: ${n.d1}`)
+    deps.log(t('upgrade.log.timeTravel', { d1: n.d1 }))
     const r = await deps.wrangler(['d1', 'time-travel', 'info', n.d1, '--json', '--config', DEPLOY.api])
     const bookmark = r.code === 0 ? parseBookmark(r.stdout) : null
     if (bookmark === null)
-      throw new SetupError(
-        `D1 ${n.d1} の今の時点の印を取れなかった（戻せる時点を控えずに移行は流さない）\n${(r.stderr || r.stdout).slice(-1000)}`,
-      )
+      throw new SetupError(`${t('upgrade.bookmarkFailed', { d1: n.d1 })}\n${(r.stderr || r.stdout).slice(-1000)}`)
     record.bookmark = bookmark
     save(state)
-    deps.log(`  印: ${bookmark}（${record.at}）`)
-    deps.log(`  控えた所: ${STATE_DIR}/${inp.name}.json の upgrades`)
+    deps.log(`  ${t('upgrade.log.bookmark', { bookmark, at: record.at })}`)
+    deps.log(`  ${t('upgrade.log.savedAt', { file: `${STATE_DIR}/${inp.name}.json` })}`)
     deps.log(
-      `  D1 ごと戻すとき: bunx wrangler d1 time-travel restore ${n.d1} --bookmark=${bookmark} --config ${DEPLOY.api}`,
+      `  ${t('upgrade.log.restore', { cmd: `bunx wrangler d1 time-travel restore ${n.d1} --bookmark=${bookmark} --config ${DEPLOY.api}` })}`,
     )
-    deps.log('  （その後の書き込みは全部消える。Workers Paid で 30 日、無料で 7 日まで）')
-    const ok = deps.ask('この印を控えた？ (yes/no)')
-    if (ok !== null && ok.trim() !== 'yes') throw new SetupError('止めた（移行の前。置いたものは前のまま）')
+    deps.log(`  ${t('upgrade.log.restoreNote')}`)
+    const ok = deps.ask(t('upgrade.ask.bookmark'))
+    if (ok !== null && ok.trim() !== 'yes') throw new SetupError(t('upgrade.abortedBeforeMigrations'))
     // D1 に当たっている移行と、このコードの移行を比べる（新しい D1 に古いコードを上げる、などを止める）。
     const local = new Set(readMigrationNames(deps) ?? [])
     const appliedOut = await deps.wrangler([
@@ -287,27 +301,32 @@ export async function runUpgrade(
     ])
     const applied = appliedOut.code === 0 ? parseApplied(appliedOut.stdout) : null
     if (applied === null)
-      throw new SetupError(`D1 に当たった移行を読めなかった\n${(appliedOut.stderr || appliedOut.stdout).slice(-1000)}`)
-    const ahead = applied.filter((m) => !local.has(m))
-    if (ahead.length && !flags.rollback)
       throw new SetupError(
-        `D1 に、このコードに無い移行が当たっている: ${ahead.join(', ')}（D1 のほうが新しい。戻すときは --rollback）`,
+        `${t('upgrade.appliedUnreadable')}\n${(appliedOut.stderr || appliedOut.stdout).slice(-1000)}`,
       )
-    if (ahead.length) deps.log(`D1 にあって、このコードに無い移行（戻す間もそのまま）: ${ahead.join(', ')}`)
+    const ahead = applied.filter((m) => !local.has(m))
+    if (ahead.length && !flags.rollback) throw new SetupError(t('upgrade.ahead', { list: ahead.join(', ') }))
+    if (ahead.length) deps.log(t('upgrade.log.ahead', { list: ahead.join(', ') }))
     if (!flags.rollback) {
       const listed = await deps.wrangler(['d1', 'migrations', 'list', 'DB', '--remote', '--config', DEPLOY.api])
       const unapplied = listed.code === 0 ? parseUnapplied(listed.stdout) : null
       if (unapplied === null)
-        throw new SetupError(`当たっていない移行を読めなかった\n${(listed.stderr || listed.stdout).slice(-1000)}`)
-      deps.log(`当てる移行: ${unapplied.length ? unapplied.join(', ') : '無い'}`)
+        throw new SetupError(`${t('upgrade.unappliedUnreadable')}\n${(listed.stderr || listed.stdout).slice(-1000)}`)
+      deps.log(t('upgrade.log.pending', { list: unapplied.length ? unapplied.join(', ') : t('upgrade.none') }))
     }
   }
 
   await runSetup(inp, deps, state, save, { beforeMigrations, skipMigrations: flags.rollback, quiet: true })
   record.finished = true
   state.version = plan.to
+  state.versionScheme = versionSchemeMark(plan.to)
   save(state)
-  deps.log(`${flags.rollback ? '戻した' : '上げた'}: ${plan.from ?? '不明'} → ${plan.to}`)
+  deps.log(
+    t(flags.rollback ? 'upgrade.log.finishedRollback' : 'upgrade.log.finished', {
+      from: fromText(plan),
+      to: plan.to,
+    }),
+  )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -316,6 +335,12 @@ export async function runUpgrade(
 
 if (import.meta.main) {
   const argv = process.argv.slice(2)
+  const lang = resolveLang(argv, process.env)
+  setLang(lang.lang)
+  if (!lang.ok) {
+    console.error(t('common.langInvalid'))
+    process.exit(2)
+  }
   const flags: UpgradeFlags = {
     dryRun: argv.includes('--dry-run'),
     allowMajor: argv.includes('--allow-major'),
@@ -330,9 +355,9 @@ if (import.meta.main) {
       const saved = readdirSync(join(ROOT, STATE_DIR)).filter((f) => f.endsWith('.json'))
       if (saved.length === 1) name = saved[0].slice(0, -'.json'.length)
     }
-    if (!name) throw new SetupError('--name が要る（.setup/ に状態のファイルが1つだけなら、省ける）')
+    if (!name) throw new SetupError(t('upgrade.needName'))
     const state = loadState(deps, name)
-    if (!state) throw new SetupError(`${STATE_DIR}/${name}.json が無い。最初は \`bun run setup\``)
+    if (!state) throw new SetupError(t('upgrade.noState', { file: `${STATE_DIR}/${name}.json` }))
     const inp = resolveInputs(argv, state.inputs, null)
     const set = readMigrationSet()
     const changelogPath = join(ROOT, 'CHANGELOG.md')
@@ -345,25 +370,25 @@ if (import.meta.main) {
       flags,
     )
     const setupPlan = makePlan(inp, state.ids, readExamples(deps), readCurrent(deps, state))
-    for (const c of migrationCautions(set)) plan.warnings.push(`移行の要確認（断らない）: ${c}`)
+    for (const c of migrationCautions(set)) plan.warnings.push(t('upgrade.caution', { caution: c }))
     for (const line of formatUpgradePlan(plan, inp, flags)) console.log(line)
     // 手で足した設定（書き込み止め・メール・上限など）は、作り直しても引き継ぐ（TO-3b。値は出さない）。
     const carry = formatCarry(setupPlan)
-    if (carry.length) for (const line of ['', '今の設定ファイルから（値は出さない）:', ...carry]) console.log(line)
+    if (carry.length) for (const line of ['', t('setup.plan.carry'), ...carry]) console.log(line)
     if (setupPlan.problems.length) {
-      console.log('', '設定を直す（このままでは置けない）:')
+      console.log('', t('upgrade.fixConfig'))
       for (const p of setupPlan.problems) console.log(`  - ${p}`)
     }
     if (flags.dryRun) {
       console.log('')
-      console.log('--dry-run: Cloudflare には何も作っていない・変えていない。ファイルも書いていない。')
+      console.log(t('upgrade.dryRunDone'))
       process.exit(plan.problems.length || setupPlan.problems.length ? 1 : 0)
     }
     if (plan.problems.length || setupPlan.problems.length) process.exit(1)
     if (tty) {
-      const ok = prompt(`${flags.rollback ? '戻す' : '上げる'}？ (yes/no):`)
+      const ok = prompt(`${t(flags.rollback ? 'upgrade.confirmRollback' : 'upgrade.confirm')}:`)
       if (ok?.trim() !== 'yes') {
-        console.log('止めた（何もしていない）。')
+        console.log(t('common.aborted'))
         process.exit(1)
       }
     }
@@ -373,8 +398,8 @@ if (import.meta.main) {
     await runUpgrade(inp, deps, state, save, plan, flags)
   } catch (e) {
     if (e instanceof SetupError) {
-      console.error(`止めた: ${e.message}`)
-      console.error('直してから、もう一度 `bun run upgrade` を流す（済んだ所は飛ばす）。')
+      console.error(t('common.stopped', { message: e.message }))
+      console.error(t('upgrade.retry'))
       process.exit(1)
     }
     throw e

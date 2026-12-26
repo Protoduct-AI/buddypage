@@ -1,8 +1,9 @@
+<!-- i18n: source=docs/limits.md sha256=e6633822402e machine=no -->
 # Limits and known behaviour
 
 日本語: [`docs/limits.md`](../limits.md)
 
-The limits of BuddyPage 1.0, per kind. Numbers are the current version's limits (they may change).
+The limits of BuddyPage 0.3, per kind. Numbers are the current version's limits (they may change).
 
 ## General
 
@@ -24,16 +25,28 @@ The limits of BuddyPage 1.0, per kind. Numbers are the current version's limits 
 - A room keeps changes it cannot apply yet (changes waiting for an earlier change) up to 256 KiB per person and 1 MiB per room.
   A change beyond that is refused (the app reloads its local copy). Waiting changes are not stored in versions. One message may bring
   at most 256 new writer IDs, and one person may have at most 64 IDs waiting.
+- A person may send at most 300 writes per 10 seconds to one room (tabs of the same person count together). The current app for
+  documents, boards and slides sends what you type every 0.5 seconds, so 60 there; sheets get 300. Writes over the limit are not saved:
+  the app keeps them, waits the time the room says, and sends them again in one go (an older app reconnects and sends them again; it
+  reconnects at short intervals until the window frees up, so it may hit the connection ticket limit of 60 per minute per person
+  for a while, and recovers after a short wait).
+  Normal editing does not reach the limit. Agent writes are not counted.
 - The local `bun run dev` is for development and tests. Sign-in needs Cloudflare Access, so there is no way to sign in as a person locally.
 
 ## Documents
 
 - Up to 50 tabs (names up to 100 characters; the last one cannot be deleted). Reorder with the menu and keyboard only. A deleted tab cannot
   be restored on its own (restoring an earlier version also restores the other tabs to that version).
-- Up to 300 images per document, 10 MiB each when uploaded in the app. SVG is not accepted.
+- Up to 300 images per document (images in rows and table cells count too), 10 MiB each when uploaded in the app. SVG is not accepted.
+- An image caption is one line of plain text, up to 500 characters (no bold or links). An image row has 2 to 6 columns and up to 24
+  images (images are not cropped; on narrow screens the row uses fewer columns so no image is narrower than 96px). Images in table cells
+  are shown at most 240px wide and tall.
+- Callouts (note, tip, important, warning, caution; `> [!NOTE]` and so on in Markdown) cannot have their own title, colour or another
+  kind, and cannot go in a table cell. A callout inside a list or another callout shows as a plain quote when the exported Markdown is
+  viewed on GitHub (GitHub does not draw nested callouts).
 - "Undo" after restoring a version goes back to the content just before the restore (other people's edits made in between disappear from
   the current content; they remain in the version list).
-- Markdown that is not supported (footnotes, `<details>`, `> [!NOTE]`, front matter, `$$` math, tables of contents, HTML comments, …)
+- Markdown that is not supported (footnotes, `<details>`, `> [!…]` other than the five callouts, front matter, `$$` math, tables of contents, HTML comments, …)
   becomes text or a quote, or is dropped. Images from external URLs become links.
 - Export to Markdown, Word and PDF (PDF through the print dialog). Exported images: 10 MiB each, 200 MiB in total, no SVG. Exporting while
   viewing an old version exports the current content. Public link pages cannot export.
@@ -92,10 +105,20 @@ The limits of BuddyPage 1.0, per kind. Numbers are the current version's limits 
 
 ## Slides
 
-- Up to 200 slides per deck. A field holds up to 5,000 characters (characters in fields hidden by the layout count too).
-- Title and subtitle are one line without formatting. Body text is paragraphs, lists two levels deep, bold, italic, code and links only
-  (headings, tables, quotes and the like become text).
-- Six layouts only. No speaker notes, comments on slides, themes, PDF or PowerPoint export, free-form elements, or transitions.
+- Up to 200 slides per deck.
+- A field of a layout slide holds up to 5,000 characters (characters in fields hidden by the layout count too).
+- The title and subtitle of a layout slide are one line without formatting. Body text is paragraphs, lists two levels deep, bold, italic, code and links only
+  (headings, quotes and the like become text).
+- There are HTML slides (each written in HTML and CSS) and layout slides (text in the fields of six layouts). The lines
+  below about image fields and layouts are about layout slides.
+- HTML slides are drawn on a 1280×720 canvas, and what goes past the edge is cut. Up to 256 KiB of source per slide, 64 KiB of shared CSS,
+  4 MiB of HTML and CSS per deck, and 12 images per slide. No scripts, external files or animation.
+- Speaker notes up to 5,000 characters per slide, chapter names up to 80. Everyone who can open the deck sees the notes (public links do
+  not show them).
+- In the body of a layout slide, a table has up to 8 rows and 5 columns, and a field holds one chart.
+- Only layout slides can be exported to PDF (through the browser's print; notes are not included). PDF export of HTML slides and
+  PowerPoint export are not available yet.
+- Comments are on the whole deck only (not on one slide). There are no transitions.
 - An image field holds one image. SVG is not accepted.
 - Changing the layout hides fields rather than deleting them. Hidden fields' content still reaches viewers' browsers (not shown on screen).
 - If two people change the same slide's layout at once, one wins. If "move" and "delete" happen at once, delete wins.
@@ -109,8 +132,15 @@ The limits of BuddyPage 1.0, per kind. Numbers are the current version's limits 
 - A page that does not respond for 10 seconds, or tries to navigate away, is stopped. The frame height does not follow the content.
 - After a page is stopped, reloading the screen lets Chrome draw the next page. **In Firefox, the next page may still not draw after a reload or in a new tab** (seen locally with the app and the content on different sites; not yet checked on a real separate registrable domain). If it does not draw, quit and reopen the browser. In Firefox, the on-screen notice says so too.
 - Mermaid's ELK layout is not available (the default layout is used).
-- The version history cannot show content. Comments apply to the whole page only.
+- Comments apply to the whole page only.
 - Admins can turn pages off for the organisation (existing pages still open).
+
+## Projects and folders
+
+- Up to 1,000 folders per organization, 8 levels deep. Names up to 100 characters, project descriptions up to 500.
+- Up to 200 shared projects per organization, 200 members per project, and 6 pinned files per project.
+- Only a person in the app can change a shared project or the folders inside it (API keys and MCP cannot).
+- Not available where `PROJECTS_MODE` is `off` (section 7e of [`self-host.md`](self-host.md)).
 
 ## Sharing and public links
 
@@ -138,15 +168,23 @@ The limits of BuddyPage 1.0, per kind. Numbers are the current version's limits 
 - Agents cannot restore board versions, nor versions of public sheets, pages or slides.
 - Agents cannot delete or reorder tabs, change page width, send invitations, or copy a public link later.
 - With the reply-only scope (`comments:reply`), an agent can only reply to and resolve threads sent to it.
+- A connected agent's access lasts while it is used (no upper limit) and **ends after 30 days without use** (one hour without a refresh
+  token). Access tokens last one hour. A stopped account cannot refresh. Records of used refresh tokens are removed 30 days after use.
 
 ## E-mail and invitations
 
 - No e-mail by default. Sending needs Workers Paid and a sending domain on Cloudflare (section 7a of [`self-host.md`](self-host.md)).
 - Cloudflare does not publish the daily sending limit. When it is reached, mail is sent the next day (after 00:05 UTC).
 - Sending limits (24 hours): invitations 20 per person and 200 per organisation, 3 invitations received per address, 50 notifications per person.
+- Deployment caps (optional setting `MAIL_CAPS`, JSON; none by default): invitation e-mails for the whole deployment (`invitesPerDay`),
+  and document invitations by people who registered in the last `newAccountDays` days (`newAccountInvitesPerDay`; organisation invitations
+  stay at 20). Over a cap no e-mail is sent, and the invitation link is still made. An unreadable setting makes the mail settings unusable
+  (`/api/health` answers 503 and `MAIL_CAPS`).
 - Notifications are batched every 10 minutes, so they can be up to about 11 minutes late. Notifications older than 24 hours are not sent.
 - Invitations expire in 14 days. Nobody can be invited to an organisation as owner (admin at most). Only the person signed in with the
   invited e-mail can accept.
+- Invitations nobody accepted (expired or cancelled) are deleted, with their e-mail address, 30 days after they expire (daily mail
+  clean-up). Accepted ones stay.
 - E-mails never contain document content or comments.
 
 ## Organization rules and audit

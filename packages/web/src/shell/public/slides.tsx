@@ -3,12 +3,39 @@
 import { Component as ReactComponent, type ReactNode, Suspense, lazy } from 'react'
 import { t } from '@/i18n'
 import type { ImageSource } from '@/slides/present/picture'
+import { UserMadeBanner } from './page'
 
 const PublicDeck = lazy(() => import('@/slides/present/public-deck'))
 
-export function PublicSlides({ slides, title, images }: { slides: unknown; title: string; images: ImageSource }) {
+/** HTML のスライドがあるか（TG-5。あれば「利用者が作ったもの」の帯と組織の名前を出す）。 */
+export const hasHtmlSlides = (slides: unknown): boolean =>
+  Array.isArray(slides) &&
+  slides.some((s) => typeof s === 'object' && s !== null && (s as { layout?: unknown }).layout === 'html')
+
+export function PublicSlides({
+  slides,
+  title,
+  images,
+  theme,
+  css,
+  orgName,
+}: {
+  slides: unknown
+  title: string
+  images: ImageSource
+  /** デッキのテーマ（変えた所だけ）と共通の CSS（HTML のスライドの枠に渡す。TG-5）。 */
+  theme?: unknown
+  css?: unknown
+  orgName?: string | null
+}) {
+  const userMade = hasHtmlSlides(slides)
   return (
     <Failed>
+      {userMade ? (
+        <div className="mb-4">
+          <UserMadeBanner orgName={orgName} text={t('slides.public.banner')} />
+        </div>
+      ) : null}
       <Suspense
         fallback={
           <p role="status" className="text-small text-muted-foreground">
@@ -16,7 +43,7 @@ export function PublicSlides({ slides, title, images }: { slides: unknown; title
           </p>
         }
       >
-        <PublicDeck slides={slides} title={title} images={images} />
+        <PublicDeck slides={slides} title={title} images={images} theme={theme} css={css} />
       </Suspense>
     </Failed>
   )

@@ -1,0 +1,41 @@
+// 退会（TK-5。SPEC v08 の 7.5、2a 章 X3）の言葉。英語は ../en/ の同じ名前のファイル。index.ts が広げて読み込む。
+// 設定の画面の区切りは `account.`、起動の時の「退会の手続き中」の画面は `app.deletionPending.`。
+
+export const accountJa = {
+  'account.title': 'アカウント',
+  'account.lead': '退会すると、すぐにログインできなくなり、{days} 日の後に、あなたのものが元に戻せない形で消えます。',
+  'account.delete': '退会する',
+  'account.deleteTitle': '退会しますか',
+  'account.deleteLead':
+    '申し込むと、すぐにログインできなくなります。{days} 日のあいだは、ログインして取り消せます。その後は元に戻せません。',
+  'account.goes': '消えるもの',
+  'account.goes.personal': '個人の場所の文書など {count} 件（版・画像・ごみ箱の中を含む）',
+  'account.goes.keys': 'API キー {keys} 本と、つないだエージェント {agents} 件',
+  'account.goes.profile': '名前・メールアドレス・アイコンと、ログインのアカウント',
+  'account.goes.mail': 'メールの控え、招待、アプリの中の知らせ',
+  'account.goes.links': '公開リンク（猶予の間は開いたままで、消えると開けなくなります）',
+  'account.moves':
+    'ほかの人のチームの組織で、あなたが持ち主の文書など {count} 件は、その組織のオーナー（いなければ管理者かメンバー）に移ります。',
+  'account.stays': '残るもの',
+  'account.stays.comments': 'ほかの人の組織に書いたコメントは、「退会した人」として残ります。',
+  'account.stays.audit': '監査の記録には、あなたの ID だけが残ります（名前やメールアドレスは残りません）。',
+  'account.stays.billing': '請求の記録は、税の決まりにより、支払いの会社の側に残ります。',
+  'account.stays.consent': '規約への同意の記録（同意した文の種類・版・時刻と、あなたの ID）は残ります。',
+  'account.orgs': '自分だけがオーナーのチームの組織',
+  'account.orgs.lead': '先に、その組織の設定でオーナーを渡すか、ここで組織ごと消すかを選んでください。',
+  'account.orgs.deleteWith': '「{name}」を組織ごと消す（ほかのメンバー {others} 人、文書など {items} 件）',
+  'account.blocked.subscription': '有料のプランが残っている組織があります。先にプランを止めてから、退会してください。',
+  'account.blocked.other': 'いまは退会できません。少し待ってから、もう一度ためしてください。',
+  'account.confirm': '{days} 日の後に、元に戻せない形で消えることを理解しました',
+  'account.deleteConfirm': '退会を申し込む',
+  'account.failed': '退会を申し込めませんでした。{reason}',
+  'account.error.orgs': '自分だけがオーナーのチームの組織が増えました。窓を開き直してください。',
+  'account.error.notActive': 'このアカウントは、もう退会を申し込んであります。画面を読み直してください。',
+  'account.loading': '読み込んでいます…',
+  'account.loadFailed': '読み込めませんでした。もう一度ためしてください。',
+  'app.deletionPending.title': '退会の手続き中です',
+  'app.deletionPending.body': '{date} に、このアカウントのものがすべて消えます。取り消すと、元どおり使えます。',
+  'app.deletionPending.cancel': '退会を取り消す',
+  'app.deletionPending.signOut': 'ログアウト',
+  'app.deletionPending.failed': '取り消せませんでした。もう一度ためしてください。',
+} as const

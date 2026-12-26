@@ -34,7 +34,8 @@ import { NOTICE_TYPE } from '../db/notifications'
 import type { StoredArtifactKind } from '../db/schema'
 import { type MailEnv, readMailConfig } from './config'
 import { type EnqueueResult, enqueueMail } from './outbox'
-import type { MailLocale, MailTemplate } from './templates'
+import { type MailLocale, mailLocaleOf } from './locale'
+import type { MailTemplate } from './templates'
 
 export const NOTIFY_MAIL = {
   /** まとめる区切り（10 分）。 */
@@ -204,11 +205,7 @@ export function groupKey(s: Source): string {
 }
 
 /** 閉じた区切りの知らせを、まとめてメールの表に入れる。メールが無い配置（none）では、何もしない。 */
-export async function enqueueNoticeMails(
-  db: DrizzleD1Database,
-  env: MailEnv,
-  now: number,
-): Promise<NotifyReport> {
+export async function enqueueNoticeMails(db: DrizzleD1Database, env: MailEnv, now: number): Promise<NotifyReport> {
   const report: NotifyReport = { sources: 0, queued: 0, already: 0, skipped: 0 }
   const config = readMailConfig(env)
   if (!config.ok || config.config.provider === 'none') return report
@@ -277,7 +274,7 @@ export async function enqueueNoticeMails(
     const result: EnqueueResult = await enqueueMail(db, env, {
       orgId: s.orgId,
       template: kind.template,
-      locale: locales.get(s.recipientId) ?? 'ja',
+      locale: locales.get(s.recipientId) ?? 'en',
       to: { userId: s.recipientId },
       actorUserId: s.actorUserId,
       artifactId: s.artifactId,
@@ -297,7 +294,7 @@ export async function enqueueNoticeMails(
   return report
 }
 
-/** メールの言葉（設定の画面で選んだもの。`users.preferences.mailLocale`。無ければ日本語）。 */
+/** メールの言葉（`users.preferences.mailLocale`。10 の言語。無ければ英語。SPEC_i18n_v01 4.5 M2）。 */
 async function readLocales(db: DrizzleD1Database, userIds: string[]): Promise<Map<string, MailLocale>> {
   const out = new Map<string, MailLocale>()
   for (let i = 0; i < userIds.length; i += 500) {
@@ -306,7 +303,7 @@ async function readLocales(db: DrizzleD1Database, userIds: string[]): Promise<Ma
       sql`SELECT "id", json_extract("preferences", '$.mailLocale') AS "locale" FROM "users"
         WHERE "id" IN (SELECT "value" FROM json_each(${chunk}))`,
     )
-    for (const r of rows) out.set(r.id, r.locale === 'en' ? 'en' : 'ja')
+    for (const r of rows) out.set(r.id, mailLocaleOf(r.locale, 'notify'))
   }
   return out
 }

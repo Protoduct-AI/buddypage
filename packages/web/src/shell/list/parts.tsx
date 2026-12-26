@@ -1,7 +1,7 @@
 // 一覧とごみ箱で使う小さな部品: 種類の絵、人の丸いアイコン、カードの種類の絵（サムネイルの代わり）、日時。
 import type { ArtifactKind } from '@app/shared'
 import { Bot } from 'lucide-react'
-import { getLocale, type Locale, t } from '@/i18n'
+import { dateTimeFormat, getLocale, type Locale, relativeTimeFormat, t } from '@/i18n'
 import { kindUi } from '@/lib/kinds'
 import { cn } from '@/lib/utils'
 
@@ -13,12 +13,13 @@ export function kindLabel(kind: Kind): string {
 
 /** 種類の絵。読み上げでは種類の名前を読む（色や形だけで伝えない）。 */
 export function KindIcon({ kind, className }: { kind: Kind; className?: string }) {
-  const Icon = kindUi(kind).icon
+  const ui = kindUi(kind)
+  const Icon = ui.icon
   return (
     <span
       role="img"
       aria-label={kindLabel(kind)}
-      className={cn('inline-grid flex-none place-items-center text-(--color-text-sub)', className)}
+      className={cn('inline-grid flex-none place-items-center', ui.tone.icon, className)}
     >
       <Icon className="size-4.5" strokeWidth={1.75} aria-hidden="true" />
     </span>
@@ -171,18 +172,18 @@ export function formatWhen(iso: string, now: number = Date.now(), locale: Locale
   const ms = at.getTime()
   if (Number.isNaN(ms)) return ''
   const diff = Math.max(0, now - ms)
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const rtf = relativeTimeFormat({ numeric: 'auto' }, locale)
   if (diff < 60_000) return rtf.format(0, 'second')
   if (diff < 3_600_000) return rtf.format(-Math.floor(diff / 60_000), 'minute')
   const today = new Date(now)
   if (at.toDateString() === today.toDateString()) {
-    const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(at)
+    const time = dateTimeFormat({ hour: 'numeric', minute: '2-digit' }, locale).format(at)
     return `${rtf.format(0, 'day')} ${time}`
   }
   const sameYear = at.getFullYear() === today.getFullYear()
-  return new Intl.DateTimeFormat(
-    locale,
+  return dateTimeFormat(
     sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' },
+    locale,
   ).format(at)
 }
 
@@ -190,5 +191,5 @@ export function formatWhen(iso: string, now: number = Date.now(), locale: Locale
 export function formatDate(iso: string, locale: Locale = getLocale()): string {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return ''
-  return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(at)
+  return dateTimeFormat({ year: 'numeric', month: 'short', day: 'numeric' }, locale).format(at)
 }

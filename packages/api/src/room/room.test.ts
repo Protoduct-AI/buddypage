@@ -834,3 +834,45 @@ describe('fix 53: a cursor sent while the room restamps the name is not lost', (
     expect(late.awareness.getStates().get(a.doc.clientID)).toEqual({ cursor: 12, user: { id: owner, name: '梅野' } })
   })
 })
+
+// SPEC_open_abuse_v01 の TU-2（2章の3）: 運営が無効にした人（users.is_active = 0）の開いている部屋の接続は、30 秒の聞き直しで閉じる。
+// 部屋は止めの表を読まない（今の is_active の効きに乗る）。聞き直しは、だれかのメッセージ（カーソルの更新を含む）で走る。
+// y-protocols の画面は、動かなくても 15 秒ごとにカーソルの状態を送り直すので、閉じるのは無効にしてから 30〜45 秒の間。
+describe('TU-2: a disabled person is dropped by the 30-second recheck', () => {
+  test('before 30 s the socket stays; at 30 s the next message (even a cursor renewal) closes it with 4403', async () => {
+    const { harness, db, editor, owner } = await setup()
+    const a = await harness.connect(editor)
+    const b = await harness.connect(owner)
+    await db.update(users).set({ isActive: false, deactivatedAt: NOW + 1000 }).where(eq(users.id, editor))
+    harness.control.now = NOW + 29_000
+    a.awareness.setLocalState({ cursor: 1 })
+    await harness.settle()
+    expect(a.closeCode).toBeNull()
+    harness.control.now = NOW + 30_000
+    // 無効にされた本人の画面の、カーソルの送り直しだけで閉じる（ほかの人が書かなくても）。
+    a.awareness.setLocalState({ cursor: 2 })
+    await harness.settle()
+    expect(a.closeCode).toBe(CLOSE_CODES.forbidden)
+    expect(b.closeCode).toBeNull()
+    expect((await harness.connectRaw(editor)).res.status).toBe(404)
+    // 戻すと、またつなげる。
+    await db.update(users).set({ isActive: true, deactivatedAt: null }).where(eq(users.id, editor))
+    expect((await harness.connectRaw(editor)).res.status).not.toBe(404)
+  })
+
+  test('after 30 s, an edit by someone else is not delivered to the disabled person; their socket closes with 4403', async () => {
+    const { harness, db, editor, owner } = await setup()
+    const a = await harness.connect(editor)
+    const b = await harness.connect(owner)
+    await harness.settle()
+    await db.update(users).set({ isActive: false, deactivatedAt: NOW + 1000 }).where(eq(users.id, editor))
+    harness.control.now = NOW + 30_000
+    const before = a.docMessages
+    b.text.insert(0, 'secret after disable')
+    await harness.settle()
+    expect(a.docMessages).toBe(before)
+    expect(a.text.toString()).not.toContain('secret after disable')
+    expect(a.closeCode).toBe(CLOSE_CODES.forbidden)
+    expect(b.closeCode).toBeNull()
+  })
+})

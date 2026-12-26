@@ -27,9 +27,13 @@ import {
   orgKindRules,
   remainingOf,
 } from '@app/shared'
-import { type SQL, eq, sql } from 'drizzle-orm'
+import { type SQL, and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import type { BatchItem } from 'drizzle-orm/batch'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
-import { orgs } from '../../db/schema'
+import { SYSTEM_ACTOR } from '../../db/actor'
+import { projectStateNoticeStatements } from '../../db/notifications'
+import { auditLog, orgs, projects } from '../../db/schema'
+import { FILE_MAX_BYTES } from '../attachments'
 import { batchAll } from '../d1'
 import { type LimitsSlot, limitsSlot } from '../../slots'
 
@@ -41,6 +45,8 @@ import { type LimitsSlot, limitsSlot } from '../../slots'
 export const LIMIT_SETTINGS = {
   artifacts: 'LIMIT_ARTIFACTS',
   attachmentMb: 'LIMIT_ATTACHMENT_MB',
+  /** 1つのファイル（動画・PDF・そのほか）の大きさ（MiB。SPEC_files_v02 の 5.5）。置かなければ技術の上限（95 MiB）だけ。 */
+  fileMb: 'LIMIT_FILE_MB',
   publicLinks: 'LIMIT_PUBLIC_LINKS',
   members: 'LIMIT_MEMBERS',
   kindsOff: 'LIMIT_KINDS_OFF',
@@ -108,6 +114,7 @@ export function limitsFromConfig(env: Readonly<Record<string, unknown>>): OrgLim
   const mb = count(LIMIT_SETTINGS.attachmentMb, MAX_MB)
   const publicLinks = count(LIMIT_SETTINGS.publicLinks, MAX_COUNT)
   const members = count(LIMIT_SETTINGS.members, MAX_COUNT)
+  const fileMb = count(LIMIT_SETTINGS.fileMb, MAX_MB)
   const off = (name: string): ArtifactKind[] => {
     const read = readKinds(env[name])
     if (read.ok) return read.value
@@ -130,6 +137,13 @@ export function limitsFromConfig(env: Readonly<Record<string, unknown>>): OrgLim
     attachmentBytes: mb === null ? null : mb * MIB,
     publicLinks,
     members,
+    // プロジェクトの上限（SPEC_projects 5.4）は、OSS 版には置かない（設定の名前を足さない。仮）。共有のプロジェクトの
+    // 守りの上限 200 は、共有に切り替える口（T3b）が持つ。
+    topFolders: null,
+    sharedProjects: null,
+    fileMaxBytes: fileMb === null ? null : fileMb * MIB,
+    // OSS 版は配れる（SPEC_files_v02 の 8.5。設定は無い）。
+    publicLinkFiles: true,
     kinds,
     problems,
   }
@@ -142,7 +156,7 @@ export function sanitizeLimits(raw: unknown): OrgLimits {
   const problems: string[] = Array.isArray(r.problems)
     ? r.problems.filter((p): p is string => typeof p === 'string').slice(0, 20)
     : []
-  const num = (name: OrgLimitName): number | null => {
+  const num = (name: OrgLimitName | 'fileMaxBytes'): number | null => {
     const v = r[name]
     if (v === null || v === undefined) return null
     if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0) return v
@@ -158,6 +172,21 @@ export function sanitizeLimits(raw: unknown): OrgLimits {
     kinds[k] = { create: rr.create === true, publicLink: rr.publicLink === true }
     if (typeof rr.create !== 'boolean' || typeof rr.publicLink !== 'boolean') problems.push(`kinds.${k}`)
   }
+  const publicLinkFiles = (): boolean => {
+    if (r.publicLinkFiles !== undefined && typeof r.publicLinkFiles !== 'boolean') problems.push('publicLinkFiles')
+    return r.publicLinkFiles === true
+  }
+  // 登録したての人の公開リンクの枠（TU-5）。形の違う値は、0 本・期限なし（閉じる側）。今あるリンクは、これでは止まらない。
+  const newAccountLinks = (): OrgLimits['newAccountLinks'] => {
+    const v = r.newAccountLinks
+    if (v === undefined || v === null) return undefined
+    const { max, until } = (typeof v === 'object' ? v : {}) as { max?: unknown; until?: unknown }
+    const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+    if (count(max) && count(until)) return { max, until }
+    problems.push('newAccountLinks')
+    return { max: 0, until: 0 }
+  }
+  const freshLinks = newAccountLinks()
   const source = r.source === 'plan' || r.source === 'config' || r.source === 'none' ? r.source : 'plan'
   return {
     source,
@@ -165,7 +194,14 @@ export function sanitizeLimits(raw: unknown): OrgLimits {
     artifacts: num('artifacts'),
     attachmentBytes: num('attachmentBytes'),
     publicLinks: num('publicLinks'),
+    ...(freshLinks ? { newAccountLinks: freshLinks } : {}),
     members: num('members'),
+    topFolders: num('topFolders'),
+    sharedProjects: num('sharedProjects'),
+    ...(r.membersBySeats === true ? { membersBySeats: true } : {}),
+    fileMaxBytes: num('fileMaxBytes'),
+    // 配れるのは、はっきり true と答えたときだけ（無い・形の違う値は配らない側。形の違う値は problems に名前）。
+    publicLinkFiles: publicLinkFiles(),
     kinds,
     problems,
   }
@@ -229,9 +265,26 @@ export const memberCountSql = (orgId: string): SQL =>
   sql`(SELECT COUNT(*) FROM "org_members" lm WHERE lm."org_id" = ${orgId} AND lm."removed_at" IS NULL
     AND lm."role" IN ('owner', 'admin', 'member'))`
 
-export type OrgUsage = Record<OrgLimitName, number>
+/**
+ * いちばん上のフォルダ（プロジェクト）の数（SPEC_projects 5.4。整理だけも、共有も数える）。
+ */
+export const topFolderCountSql = (orgId: string): SQL =>
+  sql`(SELECT COUNT(*) FROM "folders" lf WHERE lf."org_id" = ${orgId} AND lf."parent_id" IS NULL)`
 
-/** 使用量（1回の batch で4つを数える）。 */
+/** 共有のプロジェクトの数（止まっている物も数える。いちばん上のフォルダの行が、その組織にあるものだけ）。 */
+export const sharedProjectCountSql = (orgId: string): SQL =>
+  sql`(SELECT COUNT(*) FROM "projects" lp INNER JOIN "folders" lpf ON lpf."id" = lp."folder_id"
+    WHERE lpf."org_id" = ${orgId} AND lpf."parent_id" IS NULL AND lp."shared_at" IS NOT NULL)`
+
+/** 共有が止まっているプロジェクトの数（`sharedProjectCountSql` のうち、`paused_at` が入っているもの）。 */
+export const pausedProjectCountSql = (orgId: string): SQL =>
+  sql`(SELECT COUNT(*) FROM "projects" lq INNER JOIN "folders" lqf ON lqf."id" = lq."folder_id"
+    WHERE lqf."org_id" = ${orgId} AND lqf."parent_id" IS NULL AND lq."shared_at" IS NOT NULL
+      AND lq."paused_at" IS NOT NULL)`
+
+export type OrgUsage = Record<OrgLimitName, number> & { pausedProjects: number }
+
+/** 使用量（1回の batch で数える）。 */
 export async function orgUsage(db: DrizzleD1Database, orgId: string): Promise<OrgUsage> {
   const [rows] = await batchAll(db, [
     db
@@ -240,6 +293,9 @@ export async function orgUsage(db: DrizzleD1Database, orgId: string): Promise<Or
         attachmentBytes: sql<number>`${attachmentBytesSql(orgId)}`.as('attachment_bytes'),
         publicLinks: sql<number>`${publicLinkCountSql(orgId)}`.as('public_links'),
         members: sql<number>`${memberCountSql(orgId)}`.as('members'),
+        topFolders: sql<number>`${topFolderCountSql(orgId)}`.as('top_folders'),
+        sharedProjects: sql<number>`${sharedProjectCountSql(orgId)}`.as('shared_projects'),
+        pausedProjects: sql<number>`${pausedProjectCountSql(orgId)}`.as('paused_projects'),
       })
       .from(orgs)
       .where(eq(orgs.id, orgId))
@@ -251,6 +307,9 @@ export async function orgUsage(db: DrizzleD1Database, orgId: string): Promise<Or
     attachmentBytes: Number(row?.attachmentBytes ?? 0),
     publicLinks: Number(row?.publicLinks ?? 0),
     members: Number(row?.members ?? 0),
+    topFolders: Number(row?.topFolders ?? 0),
+    sharedProjects: Number(row?.sharedProjects ?? 0),
+    pausedProjects: Number(row?.pausedProjects ?? 0),
   }
 }
 
@@ -260,7 +319,8 @@ export async function orgAllowance(env: object, db: DrizzleD1Database, orgId: st
   const item = (name: OrgLimitName) => ({
     used: usage[name],
     max: limits[name],
-    remaining: remainingOf(usage[name], limits[name]),
+    // 残りは、今新しく作れる数（公開リンクは、登録したての枠も当てる）。
+    remaining: remainingOf(usage[name], name === 'publicLinks' ? newLinkMax(limits) : limits[name]),
   })
   return {
     orgId,
@@ -271,7 +331,14 @@ export async function orgAllowance(env: object, db: DrizzleD1Database, orgId: st
       attachmentBytes: item('attachmentBytes'),
       publicLinks: item('publicLinks'),
       members: item('members'),
+      topFolders: item('topFolders'),
+      sharedProjects: item('sharedProjects'),
     },
+    ...(limits.newAccountLinks ? { newAccountLinks: limits.newAccountLinks } : {}),
+    pausedProjects: usage.pausedProjects,
+    // 1つのファイルの上限は、技術の上限（95 MiB）を越えて見せない（上書きで 200 MiB と書いても、当たるのは 95 MiB）。
+    // null（上限の設定なし。OSS 版の既定）は null のまま: 画面は行を出さない。
+    fileMaxBytes: limits.fileMaxBytes === null ? null : Math.min(limits.fileMaxBytes, FILE_MAX_BYTES),
     kinds: limits.kinds,
     problems: limits.problems,
   }
@@ -290,11 +357,19 @@ export function artifactRoomSql(orgId: string, kind: ArtifactKind, limits: OrgLi
   return sql`${artifactCountSql(orgId)} < ${limits.artifacts}`
 }
 
+/** 今、公開リンクを新しく作れる数（プランの数と、登録したての枠の小さい方）。上限なしなら null。 */
+function newLinkMax(limits: OrgLimits): number | null {
+  const fresh = limits.newAccountLinks?.max
+  if (fresh === undefined) return limits.publicLinks
+  return limits.publicLinks === null ? fresh : Math.min(limits.publicLinks, fresh)
+}
+
 /** 公開リンクを1つ足せる（その種類で作れる、数が上限より少ない）。 */
 export function publicLinkRoomSql(orgId: string, kind: ArtifactKind, limits: OrgLimits): SQL | undefined {
   if (!limits.kinds[kind].publicLink) return FALSE
-  if (limits.publicLinks === null) return undefined
-  return sql`${publicLinkCountSql(orgId)} < ${limits.publicLinks}`
+  const max = newLinkMax(limits)
+  if (max === null) return undefined
+  return sql`${publicLinkCountSql(orgId)} < ${max}`
 }
 
 /**
@@ -308,6 +383,26 @@ export function memberSeatSql(orgId: string, userId: string | SQL | null, limits
   return sql`(EXISTS (SELECT 1 FROM "org_members" ls WHERE ls."org_id" = ${orgId} AND ls."user_id" = ${userId}
       AND ls."removed_at" IS NULL AND ls."role" IN ('owner', 'admin', 'member'))
     OR ${memberCountSql(orgId)} < ${limits.members})`
+}
+
+/**
+ * フォルダを1つ作れる・いちばん上へ出せる（SPEC_projects 5.4 の `topFolders`）。上限なしなら undefined。
+ * - `top`: プロジェクトが1つ増える（いちばん上に作る、中のフォルダをいちばん上へ出す）。数が上限より少ないとき。
+ * - `inner`: 中のフォルダを作る。上限が 0 の組織では断る（「フォルダも作れない」を抜け道なしで守る）。ほかは数えない。
+ * 切り替え `PROJECTS_MODE` が `off` の間は、呼ぶ側が呼ばない（10章）。
+ */
+export function topFolderRoomSql(orgId: string, where: 'top' | 'inner', limits: OrgLimits): SQL | undefined {
+  if (limits.topFolders === null) return undefined
+  if (limits.topFolders === 0) return FALSE
+  if (where === 'inner') return undefined
+  return sql`${topFolderCountSql(orgId)} < ${limits.topFolders}`
+}
+
+/** 共有のプロジェクトを1つ増やせる（`sharedProjects`。数が上限より少ない）。上限なしなら undefined。 */
+export function sharedProjectRoomSql(orgId: string, limits: OrgLimits): SQL | undefined {
+  if (limits.sharedProjects === null) return undefined
+  if (limits.sharedProjects === 0) return FALSE
+  return sql`${sharedProjectCountSql(orgId)} < ${limits.sharedProjects}`
 }
 
 /** その中身（ハッシュ）が、もう組織の添付にある（足しても合計は増えない）。 */
@@ -360,7 +455,10 @@ const KIND_WORD: Record<ArtifactKind, string> = {
   page: 'pages',
 }
 
-function fixFor(limits: OrgLimits): string {
+function fixFor(limits: OrgLimits, hit: OrgLimitHit): string {
+  if (hit === 'members' && limits.source === 'plan' && limits.membersBySeats === true) {
+    return 'Add people to the plan in Settings > Usage > Payment and invoices (organization owners), or remove members you no longer need.'
+  }
   if (limits.source === 'plan') return 'See Settings > Usage to change the plan, or remove items you no longer need.'
   return 'Ask the administrator of this server to change the LIMIT_ settings, or remove items you no longer need.'
 }
@@ -374,7 +472,23 @@ export function limitReachedBody(
   limits: OrgLimits,
   numbers: { used?: number; kind?: ArtifactKind } = {},
 ): OrgLimitErrorBody {
-  const fix = fixFor(limits)
+  const fresh = limits.newAccountLinks
+  // 登録したての枠に当たった（プランの数にはまだ届いていない）: いつから普通の数になるかを言う（TU-5）。
+  if (hit === 'publicLinks' && fresh) {
+    const used = numbers.used ?? fresh.max
+    if (limits.publicLinks === null || used < limits.publicLinks) {
+      return {
+        error: 'limit_reached',
+        message: `New accounts can have ${fresh.max} public link${fresh.max === 1 ? '' : 's'} until ${new Date(fresh.until).toISOString()} (now ${used}). No link was made. Links you already have keep working.`,
+        fix: 'Wait until that time, turn off a public link you no longer need, or see Settings > Usage to change the plan.',
+        limit: hit,
+        max: fresh.max,
+        used,
+        until: fresh.until,
+      }
+    }
+  }
+  const fix = fixFor(limits, hit)
   const kind = numbers.kind
   switch (hit) {
     case 'kind':
@@ -403,7 +517,11 @@ export function limitReachedBody(
             ? `attachment storage (${formatBytes(used)} of ${formatBytes(max)})`
             : hit === 'publicLinks'
               ? `public links (${used} of ${max})`
-              : `members (${used} of ${max})`
+              : hit === 'topFolders'
+                ? `projects (${used} of ${max})`
+                : hit === 'sharedProjects'
+                  ? `projects shared with members (${used} of ${max})`
+                  : `members (${used} of ${max})`
       const nothing =
         hit === 'artifacts'
           ? 'Nothing was created.'
@@ -411,14 +529,27 @@ export function limitReachedBody(
             ? 'The file was not added.'
             : hit === 'publicLinks'
               ? 'No link was made.'
-              : 'Nobody was added.'
+              : hit === 'topFolders'
+                ? 'No folder was created or moved.'
+                : hit === 'sharedProjects'
+                  ? 'Sharing was not turned on.'
+                  : 'Nobody was added.'
+      // 上限が 0（プランで使えない）ときは、数ではなく、使えないことを言う（SPEC_projects 5.4 の案内の文。プランの名前は
+      // 本体に書かない）。今あるプロジェクトは、そのまま使える。
+      const message =
+        max === 0 && hit === 'topFolders'
+          ? `This organization cannot create projects or folders${limits.plan ? ` on the ${limits.plan} plan` : ''}. Existing projects still work. ${nothing}`
+          : max === 0 && hit === 'sharedProjects'
+            ? `This organization cannot share projects with members${limits.plan ? ` on the ${limits.plan} plan` : ''}. Existing projects still work. ${nothing}`
+            : `This organization has reached its limit of ${what}. ${nothing} Reading, exporting and deleting still work.`
       return {
         error: 'limit_reached',
-        message: `This organization has reached its limit of ${what}. ${nothing} Reading, exporting and deleting still work.`,
+        message,
         fix,
         limit: hit,
         max,
         used,
+        ...(hit === 'members' && limits.membersBySeats === true ? { seats: true as const } : {}),
       }
     }
   }
@@ -437,6 +568,10 @@ export type LimitWant =
   | { publicLink: ArtifactKind }
   | { member: string | null }
   | { attachment: { contentHash: string; sizeBytes: number } }
+  /** フォルダを作る・いちばん上へ出す（`topFolderRoomSql`）。 */
+  | { topFolder: 'top' | 'inner' }
+  /** 共有のプロジェクトを1つ増やす（`sharedProjectRoomSql`）。 */
+  | { sharedProject: true }
 
 /**
  * 今、その1つを足すと上限に当たるか（当たれば断る答えの本文、当たらなければ null）。書く前の早い断り（重い仕事の前）と、
@@ -476,17 +611,30 @@ export async function limitProblem(
     if (!limits.kinds[want.publicLink].publicLink) {
       return limitReachedBody('publicLinkKind', limits, { kind: want.publicLink })
     }
-    if (limits.publicLinks === null) return null
+    const max = newLinkMax(limits)
+    if (max === null) return null
     const usage = await orgUsage(db, orgId)
-    return usage.publicLinks >= limits.publicLinks
-      ? limitReachedBody('publicLinks', limits, { used: usage.publicLinks })
-      : null
+    return usage.publicLinks >= max ? limitReachedBody('publicLinks', limits, { used: usage.publicLinks }) : null
   }
   if ('member' in want) {
     if (limits.members === null) return null
     if (await holds(db, orgId, memberSeatSql(orgId, want.member, limits))) return null
     const usage = await orgUsage(db, orgId)
     return limitReachedBody('members', limits, { used: usage.members })
+  }
+  if ('topFolder' in want) {
+    const room = topFolderRoomSql(orgId, want.topFolder, limits)
+    if (room === undefined) return null
+    if (await holds(db, orgId, room)) return null
+    const usage = await orgUsage(db, orgId)
+    return limitReachedBody('topFolders', limits, { used: usage.topFolders })
+  }
+  if ('sharedProject' in want) {
+    const room = sharedProjectRoomSql(orgId, limits)
+    if (room === undefined) return null
+    if (await holds(db, orgId, room)) return null
+    const usage = await orgUsage(db, orgId)
+    return limitReachedBody('sharedProjects', limits, { used: usage.sharedProjects })
   }
   if (limits.attachmentBytes === null) return null
   if (
@@ -559,6 +707,136 @@ export async function planPausedLinks(
 }
 
 // ---------------------------------------------------------------------------------------------
+// 4c. 共有のプロジェクトの上限を確かめ直す（T3b。SPEC_projects v08 の 5.5）
+// ---------------------------------------------------------------------------------------------
+
+/** 共有のプロジェクトの守りの上限（OSS 版にも当てる。SPEC_projects 6章。仮）。共有に切り替える口が持つ。 */
+export const SHARED_PROJECTS_GUARD_MAX = 200
+/** 1つの共有のプロジェクトのメンバーの上限（外されていない、今も組織に居る人。SPEC_projects 6章。仮）。 */
+export const PROJECT_MEMBERS_MAX = 200
+/** みんな用のピン留めの上限（SPEC_projects 6章）。 */
+export const PROJECT_PINS_MAX = 6
+
+export type SharedProjectsRecheck =
+  /**
+   * 印を変えなかった: 上限がプランのものでない（OSS 版・配置の設定）・差し込みが答えない・上限の設定の一部が読めない。
+   * 止める側に倒さない（読む道を上限の故障で止めない。成功の条件 19）。
+   */
+  | { status: 'skipped'; reason: 'no_plan' | 'unavailable' | 'problems' }
+  /** 確かめ直した。`paused`・`resumed` は、この回で印が変わったプロジェクト（どちらも空なら、何も変えていない）。 */
+  | { status: 'done'; paused: string[]; resumed: string[]; max: number | null }
+
+/**
+ * その組織の共有のプロジェクトを、今のプランの上限 `sharedProjects` で確かめ直し、`paused_at` の印を書く。
+ * **印を書くのは、この処理だけ**（呼ぶのは、毎時の定期の処理・「確かめ直す」の口・共有に切り替える口の3つ）。
+ *
+ * - 共有を入れた順（`shared_at` の古い順。同じなら ID）に並べ、上限より後ろ（新しいもの）を止め、上限の内にあって止まって
+ *   いるものを戻す。上限が 0（無料）なら全部止める。上限なし（null）なら全部戻す。
+ * - 1つの組織を1つの batch で書く（印・監査の記録・知らせ）。文の条件で、今の印をもう一度見るので、同時に2回動いても、
+ *   知らせと記録は二重にならない（後の回は、何も変わらない）。
+ * - 知らせは、印が変わったときだけ（db/notifications.ts の `projectStateNoticeStatements`）。owner へのメールは、まだ送らない
+ *   （仮。新しいメールの種類と10の言語の文が要るので、後の作業）。
+ */
+export async function recheckSharedProjects(
+  env: object,
+  db: DrizzleD1Database,
+  orgId: string,
+  now: number,
+  slot: LimitsSlot | null = limitsSlot(),
+): Promise<SharedProjectsRecheck> {
+  if (!slot) return { status: 'skipped', reason: 'no_plan' }
+  let limits: OrgLimits
+  try {
+    limits = await orgLimits(env, db, orgId, slot)
+  } catch (err) {
+    if (err instanceof LimitsUnavailable) return { status: 'skipped', reason: 'unavailable' }
+    throw err
+  }
+  if (limits.source !== 'plan') return { status: 'skipped', reason: 'no_plan' }
+  if (limits.problems.length > 0) return { status: 'skipped', reason: 'problems' }
+  const max = limits.sharedProjects
+  const rows = await db.all<{ id: string; pausedAt: number | null }>(sql`
+    SELECT rp."folder_id" AS "id", rp."paused_at" AS "pausedAt"
+    FROM "projects" rp INNER JOIN "folders" rf ON rf."id" = rp."folder_id"
+    WHERE rf."org_id" = ${orgId} AND rf."parent_id" IS NULL AND rp."shared_at" IS NOT NULL
+    ORDER BY rp."shared_at" ASC, rp."folder_id" ASC`)
+  const pause: string[] = []
+  const resume: string[] = []
+  rows.forEach((row, index) => {
+    const within = max === null || index < max
+    if (!within && row.pausedAt === null) pause.push(row.id)
+    if (within && row.pausedAt !== null) resume.push(row.id)
+  })
+  if (pause.length === 0 && resume.length === 0) return { status: 'done', paused: [], resumed: [], max }
+
+  const inOrg = sql`EXISTS (SELECT 1 FROM "folders" of WHERE of."id" = "projects"."folder_id" AND of."org_id" = ${orgId}
+    AND of."parent_id" IS NULL)`
+  const toPause = and(
+    inArray(projects.folderId, pause.length > 0 ? pause : ['']),
+    isNotNull(projects.sharedAt),
+    isNull(projects.pausedAt),
+    inOrg,
+  )
+  const toResume = and(
+    inArray(projects.folderId, resume.length > 0 ? resume : ['']),
+    isNotNull(projects.sharedAt),
+    isNotNull(projects.pausedAt),
+    inOrg,
+  )
+  const anyRow = (where: SQL | undefined) => sql`EXISTS (SELECT 1 FROM "projects" WHERE ${where})`
+  const audit = (action: 'project.pause' | 'project.resume', where: SQL | undefined) =>
+    db.insert(auditLog).select(sql`
+      SELECT lower(hex(randomblob(16))), ${orgId}, ${SYSTEM_ACTOR.actorVia}, NULL, NULL, NULL, ${action}, 'project',
+        "projects"."folder_id", NULL, json_object('reason', 'limit', 'max', ${max}), ${now}
+      FROM "projects" WHERE ${where}`)
+  const statements: BatchItem<'sqlite'>[] = []
+  if (pause.length > 0) {
+    statements.push(
+      ...projectStateNoticeStatements(db, {
+        orgId,
+        projectIds: pause,
+        type: 'paused',
+        now,
+        when: anyRow(toPause),
+      }).slice(0, 2),
+      audit('project.pause', toPause),
+      db
+        .update(projects)
+        .set({ pausedAt: now, rev: sql`${projects.rev} + 1`, updatedAt: now })
+        .where(toPause),
+    )
+  }
+  if (resume.length > 0) {
+    statements.push(
+      ...projectStateNoticeStatements(db, {
+        orgId,
+        projectIds: resume,
+        type: 'resumed',
+        now,
+        when: anyRow(toResume),
+      }).slice(0, 2),
+      audit('project.resume', toResume),
+      db
+        .update(projects)
+        .set({ pausedAt: null, rev: sql`${projects.rev} + 1`, updatedAt: now })
+        .where(toResume),
+    )
+  }
+  // 上限の手入れ（1人 100 件）は、最後に1回。
+  statements.push(
+    projectStateNoticeStatements(db, {
+      orgId,
+      projectIds: [...pause, ...resume],
+      type: 'paused',
+      now,
+      when: sql`1`,
+    })[2],
+  )
+  await batchAll(db, statements as never)
+  return { status: 'done', paused: pause, resumed: resume, max }
+}
+
+// ---------------------------------------------------------------------------------------------
 // 5. 経路と道具のための、まとめた入口
 // ---------------------------------------------------------------------------------------------
 
@@ -575,10 +853,11 @@ export async function checkLimits(
   db: DrizzleD1Database,
   orgId: string,
   want: LimitWant,
+  slot: LimitsSlot | null = limitsSlot(),
 ): Promise<LimitCheck> {
   let limits: OrgLimits
   try {
-    limits = await orgLimits(env, db, orgId)
+    limits = await orgLimits(env, db, orgId, slot)
   } catch (err) {
     if (err instanceof LimitsUnavailable) return { ok: false, status: 503, body: LIMITS_UNAVAILABLE_BODY }
     throw err

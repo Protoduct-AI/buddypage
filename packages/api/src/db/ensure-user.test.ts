@@ -812,6 +812,25 @@ describe('ensureUser — the signup gate (TK-7)', () => {
     expect((await db.select().from(orgMembers)).length).toBe(0)
   })
 
+  test('TU-6: a limited gate writes nothing and says so; a person who already has a row is not asked', async () => {
+    const db = makeDb()
+    let asked = 0
+    const limited = {
+      ...PERSONAL,
+      admitNew: async () => {
+        asked++
+        return { limited: true as const }
+      },
+    }
+    expect(await ensureUser(db, cloud('c-new'), limited)).toEqual({ ok: false, reason: 'signup_limited' })
+    expect((await db.select().from(users)).length).toBe(0)
+    expect((await db.select().from(orgs)).length).toBe(0)
+    expect((await ensured(db, cloud('c-old'), PERSONAL)).created).toBe(true)
+    expect(asked).toBe(1)
+    expect((await ensureUser(db, cloud('c-old'), limited)).ok).toBe(true)
+    expect(asked).toBe(1)
+  })
+
   test('an unavailable gate writes nothing and says so', async () => {
     const db = makeDb()
     const down = { ...PERSONAL, admitNew: async () => ({ unavailable: true as const }) }

@@ -12,7 +12,8 @@
 import { API_STATUS, type ApiErrorBody, type Scope, apiError, scopeSatisfied } from '@app/shared'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import type { z } from 'zod'
-import { type AccessDecision, denyResponse } from '../authz'
+import { type AccessDecision, type FolderDecision, denyResponse, folderDenyResponse } from '../authz'
+import { isHiddenDecision, projectsMode } from '../lib/projects'
 import { UNKNOWN_FIELDS_STATUS, type UnknownFields, unknownFieldPaths, unknownFieldsBody } from '../lib/unknown-fields'
 import type { Bindings, Person } from '../types'
 import type { WaitClock } from './events-wait'
@@ -57,10 +58,52 @@ export interface ToolDefinition<S extends z.ZodObject = z.ZodObject> {
    * add_note と add_unit、スライドの add_slide と duplicate_slide、reply_comment、新しい ask_user）。新しい道具もこの決まりで。
    */
   adds?: (args: z.infer<S>) => boolean
+  /**
+   * 形の確かめ（zod）より先に、生の引数で断るか（TJ-11。版 5 の後の、型と欄の古い形 → `layout_removed`）。断るなら答え、
+   * 通すなら null。断る時も、範囲と書き込み止め（`gateToolCall`）は先に確かめる。知らない引数の断りより先。
+   */
+  screen?: (raw: unknown) => ToolOutcome | null
+  /**
+   * プロジェクトの道具か（T6。SPEC_oss_release v01 7章）。切り替え `PROJECTS_MODE` が `on` でない配置では、`tools/list` に
+   * 出さず、呼ばれたら `projects_off` で断る。
+   */
+  projectsOnly?: true
+  /**
+   * 切り替えが `on` でない配置での、説明と入力の形（T6。SPEC_oss_release v01 7章）。プロジェクトの欄・引数を言わない形。
+   * 無ければ、いつも同じ。入力は、`input` から欄を除いた・説明を戻したもの（除いた引数は、知らない引数と同じ `unknown_field`）。
+   */
+  projectsOff?: { description?: string; input?(input: S): z.ZodObject }
   run(args: z.infer<S>, ctx: ToolContext): Promise<ToolOutcome>
 }
 
 export const defineTool = <S extends z.ZodObject>(tool: ToolDefinition<S>): ToolDefinition<S> => tool
+
+/** 切り替え `PROJECTS_MODE` が `on` か（lib/projects.ts の `projectsMode`）。 */
+const projectsOn = (env: { readonly PROJECTS_MODE?: unknown } | undefined) => projectsMode(env ?? {}) === 'on'
+
+/** この配置の `tools/list` に出さない道具か（プロジェクトの道具で、切り替えが `on` でない）。 */
+export const hiddenTool = (tool: ToolDefinition, env: { readonly PROJECTS_MODE?: unknown } | undefined): boolean =>
+  tool.projectsOnly === true && !projectsOn(env)
+
+/** この配置での道具の形（切り替えが `on` でなければ、`projectsOff` の説明と入力）。 */
+export function toolForMode<S extends z.ZodObject>(
+  tool: ToolDefinition<S>,
+  env: { readonly PROJECTS_MODE?: unknown } | undefined,
+): ToolDefinition<S> {
+  if (projectsOn(env) || !tool.projectsOff) return tool
+  return {
+    ...tool,
+    description: tool.projectsOff.description ?? tool.description,
+    input: (tool.projectsOff.input ? tool.projectsOff.input(tool.input) : tool.input) as S,
+  }
+}
+
+/** プロジェクトが使えない配置で、プロジェクトの道具を呼んだ（SPEC_oss_release v01 7章）。 */
+export const PROJECTS_OFF: ApiErrorBody = apiError(
+  'projects_off',
+  'Projects are not available on this server.',
+  'Do not use list_projects, project_create or move_artifact here.',
+)
 
 // ---------------------------------------------------------------------------------------------
 // 答えの形
@@ -73,6 +116,19 @@ export const fail = (status: number, body: ApiErrorBody): ToolOutcome => ({ ok: 
 /** 権限の判定の断り（401・403・404。本文は `denyResponse` のまま。自分で 403 と 404 を選ばない）。 */
 export function denied(decision: Exclude<AccessDecision, { ok: true }>): ToolOutcome {
   const { status, body } = denyResponse(decision)
+  return fail(status, body)
+}
+
+/**
+ * 項目を共有のプロジェクトへ入れる判定（lib/projects.ts の `entryDecision`）の断り。役割の無いプロジェクトは、無いフォルダと
+ * 同じ答え（`folderMissing`）。止まっていれば 409 `project_paused`。通っても、道具からは 403 `approval_required`（仮。T6）。
+ */
+export function deniedEntry(
+  decision: Exclude<FolderDecision, { ok: true }>,
+  folderMissing: () => ToolOutcome,
+): ToolOutcome {
+  if (isHiddenDecision(decision)) return folderMissing()
+  const { status, body } = folderDenyResponse(decision)
   return fail(status, body)
 }
 
@@ -139,6 +195,12 @@ const UNKNOWN_FIELDS = Symbol('unknownFields')
 
 type UnknownMarker = { [UNKNOWN_FIELDS]: UnknownFields }
 
+/** 形の確かめより先に、道具の `screen` が断った印（`toolInputSchema` から `runTool` までだけ通る）。 */
+const SCREENED = Symbol('screened')
+
+const screenedMarker = (args: unknown): ToolOutcome | null =>
+  typeof args === 'object' && args !== null && SCREENED in args ? (args as { [SCREENED]: ToolOutcome })[SCREENED] : null
+
 const unknownMarker = (args: unknown): UnknownFields | null =>
   typeof args === 'object' && args !== null && UNKNOWN_FIELDS in args ? (args as UnknownMarker)[UNKNOWN_FIELDS] : null
 
@@ -146,9 +208,9 @@ const unknownMarker = (args: unknown): UnknownFields | null =>
  * MCP の部品に渡す入力の形。中身は道具の zod の形のまま（`tools/list` の JSON Schema も同じ）。違いは1つ: 確かめで
  * **知らない項目**が出たら、部品の文の断り（"Input validation error: …"）にせず、印を付けて道具の手前（`runTool`）に
  * 渡す。そこで、範囲と書き込み止めを先に確かめてから、`unknown_field` の JSON で断る（道具は動かない）。
- * ほかの確かめの失敗は、今までと同じ（部品の断り）。
+ * ほかの確かめの失敗は、今までと同じ（部品の断り）。`screen` があれば、確かめより先に呼び、断るなら印を付けて渡す（TJ-11）。
  */
-export function toolInputSchema(input: z.ZodObject): unknown {
+export function toolInputSchema(input: z.ZodObject, screen?: (raw: unknown) => ToolOutcome | null): unknown {
   const std = input['~standard']
   type Result = ReturnType<typeof std.validate> extends infer R ? Awaited<R> : never
   const mark = (result: Result): Result => {
@@ -160,6 +222,8 @@ export function toolInputSchema(input: z.ZodObject): unknown {
     '~standard': {
       ...std,
       validate: (value: unknown) => {
+        const early = screen?.(value)
+        if (early) return { value: { [SCREENED]: early } } as never
         const result = std.validate(value)
         return result instanceof Promise ? result.then(mark) : mark(result)
       },
@@ -215,8 +279,11 @@ export async function runTool<S extends z.ZodObject>(
   args: z.infer<S>,
   ctx: ToolContext,
 ): Promise<CallToolResult> {
+  if (hiddenTool(tool, ctx.env)) return toCallToolResult(fail(API_STATUS.notFound, PROJECTS_OFF))
   const refused = gateToolCall(tool, ctx)
   if (refused) return toCallToolResult(refused)
+  const screened = screenedMarker(args)
+  if (screened) return toCallToolResult(screened)
   const unknown = unknownMarker(args)
   if (unknown) return toCallToolResult(unknownArgs(unknown))
   try {

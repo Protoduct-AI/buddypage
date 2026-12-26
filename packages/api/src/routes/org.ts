@@ -1170,11 +1170,12 @@ export function createOrgRoutes(deps: OrgRouteDeps = ORG_ROUTE_DEPS): Hono<AppEn
     const keepsAnOwner: SQL =
       next === 'owner'
         ? sql`1 = 1`
-        : sql`NOT (
+        : // 相手が owner なら、無効にされていても数える（TU-2b。owner の居ない組織を作らない）。
+          sql`NOT (
             EXISTS (
-              SELECT 1 FROM "org_members" om JOIN "users" ou ON ou."id" = om."user_id"
+              SELECT 1 FROM "org_members" om
               WHERE om."org_id" = ${orgId} AND om."user_id" = ${userId} AND om."removed_at" IS NULL
-                AND om."role" = 'owner' AND ou."is_active" = 1
+                AND om."role" = 'owner'
             )
             AND NOT EXISTS (
               SELECT 1 FROM "org_members" om JOIN "users" ou ON ou."id" = om."user_id"

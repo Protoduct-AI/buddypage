@@ -1,6 +1,8 @@
 // 組織の決まり（TC-3。管理者の設定）: 公開リンク・ページ・エージェントのオンオフ、組織に人を招ける人、招ける相手の
-// ドメイン、通報の宛先。外部共有は、前からの「組織」の区切り（members.tsx の SharingSection）にある。
+// ドメイン、通報の宛先。外部共有の面（members.tsx の SharingRow）も、ここの「共有」の小見出しに入れる（R1）。
 //
+// - 小見出しは3つ（R1。SPEC_oss_release_v01 4.1）: 共有（外部共有、公開リンク、ページ）、エージェント（API キーと MCP）、
+//   招待と通報（招ける人、相手のメールのドメイン、通報の宛先）。「共有」の小見出しは、古いリンク `#settings-org` の行き先。
 // - 管理者にはスイッチと入力。メンバーには、今の値を文字で出す（変えられないと書く）。ゲストには出さない（OrgSection が出さない）。
 // - 変えるとすぐに保存する（スイッチ・選択）。ドメインと通報の宛先は「保存」で送る。
 // - 本当の判定と検めはサーバー（ここで権限を決めない）。断られたら、値を戻して理由を出す。
@@ -20,9 +22,12 @@ type Saver = (patch: Partial<OrgSettings>) => Promise<boolean>
 export function AdminSection({
   info,
   onChanged,
+  sharing = null,
 }: {
   info: OrgInfo
   onChanged: (next: Pick<OrgInfo, 'org' | 'settings'>) => void
+  /** 外部共有の面（「共有」の小見出しの頭に置く）。 */
+  sharing?: ReactNode
 }) {
   const [busy, setBusy] = useState(false)
   const settings = info.settings
@@ -42,26 +47,45 @@ export function AdminSection({
     }
   }
   const manage = info.canManage
+  const switchRow = (key: 'publicLinks' | 'pages' | 'agents') => (
+    <SwitchRow
+      key={key}
+      label={t(`admin.${key}` as MessageKey)}
+      help={t(`admin.${key}Help` as MessageKey)}
+      on={settings[key]}
+      manage={manage}
+      busy={busy}
+      onToggle={() => void save({ [key]: !settings[key] })}
+    />
+  )
   return (
     <Section id="settings-admin" title={t('admin.title')} lead={t('admin.lead')}>
-      <div className="grid grid-cols-1 gap-3">
-        {manage ? null : <p className="text-small text-(--color-text-sub)">{t('admin.readOnly')}</p>}
-        {(['publicLinks', 'pages', 'agents'] as const).map((key) => (
-          <SwitchRow
-            key={key}
-            label={t(`admin.${key}` as MessageKey)}
-            help={t(`admin.${key}Help` as MessageKey)}
-            on={settings[key]}
-            manage={manage}
-            busy={busy}
-            onToggle={() => void save({ [key]: !settings[key] })}
-          />
-        ))}
+      {manage ? null : <p className="mb-3 text-small text-(--color-text-sub)">{t('admin.readOnly')}</p>}
+      <Group id="settings-org" title={t('settings.rules.group.sharing')}>
+        {sharing}
+        {(['publicLinks', 'pages'] as const).map((key) => switchRow(key))}
+      </Group>
+      <Group id="settings-rules-agents" title={t('settings.rules.group.agents')}>
+        {switchRow('agents')}
+      </Group>
+      <Group id="settings-rules-invite" title={t('settings.rules.group.invite')}>
         <InvitePolicyRow value={settings.invitePolicy} manage={manage} busy={busy} save={save} />
         <DomainsRow settings={settings} manage={manage} busy={busy} save={save} />
         <ReportRow value={settings.reportContact} manage={manage} busy={busy} save={save} />
-      </div>
+      </Group>
     </Section>
+  )
+}
+
+/** 小見出しと、その下の決まりの面の並び。 */
+function Group({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={`${id}-title`} className="mb-8 grid grid-cols-1 gap-3 last:mb-0">
+      <h3 id={`${id}-title`} className="text-ui font-semibold text-(--color-text-sub)">
+        {title}
+      </h3>
+      {children}
+    </section>
   )
 }
 

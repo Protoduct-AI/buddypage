@@ -14,10 +14,10 @@
 // 段1の中身（SPEC 5.3）:
 //   文書   `DOC_TEXT_FIELD`（"body"）という名前の、素の文字の欄（Y.Text）1つだけ。
 //   ボード 空。どの書き込みも断る。
-// 段3a（T3a-2・T3a-2b）: ボードは `src/board/rules.ts`（決まりの版 `BOARD_RULES_TARGET`＝`elementsKv`。要素の配列の構造
+// 段3a（T3a-2・T3a-2b）: ボードは `src/board/rules.ts`（決まりの版 `BOARD_RULES_TARGET`＝`icons`。要素の配列の構造
 // （`@app/ykv` の形）と、`@app/board` の `checkElement`）。段1の空のボード（版 1）と版 2 のボードは中身を書ける道が無かった
 // ので、どのボードも今の検査で見る。
-// 段L（TL-2）: スライドは `src/slides/rules.ts`（決まりの版 `SLIDES_RULES_TARGET`＝`deck`。欄は文書のタブなので、文書の検査を
+// 段L（TL-2）: スライドは `src/slides/rules.ts`（決まりの版 `SLIDES_RULES_TARGET`＝`notes`。欄は文書のタブなので、文書の検査を
 // 口（`DocScanPort`）で呼び、その上に欄の狭めとスライドのマップの検査を足す）。TC-1 の間の空のスライドは書けなかったので、
 // どのスライドも今の検査で見る。
 // 段P（TP-2）: ページは `src/page/rules.ts`（決まりの版 `PAGE_RULES_TARGET`＝`source`。根 `source` の素の文字と、根 `page` の

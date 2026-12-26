@@ -153,7 +153,9 @@ describe('使えない書き方は、断らずに種類と数を知らせる（B
     ],
     ['ほかの HTML', 'a <u>下線</u> と <sup>2</sup>', { html_as_text: 4 }],
     ['書式として読むタグは知らせない', 'a <b>太</b> <em>斜</em> <code>x</code><br>b', {}],
-    ['コールアウト', '> [!NOTE]\n> 注意\n\n> [!warning]\n> 警告', { callout_as_quote: 2 }],
+    // TE-1 から、5種の印は囲みになる（知らせなし）。5種のほかの印だけ、ふつうの引用として知らせる。
+    ['コールアウト（5種は囲み）', '> [!NOTE]\n> 注意\n\n> [!warning]\n> 警告', {}],
+    ['コールアウト（5種のほか）', '> [!FOO]\n> 何か\n\n> [!Abstract]\n> 要約', { callout_as_quote: 2 }],
     ['前付け', '---\ntitle: 計画\ntags: [a]\n---\n\n本文', { front_matter_as_text: 1 }],
     ['区切り線で始まる文書は前付けではない', '---\n\n## 見出し\n\n---', {}],
     ['数式の塊', '$$\nx^2\n$$', { math_as_text: 1 }],
@@ -176,9 +178,15 @@ describe('使えない書き方は、断らずに種類と数を知らせる（B
       { outside_image_as_link: 1, inline_attachment_image_as_text: 1 },
     ],
     [
-      '添付の画像の題（レビュー1回めの軽1）',
+      // TE-1 から、添付の画像の題はキャプションになる（知らせなし）。500 字を越える分は切って知らせる。
+      '添付の画像の題はキャプション',
       '![図](attachment:0f8fad5b-d9cb-469f-a165-70867728950e "題")',
-      { image_title_removed: 1 },
+      {},
+    ],
+    [
+      '長すぎるキャプション',
+      `![図](attachment:0f8fad5b-d9cb-469f-a165-70867728950e "${'字'.repeat(501)}")`,
+      { image_caption_truncated: 1 },
     ],
   ]
   for (const [name, md, want] of cases) {

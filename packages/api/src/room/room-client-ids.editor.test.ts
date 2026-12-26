@@ -1,6 +1,7 @@
 // TC-9（エディターの形）: 文書のタブの一覧を、消す印なしに消す穴（T2b-9）と、エージェントの書き込みの番号。
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { listTabs } from '@app/editor'
+import { DOC_EDITOR_RULES } from '@app/shared'
 import * as encoding from 'lib0/encoding'
 import * as Y from 'yjs'
 import { TABS_ROOT } from '../doc/read/form'
@@ -62,7 +63,7 @@ describe('文書のタブの一覧（T2b-9 の穴。TC-9）', () => {
     test(`タブの ${key} を、消した印の中身の項目（隣を今の値に）で消せない`, async () => {
       const s = await open()
       const before = listTabs(s.doc)
-      const attacker = await s.harness.connect(s.ids.editor, { rules: 2 })
+      const attacker = await s.harness.connect(s.ids.editor, { rules: DOC_EDITOR_RULES })
       const { item } = tabEntry(s.doc, key)
       const lastId = Y.createID(item.id.client, item.id.clock + item.length - 1)
       attacker.sendUpdate(
@@ -78,7 +79,7 @@ describe('文書のタブの一覧（T2b-9 の穴。TC-9）', () => {
   test('親とキーで置く形（隣なし）も断る', async () => {
     const s = await open()
     const before = listTabs(s.doc)
-    const attacker = await s.harness.connect(s.ids.editor, { rules: 2 })
+    const attacker = await s.harness.connect(s.ids.editor, { rules: DOC_EDITOR_RULES })
     // 番号が大きいほうが、同じ隣の項目の中で右（勝つ値）に来る。
     attacker.doc.clientID = 0x7fff_fff0
     const { mapId } = tabEntry(s.doc, 'id')
@@ -90,8 +91,8 @@ describe('文書のタブの一覧（T2b-9 の穴。TC-9）', () => {
 
   test('ふつうの編集（打つ・消す・取り消し）は通る', async () => {
     const s = await open()
-    const a = await s.harness.connect(s.ids.editor, { rules: 2 })
-    const b = await s.harness.connect(s.ids.owner, { rules: 2 })
+    const a = await s.harness.connect(s.ids.editor, { rules: DOC_EDITOR_RULES })
+    const b = await s.harness.connect(s.ids.owner, { rules: DOC_EDITOR_RULES })
     const ta = editorParagraphText(a.doc)
     const undo = new Y.UndoManager(ta, { captureTimeout: 0 })
     ta.insert(ta.length, 'A')
@@ -128,7 +129,7 @@ describe('エージェントの書き込みの番号（TC-9）', () => {
     const added = [...s.doc.store.clients.keys()].filter((id) => !before.has(id))
     expect(added.length).toBe(5)
     expect(added.every((id) => id > 1)).toBe(true)
-    const person = await s.harness.connect(s.ids.editor, { rules: 2 })
+    const person = await s.harness.connect(s.ids.editor, { rules: DOC_EDITOR_RULES })
     editorParagraphText(person.doc).insert(0, '人')
     await s.settle()
     expect(person.rejections()).toEqual([])

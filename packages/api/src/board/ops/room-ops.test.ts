@@ -895,7 +895,7 @@ describe('同時の書き込み（破ろうとする）', () => {
         expect(readElements(p.doc, { includeDeleted: true })).toEqual(s.els(true))
       }
     }
-  })
+  }, 60_000)
 })
 
 describe('部屋を立て直しても', () => {

@@ -4,7 +4,10 @@
 // 許す中身（SPEC v05 T2a-1）: 段落、見出し、太字・斜体・取り消し線・コード、リンク、箇条書き・番号つき・
 // チェックリスト、引用、コードブロック、表。ほかに、改行（Shift+Enter）、区切り線（エージェントは `---` をよく書き、
 // 落とすと文の組み立てが崩れるため）、文字と文書の節。
-// 表のセルには段落だけを入れる（リスト・コード・引用は入れない）: Markdown の表はブロックを持てないため。
+// 表のセルには段落と画像だけを入れる（リスト・コード・引用は入れない）: Markdown の表はブロックを持てないため。画像は
+// TE-1 から（セルの中の `![代替](attachment:ID)`）。
+// TE-1（SPEC_doc_rich_v01）から: 囲み（`callout`。中身は引用と同じ）、画像の横並び（`gallery`。中身は画像だけ）、
+// 画像のキャプション（`image.caption`）。
 // 画像は、その文書の添付の ID だけを指す（外の URL は持たない）。決まりの形だけを先に作った。入れる経路は T2a-7。
 // わざと入れないもの: 下線（Markdown の形が無い）。
 // Tiptap の有料（Pro）の拡張は使わない。
@@ -25,11 +28,17 @@ import {
   ID_TYPES,
   cleanMarkAttrs,
   cleanNodeAttrs,
+  galleryColumns,
   isAttachmentId,
+  isCalloutKind,
   isChipDate,
+  isFileName,
+  isGalleryColumns,
   isPersonId,
   LINK_REL,
   linkRenderAttrs,
+  normalizeCaption,
+  normalizeFileName,
 } from './rules'
 
 export { BLOCK_TYPES, HEADING_LEVELS, ID_TYPES, MARK_TYPES, NODE_TYPES, SCHEMA_VERSION, UNIT_TYPES } from './rules'
@@ -50,6 +59,8 @@ export function cleanPasted(fragment: Fragment): Fragment {
     if (node.isText) out.push(node.type.schema.text(node.text!, marks))
     // 添付を指さない画像は入れない（外の URL の画像は、そもそも画像として読まない。下の ImageBlock）。
     else if (node.type.name === 'image' && !isAttachmentId(node.attrs.attachment)) return
+    // ファイルも同じ（TD-2）。
+    else if (node.type.name === 'file' && !isAttachmentId(node.attrs.attachment)) return
     // 形の合わないチップは入れない（部屋が断るため）。
     else if (node.type.name === 'mention' && !isPersonId(node.attrs.person)) return
     else if (node.type.name === 'date' && !isChipDate(node.attrs.date)) return
@@ -100,6 +111,12 @@ const ImageBlock = Node.create({
         parseHTML: (el) => el.getAttribute('alt'),
         renderHTML: (attrs) => (typeof attrs.alt === 'string' ? { alt: attrs.alt } : {}),
       },
+      // キャプション（TE-1）: 画像の下の1行の素の文字。HTML では、文字として `data-caption` に持つ（描くのは画面）。
+      caption: {
+        default: null,
+        parseHTML: (el) => normalizeCaption(el.getAttribute('data-caption')),
+        renderHTML: (attrs) => (typeof attrs.caption === 'string' ? { 'data-caption': attrs.caption } : {}),
+      },
     }
   },
   parseHTML() {
@@ -107,6 +124,132 @@ const ImageBlock = Node.create({
   },
   renderHTML({ HTMLAttributes }) {
     return ['img', mergeAttributes(HTMLAttributes)]
+  },
+})
+
+/** GitHub の囲みの HTML のクラス（`markdown-alert-note` など）から種類を読む。 */
+function githubAlertKind(el: { getAttribute(name: string): string | null }): string | null {
+  for (const c of (el.getAttribute('class') ?? '').split(/\s+/)) {
+    const kind = /^markdown-alert-([a-z]+)$/.exec(c)?.[1]
+    if (isCalloutKind(kind)) return kind
+  }
+  return null
+}
+
+/**
+ * 囲み（TE-1）。中身は引用と同じ（`block+`）。種類 `kind` は5種のどれか。種類の名前と絵は、文書に入れない（見る人の
+ * 言語で、画面が描く）。貼り付けた HTML からは、自分の印（`data-callout`）と、GitHub の囲みのクラスだけを読む
+ * （種類は決まった値だけ。題の段落 `markdown-alert-title` は読まない）。
+ */
+const Callout = Node.create({
+  name: 'callout',
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  addAttributes() {
+    return {
+      kind: {
+        default: 'note',
+        parseHTML: (el) => {
+          const v = el.getAttribute('data-callout')
+          return isCalloutKind(v) ? v : (githubAlertKind(el) ?? 'note')
+        },
+        renderHTML: (attrs) => ({ 'data-callout': isCalloutKind(attrs.kind) ? attrs.kind : 'note' }),
+      },
+    }
+  },
+  parseHTML() {
+    return [
+      { tag: 'div[data-callout]' },
+      { tag: 'div.markdown-alert', getAttrs: (el) => (githubAlertKind(el) ? null : false) },
+      { tag: 'p.markdown-alert-title', ignore: true, priority: 60 },
+    ]
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['div', mergeAttributes(HTMLAttributes, { class: 'doc-callout', role: 'note' }), 0]
+  },
+})
+
+/**
+ * 画像の横並び（TE-1）。中身は画像だけ（空も許す: 2人が同時に最後の画像を消したとき、部屋が更新を断らないため。画面は
+ * 空の並びを消し、1枚の並びをふつうの画像に戻す。読む側は空を飛ばし、1枚はふつうの画像として描く）。列の数 `columns` は
+ * 2〜6 か null（自動）。
+ */
+const Gallery = Node.create({
+  name: 'gallery',
+  group: 'block',
+  content: 'image*',
+  addAttributes() {
+    return {
+      columns: {
+        default: null,
+        parseHTML: (el) => {
+          const raw = el.getAttribute('data-columns')
+          const n = raw === null || raw === '' ? null : Number(raw)
+          return isGalleryColumns(n) ? n : null
+        },
+        renderHTML: (attrs) =>
+          isGalleryColumns(attrs.columns) && attrs.columns !== null ? { 'data-columns': String(attrs.columns) } : {},
+      },
+    }
+  },
+  parseHTML() {
+    return [{ tag: 'div[data-gallery]' }]
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const cols = galleryColumns(node.attrs.columns, node.childCount)
+    return [
+      'div',
+      // 描く列の数（自動のときも数で）。CSS は `data-cols` で列を決める（style の属性は使わない。CSP のため）。
+      mergeAttributes(HTMLAttributes, { 'data-gallery': '', class: 'doc-gallery', 'data-cols': String(cols) }),
+      0,
+    ]
+  },
+})
+
+/**
+ * ファイル（TD-2。SPEC_files 5.4）。添付の ID と表示名だけを持つ（種類と大きさは持たない。サーバーの答えから出す）。
+ * 描き方の芯は、この renderHTML（名前の文字を出すだけの箱）。動画・PDF・カードの見え方は、画面（TD-4）が別に描く。
+ * だから、エディターの節の表示（node view）が無くても、開いた画面は名前を出し、節を消さない。
+ * 貼り付けた HTML からは、`div[data-file]` の ID の形が合うものだけを読む（名前は `data-name`）。
+ */
+const FileBlock = Node.create({
+  name: 'file',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      attachment: {
+        default: null,
+        parseHTML: (el) => {
+          const v = el.getAttribute('data-file')?.toLowerCase() ?? null
+          return isAttachmentId(v) ? v : null
+        },
+        renderHTML: (attrs) => (isAttachmentId(attrs.attachment) ? { 'data-file': attrs.attachment } : {}),
+      },
+      name: {
+        default: null,
+        parseHTML: (el) => normalizeFileName(el.getAttribute('data-name')),
+        renderHTML: (attrs) =>
+          typeof attrs.name === 'string' && isFileName(attrs.name) ? { 'data-name': attrs.name } : {},
+      },
+    }
+  },
+  parseHTML() {
+    return [
+      {
+        tag: 'div[data-file]',
+        getAttrs: (el) => (isAttachmentId(el.getAttribute('data-file')?.toLowerCase()) ? null : false),
+      },
+    ]
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const name = typeof node.attrs.name === 'string' && isFileName(node.attrs.name) ? node.attrs.name : ''
+    return ['div', mergeAttributes(HTMLAttributes, { class: 'doc-file' }), name]
+  },
+  renderText({ node }) {
+    return typeof node.attrs.name === 'string' ? node.attrs.name : ''
   },
 })
 
@@ -236,12 +379,15 @@ export function extensions(options: SchemaOptions = {}): Extensions {
       openOnClick: false,
     }),
     ImageBlock,
+    FileBlock,
+    Callout,
+    Gallery,
     MentionChip,
     DateChip,
     TableKit.configure({ table: { resizable: false }, tableRow: false, tableCell: false, tableHeader: false }),
     TableRow.extend({ content: '(tableCell | tableHeader)+' }),
-    TableCell.extend({ content: 'paragraph+' }),
-    TableHeader.extend({ content: 'paragraph+' }),
+    TableCell.extend({ content: '(paragraph | image)+' }),
+    TableHeader.extend({ content: '(paragraph | image)+' }),
     TaskList,
     TaskItem.configure({
       nested: true,

@@ -153,7 +153,7 @@ describe('/mcp entrance: who may call, and what reaches the tools', () => {
     expect(list.content[0].text).not.toContain('Secret plan')
   })
 
-  test('tools/list: exactly the stage-1 tools (six read-only, plus set_sharing, T1-8b) and the stage 2a doc tools (doc_read read-only; doc_create and doc_edit write, T2a-4; restore_version write, T2a-13; list_comments read-only and reply_comment write, T2a-9; ask_user write, T2a-10) and the stage 3a board tools (board_read read-only; board_create and board_edit write, T3a-4) and the slides tools (slides_read read-only; slides_create and slides_edit write, TL-3) and the sheet tools (sheet_read read-only; sheet_create and sheet_edit write, TS-3) and upload_image (write, T2b-2) and find_people (read-only, T2b-7) and the page tools (page_read read-only; page_create and page_edit write, TP-3); no vendor names in names, titles or descriptions', async () => {
+  test('tools/list: exactly the stage-1 tools (six read-only, plus set_sharing, T1-8b) and the stage 2a doc tools (doc_read read-only; doc_create and doc_edit write, T2a-4; restore_version write, T2a-13; list_comments read-only and reply_comment write, T2a-9; ask_user write, T2a-10) and the stage 3a board tools (board_read read-only; board_create and board_edit write, T3a-4) and the slides tools (slides_read read-only; slides_create and slides_edit write, TL-3) and the sheet tools (sheet_read read-only; sheet_create and sheet_edit write, TS-3) and upload_image (write, T2b-2) and upload_file (write, TD-6) and find_people (read-only, T2b-7) and set_star (write, SPEC_projects T1) and the page tools (page_read read-only; page_create and page_edit write, TP-3); no vendor names in names, titles or descriptions', async () => {
     const w = await makeMcpWorld(mock.module)
     await w.person('u-a')
     const listed = await w.listTools(await w.key('u-a'))
@@ -170,6 +170,7 @@ describe('/mcp entrance: who may call, and what reaches the tools', () => {
       'doc_read',
       'doc_edit',
       'upload_image',
+      'upload_file',
       'restore_version',
       'board_create',
       'board_read',
@@ -187,6 +188,7 @@ describe('/mcp entrance: who may call, and what reaches the tools', () => {
       'reply_comment',
       'ask_user',
       'find_people',
+      'set_star',
     ])
     for (const tool of listed.tools) {
       const write = [
@@ -194,6 +196,8 @@ describe('/mcp entrance: who may call, and what reaches the tools', () => {
         'doc_create',
         'doc_edit',
         'upload_image',
+        'upload_file',
+        'upload_file',
         'restore_version',
         'board_create',
         'board_edit',
@@ -205,6 +209,7 @@ describe('/mcp entrance: who may call, and what reaches the tools', () => {
         'page_edit',
         'reply_comment',
         'ask_user',
+        'set_star',
       ].includes(tool.name)
       expect(tool.annotations).toMatchObject({ readOnlyHint: !write, destructiveHint: false })
       expect(`${tool.name} ${tool.title} ${tool.description}`).not.toMatch(/anthropic|claude/i)
@@ -215,6 +220,7 @@ describe('/mcp entrance: who may call, and what reaches the tools', () => {
       'doc_create',
       'doc_edit',
       'upload_image',
+      'upload_file',
       'restore_version',
       'board_create',
       'board_edit',
@@ -226,7 +232,34 @@ describe('/mcp entrance: who may call, and what reaches the tools', () => {
       'page_edit',
       'reply_comment',
       'ask_user',
+      'set_star',
+      'project_create',
+      'move_artifact',
     ])
+  })
+
+  test('PROJECTS_MODE (T6, SPEC_oss_release v01 ch. 7): the three project tools are listed only when it is "on" (projectsMode); when hidden, calling one answers projects_off', async () => {
+    const w = await makeMcpWorld(mock.module)
+    await w.person('u-a')
+    const key = await w.key('u-a')
+    const project = ['list_projects', 'project_create', 'move_artifact']
+    for (const mode of [undefined, 'off', 'yes', 'true']) {
+      w.setEnv({ PROJECTS_MODE: mode })
+      const listed = await w.listTools(key)
+      expect(listed.tools.length, String(mode)).toBe(30)
+      expect(listed.tools.map((t) => t.name).filter((n) => project.includes(n))).toEqual([])
+      const called = await w.callTool(key, 'list_projects', { orgId: 'whatever' })
+      expect(called.isError).toBe(true)
+      expect(called.error).toMatchObject({ error: 'projects_off', status: 404 })
+    }
+    w.setEnv({ PROJECTS_MODE: 'on' })
+    const listed = await w.listTools(key)
+    expect(listed.tools.length).toBe(33)
+    expect(listed.tools.slice(-3).map((t) => t.name)).toEqual(project)
+    for (const tool of listed.tools.filter((t) => project.includes(t.name))) {
+      expect(tool.annotations).toMatchObject({ readOnlyHint: tool.name === 'list_projects', destructiveHint: false })
+      expect(`${tool.name} ${tool.title} ${tool.description}`).not.toMatch(/anthropic|claude/i)
+    }
   })
 
   test('get_events description states every constraint the SPEC asks for', () => {

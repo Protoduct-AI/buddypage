@@ -1,7 +1,7 @@
 // TL-3: MCP の slides_create・slides_read・slides_edit（SPEC v07 5.3・5.4 の TL-3 の判定、5.5 の L3・L5・L8、9章のデータの枠）。
 // 本物の OAuth の層と `/mcp` の入口（mcp-kit）に、本物の部屋（room.ts を偽の実行環境に載せたもの）をつなぐ。人の書き込みは、
 // 部屋の書く口を人（セッション）として呼ぶ（画面と同じく承認なしで書ける道）。承認（公開共有中）は routes/approvals.slides.test.ts。
-import { describe, expect, mock, test } from 'bun:test'
+import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { and, eq } from 'drizzle-orm'
 import { actorOf } from '../db/actor'
 import { apiKeys, artifacts, events, users } from '../db/schema'
@@ -11,6 +11,7 @@ import { type SnapshotBucket, requestSnapshot, snapshotIo } from '../room/snapsh
 import { loadRoomClass } from '../room/testing'
 import { editSlidesRoom } from '../slides/ops/room-edit'
 import { makeRoomNamespace } from '../test/doc-kit'
+import { closeHtmlGate, HTML_TUNING, openHtmlGate, shutHtmlGate } from '../test/html-gate'
 import { makeR2 } from '../test/harness'
 import { type McpWorld, ORIGIN, makeMcpWorld } from '../test/mcp-kit'
 import type { SessionPerson } from '../types'
@@ -23,7 +24,10 @@ const session = (userId: string): SessionPerson => ({ userId, via: 'session', lo
 // biome-ignore lint/suspicious/noExplicitAny: 答えの JSON を、テストの中でゆるく読む
 type Loose = any
 
-async function setup(o: { freeze?: boolean } = {}) {
+// M2: HTML のスライド・テーマ・CSS を見るテストだけ `html: true` で、部屋（版 4）と本体の門を開ける。
+afterEach(closeHtmlGate)
+
+async function setup(o: { freeze?: boolean; html?: boolean } = {}) {
   const w = await makeMcpWorld(mock.module)
   const cast = await seedCast(w.db)
   const deck = await seedArtifact(w.db, { orgId: cast.orgId, ownerId: cast.owner, kind: 'slides', title: '発表' })
@@ -34,7 +38,8 @@ async function setup(o: { freeze?: boolean } = {}) {
   ] as const) {
     await seedShare(w.db, { artifactId: deck, userId: who, role, createdBy: cast.owner })
   }
-  const rooms = makeRoomNamespace(Room, w.db)
+  if (o.html) openHtmlGate()
+  const rooms = makeRoomNamespace(Room, w.db, o.html ? HTML_TUNING : {})
   const r2 = makeR2()
   snapshotIo.db = () => w.db
   snapshotIo.bucket = () => r2 as unknown as SnapshotBucket
@@ -110,7 +115,7 @@ describe('slides_create', () => {
     const owner = await s.key(s.cast.owner)
     const before = (await s.w.db.select().from(artifacts)).length
     const bad = await s.w.callTool(owner, 'slides_create', {
-      slides: [{ layout: 'content', slots: { title: 'ok', body: '| a | b |\n|---|---|\n| 1 | 2 |' } }],
+      slides: [{ layout: 'content', slots: { title: 'ok', body: '# A heading' } }],
     })
     expect(bad.error).toMatchObject({ error: 'invalid', status: 422 })
     expect((bad.error as Loose).problems[0]).toMatchObject({ reason: 'slot_not_allowed', slot: 'body' })
@@ -300,8 +305,10 @@ describe('slides_edit', () => {
     expect(c.error).toMatchObject({ error: 'idempotency_key_reused' })
   })
 
-  test('get_guide explains slides (layouts, slots, what is checked, hidden slots, deleted ids, approval, the known line break issue)', async () => {
+  // M3 から本番の手引きは HTML を先に教える（slides-tj6.test.ts）。型を先に教える手引きは、門が閉じた時（版 3）のもの。
+  test('get_guide explains slides (layouts, slots, what is checked, hidden slots, deleted ids, approval, the known line break issue) while the HTML gate is closed', async () => {
     const s = await setup()
+    shutHtmlGate()
     const owner = await s.key(s.cast.owner)
     const g = await s.w.callTool(owner, 'get_guide', { kind: 'slides' })
     const text = JSON.stringify(g.data)
@@ -422,6 +429,24 @@ describe('TL-6a: the event "slides.changed"', () => {
     expect(read.events.filter((e: { type: string }) => e.type === 'slides.changed').length).toBe(3)
   })
 
+  test('a theme-only change records "slides.changed" with zero counts and deck: true (TG-3)', async () => {
+    const s = await setup({ html: true })
+    const { owner, version } = await seeded(s)
+    const edit = await s.w.callTool(owner, 'slides_edit', {
+      id: s.deck,
+      base_version: version,
+      ops: [{ op: 'set_theme', theme: { space: 'roomy' } }],
+    })
+    expect(edit.error).toBeNull()
+    const evs = await slidesEvents(s)
+    const last = evs[evs.length - 1]?.payload as { summary: Record<string, number>; slides: string[]; deck?: boolean }
+    expect(last.summary).toEqual({ added: 0, edited: 0, moved: 0, deleted: 0 })
+    expect(last.slides).toEqual([])
+    expect(last.deck).toBe(true)
+    // スライドだけの変更には付かない。
+    expect(((evs[0]?.payload ?? {}) as { deck?: boolean }).deck).toBeUndefined()
+  })
+
   test('get_events and get_guide explain "slides.changed"; the guide also has the undo overlap limit (TL-6b)', async () => {
     const s = await setup()
     expect(GET_EVENTS_DESCRIPTION).toContain('"slides.changed"')
@@ -443,7 +468,7 @@ describe('the key name never reaches an open deck (G9)', () => {
     const s = await setup()
     const { ids } = await seeded(s)
     const h = s.rooms.harness(s.deck)
-    const watcher = await h.connect(s.cast.viewer)
+    const watcher = await h.connect(s.cast.viewer, { kind: 'slides' }) // スライドの画面として（TG-2 から、版を名乗らない画面は門で閉じる）
     const states: Record<string, unknown>[] = []
     watcher.awareness.on('change', () => {
       for (const st of watcher.awareness.getStates().values()) states.push(st as Record<string, unknown>)

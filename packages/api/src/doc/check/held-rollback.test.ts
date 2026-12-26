@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { assignIds, docModel, listTabs, parseMarkdown, tabBody } from '@app/editor'
-import { DOC_RULES } from '@app/shared'
+import { DOC_RULES, DOC_EDITOR_RULES } from '@app/shared'
 import * as Y from 'yjs'
 import { seedCast } from '../../db/seed'
 import { type FakeClient, type RoomHarness, loadRoomClass, makeRoomHarness } from '../../room/testing'
@@ -79,7 +79,7 @@ function offlineFrom(h: RoomHarness) {
 describe('TF-1 (1): does the document room lose accepted text when a held bad item lands next to it?', () => {
   test('accepted "def" then held "ghi" with an unsafe link (sent first): "def" and "ghi" stay for everyone; only the link goes', async () => {
     const { harness, owner, editor } = await setup()
-    const a = await harness.connect(owner, { rules: EDITOR })
+    const a = await harness.connect(owner, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 0, assignIds(parseMarkdown('abc')))
     await harness.settle()
     const off = offlineFrom(harness)
@@ -87,7 +87,7 @@ describe('TF-1 (1): does the document room lose accepted text when a held bad it
     firstText(off.doc).insert(6, 'ghi', { link: { href: 'javascript:alert(1)' } }) // 2つめ: 危ないリンクの文字
     firstText(off.doc).insert(9, 'jkl') // 3つめ: ふつうの文字（2つめの後ろ）
     expect(off.updates).toHaveLength(3)
-    const b = await harness.connect(editor, { rules: EDITOR })
+    const b = await harness.connect(editor, { rules: DOC_EDITOR_RULES })
     // 2つめを先に送る: 左の隣（1つめの文字）が部屋に無いので保留。
     b.sendUpdate(off.updates[1]!)
     await harness.settle()
@@ -110,7 +110,7 @@ describe('TF-1 (1): does the document room lose accepted text when a held bad it
 
   test('held plain text that merges with accepted text, plus an unsafe image source in the same held update: the text stays; only the source goes', async () => {
     const { harness, owner, editor } = await setup()
-    const a = await harness.connect(owner, { rules: EDITOR })
+    const a = await harness.connect(owner, { rules: DOC_EDITOR_RULES })
     docModel.insert(root(a), 0, assignIds(parseMarkdown('abc\n\n![絵](attachment:0123456789abcdef0123456789abcdef)')))
     await harness.settle()
     const off = offlineFrom(harness)
@@ -124,7 +124,7 @@ describe('TF-1 (1): does the document room lose accepted text when a held bad it
       image().setAttribute('attachment', 'https://tracker.example/pixel.png') // と、決まりに合わない値
     })
     expect(off.updates).toHaveLength(2)
-    const b = await harness.connect(editor, { rules: EDITOR })
+    const b = await harness.connect(editor, { rules: DOC_EDITOR_RULES })
     b.sendUpdate(off.updates[1]!)
     await harness.settle()
     expect(b.rejections()).toEqual([])
@@ -148,10 +148,10 @@ describe('TF-1 random (document): accept, hold and take-back mixed at random nev
     let merged = 0
     for (let seed = 1; seed <= SEEDS; seed++) {
       const { harness, owner, editor } = await setup()
-      const a = await harness.connect(owner, { rules: EDITOR })
+      const a = await harness.connect(owner, { rules: DOC_EDITOR_RULES })
       docModel.insert(root(a), 0, assignIds(parseMarkdown('start')))
       await harness.settle()
-      const b = await harness.connect(editor, { rules: EDITOR })
+      const b = await harness.connect(editor, { rules: DOC_EDITOR_RULES })
       const r = await textFuzzRound({
         harness,
         sender: b,

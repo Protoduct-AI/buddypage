@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { act } from 'react'
 import { setLocale } from '@/i18n'
 import { currentOrgState, resetCurrentOrg } from '@/lib/current-org'
-import { ORG, fakeServer, member, renderSettings, SETTINGS } from './testing'
+import { ORG, fakeServer, member, openSettingsTab, renderSettings, SETTINGS } from './testing'
 
 const TEAM = {
   org: { id: 'T', name: '営業チーム', kind: 'team' as const, externalSharingEnabled: true },
@@ -45,6 +45,7 @@ const press = async (run: () => void) => {
 }
 
 describe('あなたの所属（設定。TK-1d）', () => {
+  beforeEach(() => openSettingsTab('members'))
   test('オーナーを渡す: 渡せるのは生きているメンバーと管理者だけ。選ぶまで押せず、渡すと自分の役割が替わる', async () => {
     const server = fakeServer({ org: TEAM, members: PEOPLE })
     await renderSettings(server)
@@ -140,7 +141,7 @@ describe('あなたの所属（設定。TK-1d）', () => {
       currentOrgId: 'org-1',
     })
     await renderSettings(fakeServer({ org: ORG, members: PEOPLE }))
-    await screen.findByText('見本の会社')
+    await screen.findByRole('region', { name: 'メンバー' })
     expect(screen.queryByRole('button', { name: 'この組織から抜ける' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'あなたの所属' })).toBeNull()
   })

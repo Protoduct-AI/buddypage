@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { Toaster } from '@/components/ui/sonner'
 import type { ApiKeyItem, AuditItem, BillingView, GrantItem, Member, OrgInfo, RemovedMember } from './api'
 import { SettingsPage } from './index'
+import type { SettingsTab } from './tabs'
 
 export interface Call {
   method: string
@@ -106,7 +107,7 @@ export function fakeServer(start: Start = {}) {
     mail: {
       mail: 'on' as 'on' | 'none' | 'unavailable',
       hasEmail: true,
-      locale: 'ja' as 'ja' | 'en',
+      locale: 'ja' as string,
       all: true,
       categories: { mention: true, reply: true, comment: true, approval: true, question: true } as Record<
         string,
@@ -365,7 +366,17 @@ export function fakeServer(start: Start = {}) {
 }
 
 /** 設定の画面を描く。fetch は差し替える。 */
-export async function renderSettings(server: ReturnType<typeof fakeServer>, entry = '/settings') {
+// R1: the settings page is split into tabs, and only the open tab is drawn.
+// A describe block names the tab its sections live in (`beforeEach(() => openSettingsTab('rules'))`);
+// the next renderSettings opens that tab unless the test passes its own entry, then forgets it.
+let nextEntry: string | null = null
+export function openSettingsTab(tab: SettingsTab) {
+  nextEntry = tab === 'me' ? '/settings' : `/settings?tab=${tab}`
+}
+
+export async function renderSettings(server: ReturnType<typeof fakeServer>, entry?: string) {
+  entry ??= nextEntry ?? '/settings'
+  nextEntry = null
   globalThis.fetch = server.fetcher
   const router = createMemoryRouter(
     [

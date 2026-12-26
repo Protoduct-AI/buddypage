@@ -19,7 +19,8 @@
 import { wrapText } from '@app/board'
 import type { DocNode } from '@app/editor'
 import type * as Y from 'yjs'
-import { LAYOUTS, type LayoutName, placeOf, SLOT_KIND, type SlotKind, type SlotName, type SlotPlace } from './layouts'
+import { type LayoutName, layoutFor, SLOT_KIND, type SlotKind, type SlotName, type SlotPlace } from './layouts'
+import type { Theme } from './theme'
 import { readSlotNodes, type SlideView } from './yjs'
 
 export const BLOCK_GAP_EM = 0.5
@@ -27,6 +28,8 @@ export const ITEM_GAP_EM = 0.25
 export const LIST_INDENT_EM = 1.5
 export const BOLD_WIDEN = 1.09
 export const WRAP_SAFETY_PX = 1
+/** グラフの高さの上限（欄の高さに比べた割合）。グラフは欄の幅の半分の高さ（2:1）で、これを越えない（画面も同じに描く）。 */
+export const CHART_MAX_SHARE = 0.6
 
 export interface TextStyle {
   /** 欄の幅（px）。 */
@@ -35,6 +38,8 @@ export interface TextStyle {
   lineHeight: number
   /** 欄の全部が太字（題）。 */
   bold: boolean
+  /** 欄の高さ（px）。グラフの高さの上限に使う。無ければ上限なし。 */
+  height?: number
 }
 
 const LISTS = new Set(['bulletList', 'orderedList'])
@@ -81,8 +86,29 @@ function blockHeight(node: DocNode, width: number, style: TextStyle): number {
     return h
   }
   if (node.type === 'paragraph' || node.type === 'heading') return paragraphHeight(node, width, style)
-  // 欄の決まりの外の節（表など）。はみ出しの見積もりは、文として1行と数える（検査が先に断る）。
+  if (node.type === 'table') return tableHeight(node, width, style)
+  // グラフ（TQ-10）: 画面（TQ-12）は、欄の幅の半分の高さ（2:1）で描き、欄の高さの CHART_MAX_SHARE を越えない。
+  if (node.type === 'codeBlock') {
+    const chart = style.height === undefined ? width / 2 : Math.min(width / 2, style.height * CHART_MAX_SHARE)
+    return Math.max(style.fontSize * style.lineHeight, chart)
+  }
+  // 欄の決まりの外の節。はみ出しの見積もりは、文として1行と数える（検査が先に断る）。
   return style.fontSize * style.lineHeight
+}
+
+/** 表（TQ-10）: 行ごとに、いちばん高いセルの高さ（列は同じ幅で割る）。 */
+function tableHeight(node: DocNode, width: number, style: TextStyle): number {
+  const rows = node.content ?? []
+  let cols = 1
+  for (const r of rows) cols = Math.max(cols, (r.content ?? []).length)
+  const cellWidth = Math.max(1, width / cols)
+  let h = 0
+  for (const r of rows) {
+    let row = style.fontSize * style.lineHeight
+    for (const c of r.content ?? []) row = Math.max(row, blocksHeight(c.content ?? [], cellWidth, style, ITEM_GAP_EM))
+    h += row
+  }
+  return h
 }
 
 /** 欄の中身の高さの見積もり（px）。空の欄は 0。 */
@@ -106,9 +132,14 @@ export interface SlotFit {
   boxHeight: number
 }
 
-/** 欄1つの見積もり。型がその欄を見せなければ null。 */
-export function fitSlot(layout: LayoutName, slot: SlotName, nodes: readonly DocNode[]): SlotFit | null {
-  const place = placeOf(layout, slot)
+/** 欄1つの見積もり。型がその欄を見せなければ null。`theme` を書けば、テーマを通した型の表（`layoutFor`。TG-1）で見積もる。 */
+export function fitSlot(
+  layout: LayoutName,
+  slot: SlotName,
+  nodes: readonly DocNode[],
+  theme?: Pick<Theme, 'space' | 'fonts'>,
+): SlotFit | null {
+  const place = layoutFor(layout, theme).slots.find((s) => s.slot === slot) ?? null
   if (!place) return null
   return fitPlace(place, nodes)
 }
@@ -122,7 +153,13 @@ export function fitPlace(place: SlotPlace, nodes: readonly DocNode[]): SlotFit {
   let height = 0
   for (let step = 0; step < place.fontSizes.length; step++) {
     const fontSize = place.fontSizes[step]!
-    height = estimateHeight(nodes, { width: place.box.w, fontSize, lineHeight: place.lineHeight, bold: place.bold })
+    height = estimateHeight(nodes, {
+      width: place.box.w,
+      fontSize,
+      lineHeight: place.lineHeight,
+      bold: place.bold,
+      height: place.box.h,
+    })
     if (height <= place.box.h) return { ...base, fontSize, step, overflow: false, height }
   }
   const last = place.fontSizes.length - 1
@@ -130,6 +167,10 @@ export function fitPlace(place: SlotPlace, nodes: readonly DocNode[]): SlotFit {
 }
 
 /** スライドの、型が見せる欄ごとの見積もり（読む順）。 */
-export function fitSlide(doc: Y.Doc, slide: Pick<SlideView, 'id' | 'layout'>): SlotFit[] {
-  return LAYOUTS[slide.layout].slots.map((place) => fitPlace(place, readSlotNodes(doc, slide.id, place.slot)))
+export function fitSlide(
+  doc: Y.Doc,
+  slide: Pick<SlideView, 'id' | 'layout'>,
+  theme?: Pick<Theme, 'space' | 'fonts'>,
+): SlotFit[] {
+  return layoutFor(slide.layout, theme).slots.map((place) => fitPlace(place, readSlotNodes(doc, slide.id, place.slot)))
 }

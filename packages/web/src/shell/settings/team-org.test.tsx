@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { act } from 'react'
 import { setLocale } from '@/i18n'
 import { currentOrgState, resetCurrentOrg } from '@/lib/current-org'
-import { ORG, fakeServer, renderSettings, SETTINGS } from './testing'
+import { ORG, fakeServer, openSettingsTab, renderSettings, SETTINGS } from './testing'
 
 const TEAM = {
   org: { id: 'T', name: '営業チーム', kind: 'team' as const, externalSharingEnabled: true },
@@ -34,6 +34,7 @@ const press = async (run: () => void) => {
 }
 
 describe('チームの組織（設定。TK-1b）', () => {
+  beforeEach(() => openSettingsTab('rules'))
   test('今の組織の設定を読む（orgId を送る）', async () => {
     const server = fakeServer({ org: TEAM })
     await renderSettings(server)

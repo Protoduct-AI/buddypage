@@ -4,21 +4,31 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { MAX_DEPTH } from '@app/editor'
 import type { DocEditor } from '@app/editor/browser'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { PRODUCT } from '@app/shared'
 import { useState } from 'react'
 import { setLocale } from '@/i18n'
+import { resetFormatBar, setFormatBarOpen } from '@/lib/format-bar'
 import { preferencesTicket, resetPreferences, seedPreferences } from '@/lib/preferences'
 import { frameServer, unnamedButtons, withRole } from '@/shell/topbar/testing'
 import { LARGE_DOC_BLOCKS } from '../editor'
 import { bodyField, editors, fakeRooms, renderArtifact, settle } from '../testing'
 import { ImageAltPopover } from './image-alt-popover'
+import { ImageCaptionPopover } from './image-caption-popover'
+import { ImageRowMenu } from './image-row-menu'
 import { bringsBubbleBack } from './index'
 import { readLinkInput } from './link'
 import { placeBubble } from './selection-toolbar'
 
-beforeEach(() => setLocale('ja'))
+beforeEach(() => {
+  setLocale('ja')
+  // 上の帯は既定で閉じる（2026-12-06）。このファイルは帯の中のボタンを確かめるので、開いた形から始める
+  // （既定で閉じること・開け閉めは、下の「the format bar」の組）。
+  setFormatBarOpen(true)
+})
 afterEach(() => {
   resetPreferences()
   cleanup()
+  resetFormatBar()
   editors.current = null
 })
 
@@ -319,6 +329,75 @@ describe('who sees the toolbars', () => {
     await room.setState({ status: 'signed-out', canEdit: false })
     await settle()
     expect(toolbar()).toBeNull()
+  })
+})
+
+describe('the format bar is closed by default and opens from the top bar (2026-12-06)', () => {
+  const toggle = () => screen.queryByRole('button', { name: '書式の道具' })
+
+  test('closed on first open; the top-bar button opens and closes it and is remembered on this device', async () => {
+    resetFormatBar()
+    await openDoc()
+    expect(toolbar()).toBeNull()
+    const button = toggle() as HTMLElement
+    expect(button).toBeTruthy()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => {
+      fireEvent.click(button)
+    })
+    await settle()
+    expect(toolbar()).toBeTruthy()
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(button.getAttribute('aria-controls')).toBe('doc-format-bar')
+    expect(document.getElementById('doc-format-bar')?.contains(toolbar())).toBe(true)
+    expect(localStorage.getItem(`${PRODUCT.key}:format-bar`)).toBe('open')
+    await act(async () => {
+      fireEvent.click(button)
+    })
+    await settle()
+    expect(toolbar()).toBeNull()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(localStorage.getItem(`${PRODUCT.key}:format-bar`)).toBe('closed')
+  })
+
+  test('a viewer gets no format-bar button', async () => {
+    resetFormatBar()
+    const rooms = fakeRooms()
+    await renderArtifact(frameServer({ artifact: withRole('viewer') }), rooms.factory)
+    await rooms.last.remoteMarkdown('本文\n')
+    await rooms.last.connect('viewer')
+    await settle()
+    expect(toggle()).toBeNull()
+  })
+
+  test('Alt+F10 in the body opens the closed bar and moves into it', async () => {
+    resetFormatBar()
+    await openDoc()
+    await act(async () => {
+      editors.current?.focus()
+    })
+    await act(async () => {
+      fireEvent.keyDown(bodyField(), { key: 'F10', altKey: true })
+    })
+    await settle()
+    const bar = toolbar() as HTMLElement
+    expect(bar).toBeTruthy()
+    expect(bar.contains(document.activeElement)).toBe(true)
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  test('Ctrl/⌘+K with nothing selected opens the closed bar and its link window', async () => {
+    resetFormatBar()
+    await openDoc()
+    await select(2, 2)
+    expect(toolbar()).toBeNull()
+    await act(async () => {
+      fireEvent.keyDown(bodyField() as HTMLElement, { key: 'k', ctrlKey: true })
+    })
+    await settle()
+    expect(toolbar()).toBeTruthy()
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.queryByLabelText('リンク先（URL）')).toBeTruthy()
   })
 })
 
@@ -740,5 +819,252 @@ describe('the alt text of a selected image, and the image list button (T2b-5)', 
     await openDoc()
     const bar = toolbar() as HTMLElement
     expect(within(bar).getByRole('button', { name: '画像の一覧' }).getAttribute('aria-haspopup')).toBe('dialog')
+  })
+})
+
+describe('callouts from the toolbar (TE-3, SPEC_doc_rich_v01 4.1)', () => {
+  const bar = () => toolbar() as HTMLElement
+  const openMenu = async () => {
+    await act(async () => {
+      fireEvent.pointerDown(within(bar()).getByRole('button', { name: '囲み' }), { button: 0, ctrlKey: false })
+    })
+  }
+  const types = () => editors.current?.content().map((b) => b.type)
+
+  test('the five kinds, make it a quote, take it away: all from one menu, by name', async () => {
+    await openDoc('在庫の報告です\n')
+    await select(2, 2)
+    await openMenu()
+    const kinds = screen.getAllByRole('menuitemradio').map((i) => i.textContent)
+    expect(kinds).toEqual(['メモ', 'ヒント', '重要', '警告', '注意'])
+    expect(screen.getByRole('menuitem', { name: '囲みを外す' }).getAttribute('aria-disabled')).toBe('true')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitemradio', { name: '警告' }))
+    })
+    await settle()
+    expect(types()).toEqual(['callout'])
+    expect(editors.current?.content()[0]?.attrs?.kind).toBe('warning')
+    expect(within(bar()).getByRole('button', { name: '囲み' }).getAttribute('aria-pressed')).toBe('true')
+    await openMenu()
+    expect(screen.getByRole('menuitemradio', { name: '警告' }).getAttribute('aria-checked')).toBe('true')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: '引用にする' }))
+    })
+    await settle()
+    expect(types()).toEqual(['blockquote'])
+    await openMenu()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'メモ' }))
+    })
+    await settle()
+    expect(types()).toEqual(['callout'])
+    await openMenu()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: '囲みを外す' }))
+    })
+    await settle()
+    expect(types()).toEqual(['paragraph'])
+    expect(unnamedButtons(bar())).toEqual([])
+  })
+
+  test('in a table cell the more menu offers 画像の並び but it cannot be pressed (a row would only stack)', async () => {
+    const openMore = async () => {
+      await act(async () => {
+        fireEvent.pointerDown(within(bar()).getByRole('button', { name: /そのほかの道具/ }), { button: 0, ctrlKey: false })
+      })
+    }
+    await openDoc('本文\n')
+    await select(2, 2)
+    await openMore()
+    expect(screen.getByRole('menuitem', { name: '画像の並び' }).getAttribute('aria-disabled')).toBeNull()
+    cleanup()
+    await openDoc('| a | b |\n| - | - |\n| c | d |\n')
+    await select(4, 4)
+    expect(editors.current?.isActive({ type: 'table' })).toBe(true)
+    await openMore()
+    expect(screen.getByRole('menuitem', { name: '画像の並び' }).getAttribute('aria-disabled')).toBe('true')
+  })
+
+  test('pressing the head of a callout opens the same menu with its kind chosen', async () => {
+    await openDoc('> [!TIP]\n> 中身\n')
+    const head = document.querySelector('.doc-callout-head') as HTMLElement
+    expect(head.textContent).toBe('ヒント')
+    await act(async () => {
+      head.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }))
+    })
+    await settle()
+    expect(screen.getByTestId('callout-menu')).toBeTruthy()
+    expect(screen.getByRole('menuitemradio', { name: 'ヒント' }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  test('an old quote starting with [!NOTE] has a button that turns it into a note callout', async () => {
+    await openDoc('> \\[!NOTE] 古い形の注意書き\n')
+    expect(types()).toEqual(['blockquote'])
+    const button = screen.getByRole('button', { name: 'メモの囲みに変える' })
+    await act(async () => {
+      fireEvent.click(button)
+    })
+    await settle()
+    expect(types()).toEqual(['callout'])
+    expect(editors.current?.content()[0]?.content?.[0]?.content?.[0]?.text).toBe('古い形の注意書き')
+    expect(screen.queryByRole('button', { name: 'メモの囲みに変える' })).toBeNull()
+  })
+})
+
+/** キャプションの窓を、開いた形で置く（TE-3）。 */
+function CaptionHost({ editor }: { editor: DocEditor }) {
+  const [open, setOpen] = useState(true)
+  return <ImageCaptionPopover editor={editor} open={open} onOpenChange={setOpen} />
+}
+
+/** 並びのメニューを、開いた形で置く（TE-3）。 */
+function RowHost({ editor, onImage }: { editor: DocEditor; onImage?: () => void }) {
+  const [open, setOpen] = useState(true)
+  return <ImageRowMenu editor={editor} open={open} onOpenChange={setOpen} onImage={onImage} />
+}
+
+describe('captions and image rows on a selected image (TE-3, SPEC_doc_rich_v01 4.2, 4.3)', () => {
+  const IMG = '0123456789abcdef0123456789abcdef'
+  const fakeEditor = (selected: Record<string, unknown> | null, runs: unknown[], can = true) =>
+    ({
+      selectedImage: () => selected,
+      run: (command: unknown) => {
+        runs.push(command)
+        return selected !== null
+      },
+      can: () => can,
+      focus: () => {},
+    }) as unknown as DocEditor
+
+  test('the caption window saves through setImageCaption, keeps 500 characters, and suggests alt text when there is none', async () => {
+    const runs: unknown[] = []
+    const fake = fakeEditor({ block: 'img-1', attachment: IMG, alt: null, caption: '前の説明', gallery: null }, runs)
+    render(<CaptionHost editor={fake} />)
+    const input = (await screen.findByTestId('image-caption-input')) as HTMLInputElement
+    expect(input.value).toBe('前の説明')
+    expect(input.getAttribute('maxlength')).toBe('500')
+    expect(screen.getByLabelText('画像のキャプション', { selector: 'input' })).toBe(input)
+    expect(screen.getByTestId('image-caption-alt-hint').textContent).toContain('代替の文字も書くと')
+    fireEvent.change(input, { target: { value: '' } })
+    expect(screen.queryByTestId('image-caption-alt-hint')).toBeNull()
+    fireEvent.change(input, { target: { value: '売上の推移' } })
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    await settle()
+    expect(runs).toEqual([{ type: 'setImageCaption', caption: '売上の推移' }])
+    expect(screen.queryByTestId('image-caption-popover')).toBeNull()
+  })
+
+  test('the caption window does not write to another image chosen while it was open', async () => {
+    const runs: unknown[] = []
+    const selected: Record<string, unknown> = {
+      block: 'img-1',
+      attachment: IMG,
+      alt: 'a',
+      caption: null,
+      gallery: null,
+    }
+    render(<CaptionHost editor={fakeEditor(selected, runs)} />)
+    const input = (await screen.findByTestId('image-caption-input')) as HTMLInputElement
+    selected.block = 'img-2'
+    fireEvent.change(input, { target: { value: '別の画像' } })
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    await settle()
+    expect(runs).toEqual([])
+    expect(screen.getByRole('alert').textContent).toBeTruthy()
+  })
+
+  test('the caption window refuses an image without an ID (it cannot tell whether it is still the same image)', async () => {
+    const runs: unknown[] = []
+    render(<CaptionHost editor={fakeEditor({ attachment: IMG, alt: 'a', caption: null, gallery: null }, runs)} />)
+    const input = (await screen.findByTestId('image-caption-input')) as HTMLInputElement
+    fireEvent.change(input, { target: { value: '説明' } })
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    await settle()
+    expect(runs).toEqual([])
+    expect(screen.getByRole('alert').textContent).toBeTruthy()
+  })
+
+  test('with alt text there is no suggestion', async () => {
+    const fake = fakeEditor({ attachment: IMG, alt: 'グラフ', caption: '説明', gallery: null }, [])
+    render(<CaptionHost editor={fake} />)
+    await screen.findByTestId('image-caption-input')
+    expect(screen.queryByTestId('image-caption-alt-hint')).toBeNull()
+  })
+
+  test('an image outside a row offers only "put next to the following image"', async () => {
+    const runs: unknown[] = []
+    render(<RowHost editor={fakeEditor({ attachment: IMG, alt: null, caption: null, gallery: null }, runs)} />)
+    const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent)
+    expect(items).toEqual(['次の画像と並べる'])
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: '次の画像と並べる' }))
+    })
+    expect(runs).toEqual([{ type: 'joinGallery' }])
+  })
+
+  test('an image in a row: its place, add, earlier, later, columns (auto, 2 to 6) and split, all as menu items', async () => {
+    const runs: unknown[] = []
+    let added = 0
+    render(
+      <RowHost
+        editor={fakeEditor(
+          { attachment: IMG, alt: null, caption: null, gallery: { index: 1, count: 3, columns: 3 } },
+          runs,
+        )}
+        onImage={() => added++}
+      />,
+    )
+    await screen.findByTestId('image-row-menu')
+    expect(screen.getByText('3 枚のうち 2 枚め')).toBeTruthy()
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      '画像を足す',
+      '前へ',
+      '後ろへ',
+      '並びをほどく',
+    ])
+    expect(screen.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual([
+      '自動',
+      '2 列',
+      '3 列',
+      '4 列',
+      '5 列',
+      '6 列',
+    ])
+    expect(screen.getByRole('menuitemradio', { name: '3 列' }).getAttribute('aria-checked')).toBe('true')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: '後ろへ' }))
+    })
+    expect(runs).toEqual([{ type: 'moveInGallery', dir: 1 }])
+    cleanup()
+    render(
+      <RowHost
+        editor={fakeEditor(
+          { attachment: IMG, alt: null, caption: null, gallery: { index: 1, count: 3, columns: 3 } },
+          runs,
+        )}
+        onImage={() => added++}
+      />,
+    )
+    await screen.findByTestId('image-row-menu')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitemradio', { name: '自動' }))
+    })
+    expect(runs.at(-1)).toEqual({ type: 'galleryColumns', columns: null })
+    cleanup()
+    render(
+      <RowHost
+        editor={fakeEditor(
+          { attachment: IMG, alt: null, caption: null, gallery: { index: 0, count: 2, columns: null } },
+          runs,
+        )}
+        onImage={() => added++}
+      />,
+    )
+    await screen.findByTestId('image-row-menu')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: '画像を足す' }))
+      await new Promise((r) => setTimeout(r, 5))
+    })
+    expect(added).toBe(1)
   })
 })

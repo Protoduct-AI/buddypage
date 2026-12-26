@@ -5,10 +5,11 @@
 // - プランの名前と説明は、差し込み口（クラウド版の `usage`）に聞く。無ければプランの ID をそのまま出す。
 // - 上限に当たった・越えた項目は、色だけでなく文字（札）で出す。プランを下げて越えた公開リンクは、止まっている数を出す
 //   （新しいものから止まる。消していない）。
+// - 1つのファイルの大きさの上限（`fileMaxBytes`。TD-7）は、項目を増やさずに下の文の1行で出す（使った量は「添付の合計」に入る）。
 // - 組織の設定を見られない人（ゲスト・組織の外）には出さない（サーバーが 403・404 で断る）。
 import type { ArtifactKind, OrgAllowance, OrgLimitName } from '@app/shared'
 import { type ReactNode, useCallback, useEffect } from 'react'
-import { getLocale, type MessageKey, t } from '@/i18n'
+import { formatDate, getLocale, type MessageKey, t, formatList } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { webSlots } from '@/slots'
@@ -16,23 +17,14 @@ import { settingsApi } from './api'
 import { BillingBox } from './billing'
 import { Chip, Failed, Loading, Section } from './parts'
 import { useLoad } from './use-load'
+import { formatUsageBytes } from '@/lib/usage-bytes'
 
 const ITEMS: OrgLimitName[] = ['artifacts', 'attachmentBytes', 'publicLinks', 'members']
-const MIB = 1024 * 1024
-const GIB = 1024 * MIB
-
-/** バイトを短く（使用量の画面だけの書き方。1 GiB 以上は GiB）。 */
-export function formatUsageBytes(n: number): string {
-  if (n >= GIB) return `${Math.floor((n / GIB) * 10) / 10} GiB`
-  if (n >= MIB) return `${Math.floor((n / MIB) * 10) / 10} MiB`
-  if (n >= 1024) return `${Math.ceil(n / 1024)} KiB`
-  return `${n} B`
-}
+export { formatUsageBytes }
 
 const amount = (name: OrgLimitName, n: number) => (name === 'attachmentBytes' ? formatUsageBytes(n) : String(n))
 
-const kindNames = (kinds: ArtifactKind[]) =>
-  kinds.map((k) => t(`limit.kindName.${k}` as MessageKey)).join(getLocale() === 'ja' ? '、' : ', ')
+const kindNames = (kinds: ArtifactKind[]) => formatList(kinds.map((k) => t(`limit.kindName.${k}` as MessageKey)))
 
 /** プランの、画面に出す名前（差し込み口に聞く。知らなければ ID）。 */
 function planLabel(plan: string): string {
@@ -45,9 +37,31 @@ function planNote(plan: string): string | null {
   return slot?.planNote?.(plan, getLocale()) ?? null
 }
 
-export function UsageSection({ orgId }: { orgId: string }) {
-  const load = useCallback(() => settingsApi.limits(orgId), [orgId])
-  const { state, reload } = useLoad(load)
+/** プランを下げる前に知っておくこと（配置が差し込む。T7）。 */
+function downgradeNote(sharedProjects: number): string | null {
+  return webSlots().usage?.downgradeNote?.({ sharedProjects }, getLocale()) ?? null
+}
+
+/** 使用量を読む（`GET /api/org/limits`）。設定の画面が1回だけ読み、タブを出すかどうかにも使う（R1）。null の間は読まない。 */
+export function useUsageLoad(orgId: string | null) {
+  const load = useCallback(() => settingsApi.limits(orgId ?? ''), [orgId])
+  return useLoad(orgId ? load : null)
+}
+export type UsageLoad = ReturnType<typeof useUsageLoad>
+
+/** 使用量の区切りを出すか（null はまだ分からない）。出す条件は、下の UsageSection と同じ。 */
+export function usageVisible(state: UsageLoad['state']): boolean | null {
+  if (state.status === 'loading') return null
+  if (state.status === 'error') {
+    const status = state.error instanceof ApiError ? state.error.status : 0
+    return !(status === 401 || status === 403 || status === 404)
+  }
+  return state.data.source !== 'none'
+}
+
+export function UsageSection({ orgId, usage }: { orgId: string; usage?: UsageLoad }) {
+  const own = useUsageLoad(usage ? null : orgId)
+  const { state, reload } = usage ?? own
   if (state.status === 'loading') return <Loading label={t('usage.loading')} />
   if (state.status === 'error') {
     const status = state.error instanceof ApiError ? state.error.status : 0
@@ -61,7 +75,15 @@ export function UsageSection({ orgId }: { orgId: string }) {
   return (
     <UsageView
       data={data}
-      billing={data.source === 'plan' ? <BillingBox orgId={orgId} planLabel={planLabel} /> : null}
+      billing={
+        data.source === 'plan' ? (
+          <BillingBox
+            orgId={orgId}
+            planLabel={planLabel}
+            downgradeNote={downgradeNote(data.items.sharedProjects?.used ?? 0)}
+          />
+        ) : null
+      }
     />
   )
 }
@@ -107,6 +129,17 @@ export function UsageView({ data, billing = null }: { data: OrgAllowance; billin
         ))}
       </ul>
       <div className="mt-4 grid gap-2 text-(--color-text-sub)">
+        {typeof data.fileMaxBytes === 'number' ? (
+          <p>{t('usage.fileMax', { size: formatUsageBytes(data.fileMaxBytes) })}</p>
+        ) : null}
+        {data.newAccountLinks ? (
+          <p>
+            {t('usage.newAccountLinks', {
+              max: data.newAccountLinks.max,
+              date: formatDate(data.newAccountLinks.until, { dateStyle: 'medium', timeStyle: 'short' }),
+            })}
+          </p>
+        ) : null}
         {pausedLinks > 0 ? <p>{t('usage.pausedLinks', { count: pausedLinks })}</p> : null}
         {createOff.length > 0 ? <p>{t('usage.kindsOff', { kinds: kindNames(createOff) })}</p> : null}
         {linkOff.length > 0 ? <p>{t('usage.linkKindsOff', { kinds: kindNames(linkOff) })}</p> : null}

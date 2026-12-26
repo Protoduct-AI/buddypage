@@ -4,6 +4,8 @@
 //   1. 消したスライド（`:x` あり）に残った `:o`・`:l`（消すのと同時に動かした・型を替えた人の書き込み。`orphanKeys`）。
 //   2. 消したスライドの欄に残った中身（消すのと同時に打った人の文。`orphanSlots`。L4「消したスライドの中身を外へ出さない」）。
 //   3. 同じキーの生きた項目が2つ以上（同時に同じスライドを動かした、など）。並びで後ろ（勝つ方）を残し、古い方を消す。
+//      テーマ（`deck`）の重なりも同じ（TG-2）。
+//   4. 消したスライドの HTML のソース（`html:<ID>`。TG-2）。
 // 作るのは**消す印だけの更新**（新しい項目を作らないので、クライアント番号は要らない。`@app/ykv` の `deleteSetUpdate`）。
 // 欄は、根の直下の項目を消す（子は Yjs が一緒に消す）。
 //
@@ -18,7 +20,7 @@
 // 打ち消し（保留の確かめで、決まりに合わなかった項目を消す更新）がある回は、片づけを作らない（同じ状態から2つを作ると、
 // 片方の前提が崩れる。ボードの T3a-2b レビュー3回目と同じ）。打ち消しの入れ子の更新の後で、片づける。
 
-import { SLOT_NAMES, slideKey, slotRootName } from '@app/slides'
+import { DECK_KEY, deckKv, htmlRootName, slideKey, slotRootName, TAB_SLOTS } from '@app/slides'
 import { deleteSetUpdate } from '@app/ykv'
 import type * as Y from 'yjs'
 import { existingSlidesKv } from './check'
@@ -31,10 +33,20 @@ export function slidesCleanupUpdate(doc: Y.Doc, slideIds: Iterable<string>): Uin
   const kv = existingSlidesKv(doc)
   const byClient = new Map<number, number[]>()
   const add = (id: Y.ID, len = 1) => {
-    const list = byClient.get(id.client)
-    for (let i = 0; i < len; i++) {
-      if (list) list.push(id.clock + i)
-      else byClient.set(id.client, [id.clock + i])
+    // 利用者の並びは、最初の1つの時に作る（長さ 2 以上の項目の残りを取りこぼさない。TG-2 で直した）。
+    let list = byClient.get(id.client)
+    if (!list) {
+      list = []
+      byClient.set(id.client, list)
+    }
+    for (let i = 0; i < len; i++) list.push(id.clock + i)
+  }
+  const deck = doc.share.has(DECK_KEY) ? deckKv(doc) : null
+  for (const k of deck ? [deck] : []) {
+    for (const key of k.duplicateKeys()) {
+      const winner = k.winnerId(key)
+      for (const id of k.liveIds(key))
+        if (!(winner && id.client === winner.client && id.clock === winner.clock)) add(id)
     }
   }
   if (kv) {
@@ -49,15 +61,26 @@ export function slidesCleanupUpdate(doc: Y.Doc, slideIds: Iterable<string>): Uin
   }
   for (const slideId of new Set(slideIds)) {
     if (!kv?.has(slideKey(slideId, 'x'))) continue
-    // 1. 消したスライドの `:o`・`:l`（勝つ方も負ける方も全部）。
-    for (const f of ['o', 'l'] as const) for (const id of kv.liveIds(slideKey(slideId, f))) add(id)
-    // 2. 消したスライドの欄の中身。
-    for (const slot of SLOT_NAMES) {
+    // 1. 消したスライドの `:o`・`:l`・`:s`（勝つ方も負ける方も全部）。
+    for (const f of ['o', 'l', 's'] as const) for (const id of kv.liveIds(slideKey(slideId, f))) add(id)
+    // 2. 消したスライドの欄とノートの中身。
+    for (const slot of TAB_SLOTS) {
       const name = slotRootName(slideId, slot)
       if (!doc.share.has(name)) continue
       // 届いただけの根は、型がまだ決まっていない。欄は断片として読む（文書の本文の根と同じ。中身は変えない）。
       const root = doc.getXmlFragment(name)
       for (let n = root._start; n !== null; n = n.right) if (!n.deleted) add(n.id, n.length)
+    }
+    // 4. 消したスライドの HTML のソース（同時に打っていた人の文字。TG-2）。
+    const html = htmlRootName(slideId)
+    if (doc.share.has(html)) {
+      let root: ReturnType<Y.Doc['getText']> | null = null
+      try {
+        root = doc.getText(html)
+      } catch {
+        root = null
+      }
+      if (root) for (let n = root._start; n !== null; n = n.right) if (!n.deleted) add(n.id, n.length)
     }
   }
   return byClient.size === 0 ? null : deleteSetUpdate(byClient)

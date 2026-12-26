@@ -34,10 +34,17 @@ import type { PageDiff } from '../../page/ops/diff'
 import { PAGE_EDIT_MAX_OPS, readPageAnchors, readPageCreate } from '../../page/ops/request'
 import { editPageRoom } from '../../page/ops/room-edit'
 import { APPROVAL_PREVIEW_MAX_CHARS, type IdemBinding, requestContentApproval } from '../../routes/approvals'
-import { defaultOrgIdIn, insertArtifactStatement, pagesAllowedIn, pagesOffError } from '../../routes/artifacts'
+import {
+  defaultOrgIdIn,
+  entryRecheck,
+  insertArtifactStatement,
+  pagesAllowedIn,
+  pagesOffError,
+} from '../../routes/artifacts'
+import { entryDecision } from '../../lib/projects'
 import { checkLimits, limitProblem } from '../../lib/limits'
 import type { Person } from '../../types'
-import { MAINTENANCE, type ToolOutcome, denied, fail, isWriteFrozen, notFound, ok } from '../tool'
+import { MAINTENANCE, type ToolOutcome, denied, fail, isWriteFrozen, notFound, ok, deniedEntry } from '../tool'
 import { type DocContext, JUDGE_ATTEMPTS, SHARING_CHANGING, needsContentApproval } from './doc-core'
 
 export type PageContext = DocContext
@@ -393,7 +400,7 @@ export async function createPageContent(
   const now = ctx.now()
   const { facts, extras } = await collectFacts(
     ctx.db,
-    { principals: [person], orgIds: [orgId] },
+    { principals: [person], orgIds: [orgId], folderIds: folderId === null ? [] : [folderId] },
     ctx.db
       .select({ id: folders.id, orgId: folders.orgId })
       .from(folders)
@@ -412,6 +419,9 @@ export async function createPageContent(
       ),
     )
   if (folderId !== null && extras[0][0]?.orgId !== orgId) return folderMissing()
+  // 共有のプロジェクトの中に作るなら、そのプロジェクトの決まり（SPEC_projects 5.3、7章。道具からは人の承認が要る）。
+  const entry = entryDecision(facts, person, folderId, null, now, ctx.placementProjectId ?? null)
+  if (entry && !entry.decision.ok) return deniedEntry(entry.decision, folderMissing)
   // 組織の管理者がページの種類を切っていたら、作らない（TC-3）。書く文の条件（insertArtifactStatement）にもあるが、理由を言うために先に見る。
   if (!(await pagesAllowedIn(ctx.db, orgId))) {
     const off = pagesOffError()
@@ -442,6 +452,7 @@ export async function createPageContent(
           updatedAt: now,
           createdBy: actorOf(person),
           limits: allowance.limits,
+          folderShape: entry?.shape ?? null,
         }),
         auditWhenStatement(
           ctx.db,
@@ -464,6 +475,8 @@ export async function createPageContent(
         // 同時に作った分で、上限に当たった（TC-4）。
         const hit = await limitProblem(ctx.db, orgId, allowance.limits, { artifact: 'page' })
         if (hit) return refuse(API_STATUS.forbidden, hit)
+        const again = await entryRecheck(ctx.db, person, folderId, null, ctx.placementProjectId ?? null)
+        if (again) return deniedEntry(again, folderMissing)
         return folderId !== null ? folderMissing() : notFound()
       }
       return ok(answer)

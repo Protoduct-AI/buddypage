@@ -3,7 +3,7 @@ import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { normalizeEmail } from '../db/bootstrap-owner'
 import { users } from '../db/schema'
 import { isEmailShape } from '../mail/config'
-import type { SlotEmailResult } from '../slots'
+import type { SlotEmailResult, SlotProfile } from '../slots'
 import type { LoginProvider } from '../types'
 import { type LoginEnv, loginConfig } from './config'
 
@@ -28,6 +28,10 @@ import { type LoginEnv, loginConfig } from './config'
 //   6. 書くのは、聞いた時刻が行の時刻より新しいときだけ（後から始めた問い合わせの答えを、前のもので上書きしない）。
 //      書き込み止め（`WRITE_FREEZE`）の間は書かない。
 //   7. **メールを記録（console）に出さない。** 出すのは、提供元の名前と決まった短い印だけ。
+//   8. 答えに名前と絵（`profile`。K12）が付いていれば、同じ書き込みで行の名前と絵も替える（印に名前と絵の無いログインのため）。
+//      付いていなければ変えない。名前は前後の空白を落として 200 字（コードポイント）まで、絵は https の URL（2048 字まで）だけ。合わなければ空。
+//      **提供元の名前が空なら、画面で決めた表示名は残す**（TV-2。前の同期で提供元に名前があったときだけ空にする）。提供元に名前があるかは
+//      `preferences.loginName`（true / false）に書く。画面の設定の PATCH では書けない項目（routes/auth.ts の PREFERENCE_KEYS の外）。
 
 export const VERIFIED_EMAIL_RULES = {
   /** いつもの要求で、聞き直すまでの間（ミリ秒。仮の値）。 */
@@ -64,6 +68,22 @@ function cleanEmail(value: string | null): string | null {
   return email !== null && isEmailShape(email) ? email : null
 }
 
+/** 提供元の名前と絵を、持てる形にする（決まり 8）。 */
+export function cleanProfile(profile: SlotProfile): SlotProfile {
+  const name =
+    typeof profile.name === 'string' ? Array.from(profile.name.trim()).slice(0, 200).join('').trim() || null : null
+  let avatarUrl: string | null = null
+  if (typeof profile.avatarUrl === 'string' && profile.avatarUrl.length <= 2048) {
+    try {
+      const url = new URL(profile.avatarUrl)
+      if (url.protocol === 'https:') avatarUrl = url.toString()
+    } catch {
+      avatarUrl = null
+    }
+  }
+  return { name, avatarUrl }
+}
+
 /**
  * その人の確かめ済みのメールを、要るなら提供元に聞いて、行に書く。
  * `force` は、間に関わらず聞く（招待を開く・受ける前）。
@@ -79,7 +99,8 @@ export async function syncVerifiedEmail(
   const checked = await loginConfig(env)
   if (!checked.ok) return options.force ? { ok: false } : keep
   const config = checked.config
-  if (config.provider === 'access' || config.provider !== user.loginProvider) return options.force ? { ok: false } : keep
+  if (config.provider === 'access' || config.provider !== user.loginProvider)
+    return options.force ? { ok: false } : keep
   const slot = config.slot
   if (typeof slot.readVerifiedEmail !== 'function') return keep
   if (!options.force && !emailCheckIsStale(user.emailCheckedAt, options.now)) return keep
@@ -102,13 +123,29 @@ export async function syncVerifiedEmail(
   }
   if (!options.force) holdUntil.delete(key)
   const email = cleanEmail(result.email)
+  const profile = result.profile ? cleanProfile(result.profile) : null
   if (env.WRITE_FREEZE !== '1') {
+    // 提供元の名前が空なら、画面で決めた名前は残す（TV-2）。前の同期で提供元に名前があった（`loginName` が true）なら、
+    // その名前は提供元のものなので空にする（提供元で名前を消した人）。
+    const nextName = profile
+      ? sql`CASE WHEN ${profile.name} IS NOT NULL THEN ${profile.name} WHEN coalesce(json_extract(${users.preferences}, '$.loginName'), 0) = 1 THEN NULL ELSE ${users.name} END`
+      : null
+    const same = profile
+      ? sql`${users.email} IS ${email} AND ${users.name} IS ${nextName} AND ${users.avatarUrl} IS ${profile.avatarUrl}`
+      : sql`${users.email} IS ${email}`
     await db
       .update(users)
       .set({
         email,
+        ...(profile
+          ? {
+              name: nextName,
+              avatarUrl: profile.avatarUrl,
+              preferences: sql`json_set(coalesce(${users.preferences}, '{}'), '$.loginName', json(${profile.name === null ? 'false' : 'true'}))`,
+            }
+          : {}),
         emailCheckedAt: options.now,
-        updatedAt: sql`CASE WHEN ${users.email} IS ${email} THEN ${users.updatedAt} ELSE ${options.now} END`,
+        updatedAt: sql`CASE WHEN ${same} THEN ${users.updatedAt} ELSE ${options.now} END`,
       })
       .where(
         and(

@@ -6,7 +6,7 @@ import { setLocale } from '@/i18n'
 import { resetPreferences } from '@/lib/preferences'
 import { safeReportHref } from '@/shell/public'
 import { press } from '@/shell/list/testing'
-import { fakeServer, ORG, renderSettings, SETTINGS } from './testing'
+import { fakeServer, ORG, openSettingsTab, renderSettings, SETTINGS } from './testing'
 import type { AuditItem } from './api'
 
 beforeEach(() => {
@@ -18,6 +18,7 @@ beforeEach(() => {
 const rules = () => screen.findByRole('region', { name: '組織の決まり' })
 
 describe('organization rules (TC-3)', () => {
+  beforeEach(() => openSettingsTab('rules'))
   test('an admin turns public links, pages and agents off and on: each sends only that setting, the words change', async () => {
     const server = fakeServer()
     await renderSettings(server)
@@ -119,6 +120,9 @@ describe('organization rules (TC-3)', () => {
     expect(region.textContent).toContain('この決まりを変えられるのは、組織の管理者だけです。')
     expect(region.textContent).toContain('example.com')
     expect(screen.queryByRole('region', { name: '監査の記録' }) === null).toBe(true)
+    // R1: 記録のタブも出ない。
+    const tabs = screen.getByRole('navigation', { name: '設定の区分' })
+    expect(within(tabs).queryByRole('link', { name: '記録' }) === null).toBe(true)
   })
 
   test('a member may invite (as member only) when the rule says "members too"', async () => {
@@ -126,6 +130,7 @@ describe('organization rules (TC-3)', () => {
       fakeServer({
         org: { ...ORG, role: 'member', canManage: false, settings: { ...SETTINGS, invitePolicy: 'members' } },
       }),
+      '/settings?tab=members',
     )
     const invite = await screen.findByRole('region', { name: '人を招く' })
     const role = within(invite).getByLabelText('招く役割') as HTMLSelectElement
@@ -133,13 +138,14 @@ describe('organization rules (TC-3)', () => {
   })
 
   test('a member does not get the invite form when only admins may invite', async () => {
-    await renderSettings(fakeServer({ org: { ...ORG, role: 'member', canManage: false } }))
-    await rules()
+    await renderSettings(fakeServer({ org: { ...ORG, role: 'member', canManage: false } }), '/settings?tab=members')
+    await screen.findByRole('region', { name: 'メンバー' })
     expect(screen.queryByRole('region', { name: '人を招く' }) === null).toBe(true)
   })
 })
 
 describe('audit log (TC-3)', () => {
+  beforeEach(() => openSettingsTab('audit'))
   const item = (n: number, fields: Partial<AuditItem> = {}): AuditItem => ({
     id: `a${n}`,
     at: '2026-11-28T03:04:00.000Z',
@@ -152,7 +158,7 @@ describe('audit log (TC-3)', () => {
     ...fields,
   })
 
-  test('admins see the table, the CSV link and "load more"; settings changes show before → after', async () => {
+  test('admins see the table (10 rows first), the CSV link and "show more"; settings changes show before → after', async () => {
     const audit = [
       item(1, {
         action: 'org.settings.update',
@@ -168,12 +174,21 @@ describe('audit log (TC-3)', () => {
     expect(csv.getAttribute('href')).toBe('/api/org/audit.csv?orgId=org-1')
     expect(csv.hasAttribute('download')).toBe(true)
     const table = within(region).getByRole('group', { name: '監査の記録の表' })
-    await waitFor(() => expect(within(table).getAllByRole('row').length).toBe(51))
+    // R1: 最初は 10 行（見出しの行を足して 11）。
+    await waitFor(() => expect(within(table).getAllByRole('row').length).toBe(11))
     expect(table.textContent).toContain('エージェント（API キーと MCP）: オン → オフ')
     expect(table.textContent).toContain('佐藤 のエージェント')
-    await press(() => fireEvent.click(within(region).getByRole('button', { name: 'さらに読む' })))
+    const pages = () => server.calls.filter((c) => c.path.startsWith('/api/org/audit')).length
+    const asked = pages()
+    // 読み込み済みの分（1ページ目の残り 40 行）を先に足す（サーバーには聞かない）。
+    await press(() => fireEvent.click(within(region).getByRole('button', { name: 'もっと見る' })))
+    await waitFor(() => expect(within(table).getAllByRole('row').length).toBe(51))
+    expect(pages()).toBe(asked)
+    // 読み込み済みを出し切ったら、次のページを読む。
+    await press(() => fireEvent.click(within(region).getByRole('button', { name: 'もっと見る' })))
     await waitFor(() => expect(within(table).getAllByRole('row').length).toBe(63))
-    expect(within(region).queryByRole('button', { name: 'さらに読む' }) === null).toBe(true)
+    expect(pages()).toBe(asked + 1)
+    expect(within(region).queryByRole('button', { name: 'もっと見る' }) === null).toBe(true)
   })
 
   test('an empty log says so', async () => {

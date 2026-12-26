@@ -11,7 +11,7 @@
 // - 題が変わったら、全員に title を配る。
 // T2a-5 から:
 // - 文書は、本物の部屋が新しい文書を始めるときと同じ、エディターの形（タブ1つ、空の段落1つ）で始める。決まりの版は
-//   文書の形の版（DOC_RULES_TARGET）を言う。`legacy: true` なら段1の素の文字の形（版 1）。
+//   エディターの形の決まりの版（DOC_EDITOR_RULES。TE-0）を言う。`legacy: true` なら段1の素の文字の形（版 1）。
 // - 当てた本文の更新は、**送った人にも**配り返す（本物の部屋の #broadcastUpdate と同じ。画面は、自分の更新が
 //   配り返されたことで、部屋が受け取ったと知る）。
 // - テストは `roomEdit` で、部屋が作った更新（エージェントの書き込みの代わり）を直に作って流せる（T2a-0 と同じやり方）。
@@ -19,7 +19,7 @@
 // 同期の形は y-protocols（messageSync = 0、messageAwareness = 1）。依存を増やさないため、数の書き方（varuint）だけを
 // ここに書いた。
 import { addTab, assignIds, docModel, parseMarkdown, tabBody, textOf } from '@app/editor'
-import { type ArtifactKind, type ArtifactRole, DOC_RULES, DOC_RULES_TARGET, ROOM_RULES_VERSION } from '@app/shared'
+import { type ArtifactKind, type ArtifactRole, DOC_EDITOR_RULES, DOC_RULES, ROOM_RULES_VERSION } from '@app/shared'
 import * as Y from 'yjs'
 
 const MESSAGE_SYNC = 0
@@ -119,7 +119,7 @@ export interface RelayOptions {
 
 export function createRoomRelay(kind: ArtifactKind, options: RelayOptions = {}) {
   const doc = new Y.Doc()
-  const rulesVersion = kind !== 'doc' ? ROOM_RULES_VERSION : options.legacy ? DOC_RULES.plainText : DOC_RULES_TARGET
+  const rulesVersion = kind !== 'doc' ? ROOM_RULES_VERSION : options.legacy ? DOC_RULES.plainText : DOC_EDITOR_RULES
   let tabId = ''
   if (kind === 'doc' && !options.legacy) {
     doc.transact(() => {

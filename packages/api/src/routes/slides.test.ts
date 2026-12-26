@@ -1,6 +1,6 @@
 // TL-3: スライドの中身を読む・直す・作る HTTP の経路（routes/slides.ts）。MCP の slides_* と同じ中身（mcp/tools/slides-core.ts）。
 // 守りの順は本体と同じ（書き込み止め → CSRF → D1 → ログインの門。門と API キーの確かめは本物）。部屋は本物の room.ts。
-import { describe, expect, mock, test } from 'bun:test'
+import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { artifacts } from '../db/schema'
@@ -15,20 +15,36 @@ import { type SnapshotBucket, snapshotIo } from '../room/snapshot'
 import { loadRoomClass } from '../room/testing'
 import { ORIGIN, asKey, makeD1, makeEnv, makeExecutionContext, mintKey } from '../test/api-key-kit'
 import { makeRoomNamespace } from '../test/doc-kit'
+import {
+  CLOSED_TUNING,
+  closeHtmlGate,
+  HTML_ONLY_TUNING,
+  HTML_TUNING,
+  htmlOnlyGate,
+  openHtmlGate,
+  shutHtmlGate,
+} from '../test/html-gate'
 import { makeR2 } from '../test/harness'
 import type { AppEnv, PersonResult } from '../types'
-import { SLIDES_BODY_MAX_BYTES, createSlidesRoutes } from './slides'
+import { SLIDES_BODY_MAX_BYTES, createSlidesRoutes, slidesBodyMaxBytes } from './slides'
 
 const Room = await loadRoomClass(mock.module)
 const SESSION = 'x-test-session-user'
 
-async function setup(o: { freeze?: boolean } = {}) {
+// M2: HTML のスライド・テーマ・CSS を見るテストだけ `html: true` で、部屋（版 4）と本体の門を開ける。
+afterEach(closeHtmlGate)
+
+// `closed: true` は門が閉じた版 3（M3 より前、前のコードへ戻した時）。M3 から本番の設定は開いている。
+async function setup(o: { freeze?: boolean; html?: boolean; closed?: boolean } = {}) {
   const d1 = makeD1()
   const cast = await seedCast(d1.db)
   const deck = await seedArtifact(d1.db, { orgId: cast.orgId, ownerId: cast.owner, kind: 'slides', title: 'S' })
   await seedShare(d1.db, { artifactId: deck, userId: cast.viewer, role: 'viewer', createdBy: cast.owner })
   await seedShare(d1.db, { artifactId: deck, userId: cast.commenter, role: 'commenter', createdBy: cast.owner })
-  const rooms = makeRoomNamespace(Room, d1.db)
+  if (o.html) openHtmlGate()
+  else if (o.closed) shutHtmlGate()
+  // 写しを渡す（TJ-11 のテストが版 5 へ書き換えるので、共有の定数を汚さない）。
+  const rooms = makeRoomNamespace(Room, d1.db, { ...(o.html ? HTML_TUNING : o.closed ? CLOSED_TUNING : {}) })
   const r2 = makeR2()
   snapshotIo.db = () => d1.db
   snapshotIo.bucket = () => r2 as unknown as SnapshotBucket
@@ -156,7 +172,7 @@ describe('HTTP routes for slides (same core as the MCP tools)', () => {
   test('a body larger than the limit is refused before it is read in full; a bad body is 422; the write freeze is 503', async () => {
     const s = await setup()
     const k = await s.key(s.cast.owner)
-    const big = await s.call('POST', `/slides/${s.deck}/edit`, k, `{"x":"${'a'.repeat(SLIDES_BODY_MAX_BYTES + 10)}"}`)
+    const big = await s.call('POST', `/slides/${s.deck}/edit`, k, `{"x":"${'a'.repeat(slidesBodyMaxBytes() + 10)}"}`)
     expect(big.status).toBe(413)
     const bad = await s.call('POST', `/slides/${s.deck}/edit`, k, { base_version: 0, ops: [{ op: 'nope' }] })
     expect(bad.status).toBe(422)
@@ -249,5 +265,123 @@ describe('HTTP routes for slides (same core as the MCP tools)', () => {
     expect(r.body.error).toBe('attachment_not_found')
     const decks = await s.d1.db.select().from(artifacts).where(eq(artifacts.title, 'With image'))
     expect(decks).toEqual([])
+  })
+})
+
+describe('HTTP routes take the same HTML slide, theme and CSS shapes as the tools (TG-3)', () => {
+  test('create with an HTML slide, a theme and CSS; edit with set_html; read returns html, theme and css', async () => {
+    const s = await setup({ html: true })
+    const k = await s.key(s.cast.owner)
+    const made = await s.call('POST', '/slides', k, {
+      title: 'H',
+      // ノートを付ける（無いと TJ-6 の no_notes が知らせに加わる）。
+      slides: [{ layout: 'html', html: '<h1>A</h1>', notes: 'n' }],
+      theme: { space: 'roomy' },
+      css: 'h1 { margin: 0; }',
+    })
+    expect(made.status).toBe(201)
+    const id = made.body.id as string
+    const read = await s.call('GET', `/slides/${id}`, k)
+    expect(read.body.slides[0]).toMatchObject({ layout: 'html', html: '<h1>A</h1>', title: 'A' })
+    expect(read.body.theme).toEqual({ space: 'roomy' })
+    expect(read.body.css).toBe('h1 { margin: 0; }')
+    const edit = await s.call('POST', `/slides/${id}/edit`, k, {
+      base_version: read.body.version,
+      ops: [{ op: 'set_html', slide: read.body.slides[0].id, html: '<h1>B</h1><script>x()</script>' }],
+    })
+    expect(edit.status).toBe(200)
+    expect(edit.body.notices).toEqual([{ slide: read.body.slides[0].id, notice: 'scripts_ignored', count: 1 }])
+    const bad = await s.call('POST', `/slides/${id}/edit`, k, {
+      base_version: edit.body.version,
+      ops: [{ op: 'set_layout', slide: read.body.slides[0].id, layout: 'content' }],
+    })
+    expect(bad.status).toBe(422)
+    expect(bad.body.problems[0].reason).toBe('layout_kind_change')
+  })
+})
+
+describe('M2: with the gate closed (rules version 3: before M3, or after rolling back) the HTTP routes refuse HTML slides, the theme and CSS', () => {
+  test('create with an HTML slide, a theme or CSS: 422 html_not_enabled and no deck is made', async () => {
+    const s = await setup({ closed: true })
+    const k = await s.key(s.cast.owner)
+    const count = async () => (await s.d1.db.select().from(artifacts).where(eq(artifacts.kind, 'slides'))).length
+    const before = await count()
+    for (const extra of [
+      { slides: [{ layout: 'html', html: '<h1>A</h1>' }] },
+      { slides: [], theme: { space: 'roomy' } },
+      { slides: [], css: 'h1 { margin: 0; }' },
+    ]) {
+      const made = await s.call('POST', '/slides', k, { title: 'H', ...extra })
+      expect(made.status).toBe(422)
+      expect(made.body.error).toBe('html_not_enabled')
+    }
+    expect(await count()).toBe(before)
+  })
+
+  test('the body limit stays 1 MiB while the gate is closed and is 8 MiB when it opens', async () => {
+    const { SLIDES_HTML_BODY_MAX_BYTES } = await import('./slides')
+    shutHtmlGate()
+    expect(slidesBodyMaxBytes()).toBe(SLIDES_BODY_MAX_BYTES)
+    expect(SLIDES_BODY_MAX_BYTES).toBe(1024 * 1024)
+    openHtmlGate()
+    expect(slidesBodyMaxBytes()).toBe(SLIDES_HTML_BODY_MAX_BYTES)
+  })
+
+  test('edit with each HTML op: 422 html_not_enabled and the room is unchanged; layout edits still work', async () => {
+    const s = await setup({ closed: true })
+    const k = await s.key(s.cast.owner)
+    const { version, ids } = await seeded(s)
+    const before = await s.rev()
+    const slide = ids[0]!
+    for (const op of [
+      { op: 'add_slide', layout: 'html', html: '<h1>A</h1>' },
+      { op: 'set_html', slide, html: '<h1>A</h1>' },
+      { op: 'replace_html', slide, find: 'A', replace: 'B' },
+      { op: 'set_theme', theme: { space: 'roomy' } },
+      { op: 'set_css', css: 'h1{}' },
+      { op: 'set_layout', slide, layout: 'html' },
+    ]) {
+      const r = await s.call('POST', `/slides/${s.deck}/edit`, k, { base_version: version, ops: [op] })
+      expect(r.status).toBe(422)
+      expect(r.body.error).toBe('html_not_enabled')
+    }
+    expect((await s.rev()).rev).toBe(before.rev)
+    const ok = await s.call('POST', `/slides/${s.deck}/edit`, k, {
+      base_version: version,
+      ops: [{ op: 'set_notes', slide, markdown: 'Say hi' }],
+    })
+    expect(ok.status).toBe(200)
+  })
+})
+
+describe('TJ-11: at rules version 5 the HTTP routes refuse layout slides like the MCP tools', () => {
+  test('create and edit with layout slides: 422 layout_removed before other checks; no deck is made and the room is unchanged; HTML passes', async () => {
+    const s = await setup()
+    const { version, ids } = await seeded(s)
+    htmlOnlyGate()
+    Object.assign(s.rooms.tuning, HTML_ONLY_TUNING)
+    const k = await s.key(s.cast.owner)
+    const decks = () =>
+      s.d1.sqlite.query("SELECT COUNT(*) AS n FROM artifacts WHERE kind = 'slides'").get() as { n: number }
+    const before = decks().n
+    const made = await s.call('POST', '/slides', k, { title: 'D', template: 'x', slides: [{ layout: 'title' }] })
+    expect(made.status).toBe(422)
+    expect(made.body).toMatchObject({ error: 'layout_removed' })
+    expect(made.body.fix).toContain('"html"')
+    expect(decks().n).toBe(before)
+    for (const op of [
+      { op: 'add_slide', layout: 'content', slots: { title: 'x' } },
+      { op: 'set_slot', slide: ids[0], slot: 'title', markdown: 'y' },
+      { op: 'set_layout', slide: ids[0], layout: 'section' },
+    ]) {
+      const e = await s.call('POST', `/slides/${s.deck}/edit`, k, { base_version: version, ops: [op], extra: 1 })
+      expect(e.status).toBe(422)
+      expect(e.body).toMatchObject({ error: 'layout_removed' })
+    }
+    const ok = await s.call('POST', '/slides', k, {
+      title: 'H',
+      slides: [{ layout: 'html', html: '<div class="slide"><h2>Hi</h2></div>' }],
+    })
+    expect(ok.status).toBe(201)
   })
 })

@@ -11,6 +11,48 @@ English: [`docs/en/self-host.md`](en/self-host.md)
   弱い所の知らせ方 [`SECURITY.md`](SECURITY.md)。
 
 
+## 最短の道
+
+これだけで置けます。細かい所は、下の番号の節にあります。
+
+**要るもの**（詳しくは 0）: Workers の有料プランの Cloudflare のアカウント、Cloudflare Zero Trust（無料の枠でよい）、
+[Bun](https://bun.sh) 1.4.5、Node 20 以上。
+
+**1. 置く**（詳しくは 1）
+
+```sh
+git clone https://github.com/Protoduct-AI/buddypage.git && cd buddypage
+bun install --frozen-lockfile
+bunx wrangler login
+bun run setup --dry-run   # 作るものを出すだけ。何も触らない
+bun run setup             # 聞かれた値を入れる。D1・R2・KV・Worker 3つ・秘密を作る
+```
+
+**2. Cloudflare Access のアプリを2つ作る**（詳しくは 3）。`bun run setup` が、値の入った手順を最後に出します。
+
+- **守る**アプリ: ホスト名の全体。入れてよい人のメールだけ。HTTP Only をオン。
+- **通す**アプリ（Bypass）: `/mcp`、`/.well-known`、`/s`、`/oauth/token`、`/oauth/register`、`/oauth/revoke`、`/assets`、`/fonts`、
+  `/favicon.svg`、`/apple-touch-icon.png` だけ。`/api` と `/oauth/authorize` は入れません。
+
+**3. 守るアプリの AUD を入れて、もう一度流す**
+
+```sh
+bun run setup --name <名前> --access-aud <AUD>
+```
+
+**4. 確かめる**（ログインなしで。全部の確かめは 3）
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://<ホスト>/      # 302（Access へ）
+curl -s -o /dev/null -w '%{http_code}\n' https://<ホスト>/mcp   # 401（Worker が答える）
+```
+
+**5. 最初に入る**（詳しくは 4）。`--owner-email` に入れたメールの人が URL を開いて入ると、owner になります。
+
+**6. エージェントをつなぐ**: [`agents.md`](agents.md)。
+
+新しく置いた配置では、プロジェクトが使えます（切り替えは `PROJECTS_MODE`。7e）。
+
 ## 0. 要るもの
 
 - Cloudflare のアカウント（**Workers の有料プラン**。毎分の定期実行、計算の Worker の CPU 5 秒、D1 の Time Travel 30 日に使います）と、
@@ -35,6 +77,7 @@ bun run setup             # 本当に置く。聞かれた値を入れる
 聞かれる値は、引数でも渡せます: `--name`（配置の名前。英小文字・数字・`-`）、`--public-origin`（本体の URL）、
 `--access-team-domain`、`--owner-email`（最初の owner。4）、`--content-origin`（中身の Worker の URL）か `--no-content`、
 `--no-calc`（計算の Worker を置かない）。
+出力の言語は `--lang=ja` か `--lang=en` で選べます（`bun run upgrade` も同じ）。付けなければ、環境変数 `LC_ALL`・`LANG` が `ja` で始まるときは日本語、ほかは英語です。
 
 ```sh
 bun run setup --dry-run --name pages --public-origin https://pages.example.com \
@@ -70,6 +113,7 @@ bun run setup --name <名前> --access-aud <AUD>
   置けないため）。
 - メール（7a）はスクリプトでは聞きません（既定は「メールなし」）。
 - 組織の上限（7d の `LIMIT_*`）は、`packages/api/wrangler.deploy.jsonc` の `vars` に足します。流し直しても、足した `LIMIT_*` は消えません。
+- 新しく置く配置では、プロジェクト（7e の `PROJECTS_MODE`）が `on` で入ります（`--dry-run` にも出ます）。前の版で置いた配置は、流し直しても `off` のままです。`.setup/` を失くして、前からある D1 に流すときも `off` になります（`--dry-run` の計画には `on` と出ます）。
 
 ## 2. 手で置く（スクリプトを使わないとき）
 
@@ -227,9 +271,11 @@ D1・R2・KV・秘密も持ちません）。1回の呼び出しの CPU は 5 �
 2. **通す**アプリ（Bypass、全員）: 次の道だけ。
    - `/mcp`、`/.well-known`、`/s`（公開リンク）、`/oauth/token`、`/oauth/register`、`/oauth/revoke`
    - 公開リンクの画面が読む静的ファイル: `/assets`、`/fonts`、`/favicon.svg`、`/apple-touch-icon.png`（配る束のファイルで、秘密は入っていません。これが無いと、ログインしていない人が公開リンクを開いたとき、画面のスクリプトの代わりに Access のログインが返り、画面が出ません）
-   - **`/oauth/authorize` は入れないでください。** 人が開く同意の画面なので、Access のログインを通します（`/oauth` をまるごと通すと、ログインしていない人が、Access のログインに回らずに止まります）。
+   - **`/oauth/authorize` は入れないでください。** エージェントに URL を足したときにブラウザーで開く、人の同意の画面なので、Access のログインを通します（`/oauth` をまるごと通すと、ログインしていない人が、Access のログインに回らずに止まります）。
    - **`/api` は入れないでください**（3a）。
 3. 中身の Worker（2d）は、Access の後ろに置きません。
+
+Access のログインの画面と、ワンタイム PIN のメールは Cloudflare のもので、当方では訳せません。
 
 確かめ方（ログインなしで）:
 
@@ -243,7 +289,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<ホスト>/favicon.svg        
 curl -s -o /dev/null -w '%{http_code}\n' https://<ホスト>/fonts/v1/fonts.css            # 200
 ```
 
-`/assets/` の下は、組むごとにファイル名が変わります。`/s/x` の HTML の中の `/assets/….js` を1つ選んで、200 になることも確かめてください。最後に、ログインしていないブラウザー（プライベートの窓）で公開リンクを開き、本文が出ることを確かめます。
+`/assets/` の下は、組むごとにファイル名が変わります。`/s/x` の HTML の中の `/assets/….js` を1つ選んで、200 になることも確かめてください。最後に、ログインしていないブラウザー（プライベートの窓）で公開リンクを開き、本文が出ることを確かめます。2d を設定したときは、ページ・HTML のスライド・図（```mermaid）の入った文書の公開リンクも1つずつ開き、絵が出ることを見てください。
 
 **メールを確かめない IdP（ログインの提供元）を Access に付けないでください。** BuddyPage は Access が渡すメールで人を決めます。メールを確かめない提供元を付けると、他人のメールを名乗って入れます。
 
@@ -251,7 +297,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<ホスト>/fonts/v1/fonts.css 
 
 セルフホストでは、`/api/*` は全部「守る」アプリ（Access のログイン）の後ろにあります。API キーだけを付けた HTTP の要求（`GET /api/docs/:id`、`GET /api/boards/:id`、`POST /api/artifacts/:id/attachments` など）は、Worker に届く前に Access のログインへ送り返されます（302）。Access のサービストークンを一緒に付ければ通ります（下）。
 
-- エージェントは **MCP（`/mcp`）** でつないでください（[`agents.md`](agents.md)）。`/mcp` は「通す」アプリに入っていて、OAuth の許可か API キーで使えます。
+- エージェントは **MCP（`/mcp`）** でつないでください（[`agents.md`](agents.md)）。`/mcp` は「通す」アプリに入っています。ふつうは、エージェントに URL を足して、ブラウザーで許可します（OAuth）。スクリプトやサーバーからは、API キーでも使えます。
 - ボードも同じです。エージェントは MCP の `board_create`・`board_read`・`board_edit` でボードを作り・読み・直します。エージェントの手引き（`get_guide`）のボードの書き方は、HTTP の経路を案内しません。ボードの版の復元は、エージェントからはまだできません（人が画面から戻せます）。ボードのコメントは、文書と同じ `list_comments`・`reply_comment` で読み・答え、送られたスレッドの直しは `board_edit` に `thread_id` を付けます。
 - MCP だけでつないだエージェントが上げられる画像は、MCP の `upload_image` の上限（5 MiB）までです。それより大きい画像は、人が画面から上げます。
 - **`/api` を「通す」アプリに入れないでください。** 人の画面の要求も `/api` を使うので、Access のログインの守りが外れます。
@@ -353,7 +399,7 @@ POST /api/admin/artifacts/<文書の ID>/room/repair
 1. **まず `check` を呼びます。** 数と、確かめた結果のハッシュだけが返ります（中身は出しません）。
 2. 修復（`quarantine` か `revert-to-snapshot`）には、`check` が返したハッシュを `expectHash` に入れます。今の記録と合わないと `409 hash_mismatch` で断ります（見た結果と違う記録を書き換えないため）。そのときは、もう1度 `check` から。
 3. `quarantine`（当てられない記録を外して R2 に退避する）: 外す記録に頼る編集があるときは、それを失うので `"acceptLoss": true` が要ります。
-4. `revert-to-snapshot`（最後の正常な写しに戻す）: それ以降の記録は退避され、編集は失われます。`"acceptLoss": true` が要ります。保存した版から戻したいときは、修復の後に、版の復元を使います。
+4. `revert-to-snapshot`（最後の正常な写しに戻す）: それ以降の記録は退避され、その分の更新は失われます。`check` の `afterSnapshot` が、失う更新の数です（記録の数。画面は 0.5 秒ほどの打鍵を1つの更新にまとめて送るので、打鍵の数ではありません）。`"acceptLoss": true` が要ります。保存した版から戻したいときは、修復の後に、版の復元を使います。
 
 点検だけでも、監査の記録に残ります。
 
@@ -363,7 +409,7 @@ POST /api/admin/artifacts/<文書の ID>/room/repair
 
 ## 6. 漏れを疑ったら
 
-- 設定の画面の「API キー」と「つないだエージェント」から、その鍵・許可を取り消してください。取り消しはすぐ効きます（検証では、取り消しの2秒後にトークンは 401、更新券は 400）。
+- 設定の画面の「エージェントをつなぐ」（つないだエージェントの一覧）と「API キー」から、その許可・鍵を取り消してください。クライアントの側でつなぎを外しただけでは、許可が残ることがあります。取り消しはすぐ効きます（検証では、取り消しの2秒後にトークンは 401、更新券は 400）。
 - 更新券の使い回しの検出は、**30秒の猶予の分だけ遅れることがあります**（同時の更新を壊さないための猶予）。
 - 秘密（`SESSION_SECRET`・`ROOM_TICKET_SECRET`）が漏れたと思ったら、新しい値を入れて置き直します（`openssl rand -hex 32 | bunx wrangler secret put SESSION_SECRET -c packages/api/wrangler.deploy.jsonc`。全員がもう一度ログインします）。`LINK_TOKEN_KEY` は 2c の手順で替えます。
 
@@ -384,13 +430,15 @@ POST /api/admin/artifacts/<文書の ID>/room/repair
 - 手元の `wrangler dev` では、束ねは**送りません**。宛先と題を端末に出し、本文を一時ファイルに置きます（止めると消えます）。
 - 送りすぎの歯止め（仮の値）: 1人が24時間に招けるのは20通、1つの組織は200通、1つの住所が受け取る招待は3通。1人が受け取る通知は24時間に50通（24時間より古い通知は送りません）。メールには題・だれが何をしたか・開くリンクだけを入れ、本文やコメントは入れません。送る直前に、もう一度権限を確かめます。
 - Cloudflare に断られたとき: 1日の上限 → 翌日（UTC 0:05 以降）に送ります。止められた宛先 → 30日「届かない」と覚え、招いた人にアプリの中で知らせます。**アカウントが止められた・送り元のドメインの設定が無い → 全部止めて、管理者にアプリの中で知らせます**。原因を直したら、配置の組織の管理者が `POST /api/mail/resume`（本文 `{"orgId": "…"}`）で戻します（状態は `GET /api/mail/status?orgId=…`）。
-- 全部の通知メールに止めるリンクがあります（ログインなしで使え、そのメールの宛先の設定だけを変えます）。
+- 全部の通知メールに止めるリンクがあります（ログインなしで使え、そのメールの宛先の設定だけを変えます）。**メールを使うときは、3 の「通す」
+  アプリに `/mail/unsubscribe` も足してください。** 足さないと、止めるリンクを押した人が Access のログインに回されます。
 
 ## 7b. 招待
 
 - 文書などの持ち主は「共有」の窓から、組織の管理者は「設定 → 人を招く」から、メールアドレスで招けます。招待のリンクは `/invite#…` の形で、作った直後に一度だけ表示されます（なくしたら「リンクを作り直す」。前のリンクは使えなくなります）。期限は 14 日です。
 - **招待を受けられるのは、招いたメールアドレスで Access にログインした人だけ**です（リンクを転送されても使えません）。当方は Access の設定を変えないので、**招いた人のアドレスを、Access の許可リストにも管理者が足してください**。
 - 招待は、Access の印のメールを「確かめ済み」として使います。**招待を使うなら、Access につなぐログインは、メールを確かめるもの（ワンタイムの番号、Google など）だけにしてください**。
+- 招待メールの数を、配置の全体で絞れます（任意。`vars` の `MAIL_CAPS`。JSON）: 例 `"MAIL_CAPS": "{\"invitesPerDay\": 300, \"newAccountDays\": 7, \"newAccountInvitesPerDay\": 5}"`。`invitesPerDay` は 24 時間の全体の招待メールの数、`newAccountDays`・`newAccountInvitesPerDay` は登録したての人が文書への招待で送れる数（2つは一緒に書く）。無ければ、上限は1人 20 通などの今の数だけです。形が違うと `/api/health` が 503 と `MAIL_CAPS` を答え、メールは送られません。
 - メールを送らない設定（`MAIL_PROVIDER` が `none`）でも、リンクをコピーして渡せば使えます。
 - 1人が 24 時間に作れる招待は 20、1つの組織は 200 です。
 
@@ -432,6 +480,22 @@ POST /api/admin/artifacts/<文書の ID>/room/repair
 - 今の数と残りは `GET /api/org/limits?orgId=…`（メンバー以上。API キー・MCP の鍵でも読めます）。数はその場で表を数えるので、ずれません（数え直しの定期実行はありません）。
 - 上限を1つでも置くと、設定の画面に「使用量」が出ます（メンバー以上。何も置かなければ出ません）。上限に当たったときの画面の文も、そこへ案内します。
 - `LIMIT_PUBLIC_LINKS` を今の数より下げても、今ある公開リンクは止まりません（新しく作れないだけです）。
+
+## 7e. プロジェクト（`PROJECTS_MODE`）
+
+プロジェクトは、いちばん上のフォルダを、決まった人と共有する入れ物にする機能です。本体の設定 `packages/api/wrangler.deploy.jsonc` の `vars` の `"PROJECTS_MODE"` で切り替えます（秘密ではありません）。
+
+| 値 | 動き |
+|---|---|
+| `"on"` | プロジェクトを使える（画面、API、MCP の道具） |
+| `"off"`、または行が無い | 使えない（画面は前のフォルダのまま） |
+
+- **新しく置く配置は `"on"` です。** ひな形 `packages/api/wrangler.example.jsonc` と `bun run setup` が書く設定に入っています。
+- コードの既定は `off` です。行を消すと `off` になります。
+- **前の版で置いた配置は、上げても `off` のままです**（`bun run setup` や `bun run upgrade` は、この行を足しません）。使うときは、自分で `"PROJECTS_MODE": "on"` を足して流します（[`upgrade.md`](upgrade.md) の「プロジェクトの切り替え」）。
+- 自分で書いた値（`on` でも `off` でも、行を消したことも）は、流し直しても引き継ぎます。
+- `.setup/` を失くしたときや、別の機械で流すときは、先に設定のファイルに `PROJECTS_MODE` を書いてから流します（`.setup/` と `wrangler.deploy.jsonc` は git に入らないので、前の値が分かりません）。
+- `on` にした後で `off` に戻すと、画面は前のフォルダに戻り、プロジェクトの API と MCP の道具、招待の受け取り、1時間ごとの見直しが止まります。**もう共有したプロジェクトの境の決まりは、サーバー側で続きます**（共有していた中身が、ほかの人に広がることはありません）。
 
 ## 8. 気をつけること（検証で分かったこと）
 

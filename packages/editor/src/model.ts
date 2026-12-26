@@ -1,7 +1,7 @@
 // 組み立てた文書の決まりと、素の JSON の節を扱う小さな道具。サーバーでも動く（DOM を使わない）。
 import { getSchema } from '@tiptap/core'
 import type { Schema } from '@tiptap/pm/model'
-import { ID_TYPES } from './rules'
+import { ATTACHMENT_NODE_TYPES, ID_TYPES, isAttachmentId, normalizeFileName } from './rules'
 import { extensions } from './schema'
 import type { BlockKind, DocMark, DocNode, UnitKind } from './types'
 import { newBlockId } from './ids'
@@ -25,6 +25,9 @@ const KIND: Record<string, BlockKind> = {
   table: 'table',
   horizontalRule: 'divider',
   image: 'image',
+  callout: 'callout',
+  gallery: 'gallery',
+  file: 'file',
 }
 
 const UNIT_KIND: Record<string, UnitKind> = {
@@ -128,4 +131,56 @@ export function mentionedPeople(nodes: DocNode[]): string[] {
   }
   for (const n of nodes) walk(n)
   return [...out]
+}
+
+/** 節の木（素の JSON か、公開リンクの無害な木のような同じ形）。 */
+interface NodeLike {
+  type: string
+  attrs?: Record<string, unknown>
+  content?: readonly NodeLike[]
+}
+
+const ATTACHMENT_NODES = new Set<string>(ATTACHMENT_NODE_TYPES)
+
+/**
+ * 節の中で、添付を指す節（画像とファイル。TD-2）が指している添付の ID の全部（小文字、重なりなし、文書の順）。
+ * 形の合う ID だけ（その文書の添付かは、呼ぶ側が行で確かめる）。
+ */
+export function attachmentRefsOf(nodes: readonly NodeLike[]): string[] {
+  const out = new Set<string>()
+  const walk = (n: NodeLike) => {
+    if (ATTACHMENT_NODES.has(n.type)) {
+      const ref = n.attrs?.attachment
+      if (typeof ref === 'string' && isAttachmentId(ref.toLowerCase())) out.add(ref.toLowerCase())
+    }
+    for (const c of n.content ?? []) walk(c)
+  }
+  for (const n of nodes) walk(n)
+  return [...out]
+}
+
+/** ファイルのブロック1つ（TD-2）。名前は表示名（無ければ null。画面はサーバーの答えの名前を出す）。 */
+export interface FileBlockRef {
+  attachment: string
+  name: string | null
+}
+
+/**
+ * 節の中のファイルのブロックの全部（文書の順。同じ添付は最初の1つだけ）。エージェントの `doc_read` の `files`
+ * （TD-6）と、画面（TD-4）が、ここで拾って、種類と大きさをサーバーの答え（`info`）から足す。
+ */
+export function fileBlocksOf(nodes: readonly NodeLike[]): FileBlockRef[] {
+  const out = new Map<string, FileBlockRef>()
+  const walk = (n: NodeLike) => {
+    if (n.type === 'file') {
+      const ref = n.attrs?.attachment
+      const attachment = typeof ref === 'string' ? ref.toLowerCase() : ''
+      if (isAttachmentId(attachment) && !out.has(attachment)) {
+        out.set(attachment, { attachment, name: normalizeFileName(n.attrs?.name) })
+      }
+    }
+    for (const c of n.content ?? []) walk(c)
+  }
+  for (const n of nodes) walk(n)
+  return [...out.values()]
 }

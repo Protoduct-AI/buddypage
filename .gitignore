@@ -26,6 +26,7 @@ worker-configuration.d.ts
 # test output
 playwright-report/
 test-results/
+test-results-room-writes/
 .bundle-check/
 
 # logs
@@ -40,6 +41,7 @@ test-results/
 .wrangler-e2e-real/
 .wrangler-e2e-convert/
 .wrangler-e2e-cross/
+.wrangler-room-writes/
 
 # deploy configs with account-specific IDs (T1-2b)
 packages/api/wrangler.*.local.jsonc

@@ -16,6 +16,7 @@ import { apiKeys } from './routes/api-keys'
 import { approvals } from './routes/approvals'
 import { artifacts } from './routes/artifacts'
 import { attachmentRoutes } from './routes/attachments'
+import { fileRoutes } from './routes/files'
 import { auth } from './routes/auth'
 import { billing, billingNotices } from './routes/billing'
 import { comments } from './routes/comments'
@@ -26,11 +27,13 @@ import { slides } from './routes/slides'
 import { pages } from './routes/pages'
 import { events } from './routes/events'
 import { folders } from './routes/folders'
+import { projectRoutes } from './routes/projects'
 import { org } from './routes/org'
 import { orgsRoutes } from './routes/orgs'
 import { accountRoutes, isAccountPendingRequest } from './routes/account'
 import { publicLinks } from './routes/public'
 import { mentionRoutes } from './routes/mentions'
+import { artifactPreviewRoutes } from './routes/artifact-previews'
 import { notificationRoutes } from './routes/notifications'
 import { questionRoutes } from './routes/questions'
 import { room } from './routes/room'
@@ -106,6 +109,18 @@ export function createLoginGate(checks: LoginChecks): MiddlewareHandler<AppEnv> 
         API_STATUS.forbidden,
       )
     }
+    if (result.reason === 'signup_limited') {
+      // 登録の、接続元ごとの上限（クラウド版。TU-6）。数は言わない。
+      return c.json(
+        apiError(
+          'signup_limited',
+          'Too many new accounts were created from your network in a short time.',
+          'Wait about an hour, then try again. If it still fails, try again the next day.',
+        ),
+        429,
+        { 'Retry-After': '3600' },
+      )
+    }
     if (result.reason === 'deletion_pending') {
       // 退会の猶予の間（TK-5）。取り消しと状態を読む道だけを通す（経路は `account.pending` を読む。`person` は無い）。
       if (isAccountPendingRequest(c)) {
@@ -120,6 +135,21 @@ export function createLoginGate(checks: LoginChecks): MiddlewareHandler<AppEnv> 
             'Cancel the deletion in the app before the date to keep using it.',
           ),
           purgeAt: result.purgeAt,
+        },
+        API_STATUS.forbidden,
+        { 'Cache-Control': 'no-store' },
+      )
+    }
+    if (result.reason === 'account_suspended') {
+      // 運営が無効にした人（TU-2）。どの道も通さない。理由の言葉と申し立ての宛先だけを返す（運営の人の名前・なぜ、は出さない）。
+      return c.json(
+        {
+          ...apiError(
+            'account_suspended',
+            'This account has been suspended by the service operators.',
+            'Contact the operators to appeal.',
+          ),
+          hold: { reason: result.hold.reason, appeal: result.hold.appeal },
         },
         API_STATUS.forbidden,
         { 'Cache-Control': 'no-store' },
@@ -244,13 +274,16 @@ export function createApp(open: OpenSlots = { publicLinks, oauthPages }): Hono<A
   app.route('/api', auth) // T1-2a
   app.route('/api', termsRoutes) // TK-6（規約などへの同意。差し込み口があるときだけ）
   app.route('/api', artifacts) // T1-5a
+  app.route('/api', artifactPreviewRoutes) // TH-4（一覧のカードの下見。一覧と同じ権限の条件）
   app.route('/api', attachmentRoutes) // T2a-7（文書の画像を上げる・読む）
+  app.route('/api', fileRoutes) // TD-1（文書にファイルを上げる。SPEC_files_v02 の 6.1）
   app.route('/api', docs) // T2a-4（文書の中身を読む・直す・作る。MCP の doc_* と同じ中身）
   app.route('/api', boards) // T3a-4（ボードの中身を読む・直す・作る。MCP の board_* と同じ中身）
   app.route('/api', slides) // TL-3（スライドの中身を読む・直す・作る。MCP の slides_* と同じ中身）
   app.route('/api', sheets) // TS-3（シートの中身を読む・直す・作る。MCP の sheet_* と同じ中身）
   app.route('/api', pages) // TP-3（ページの中身を読む・直す・作る。MCP の page_* と同じ中身）
   app.route('/api', folders) // T1-5a
+  app.route('/api', projectRoutes) // T3b
   app.route('/api', shares) // T1-6a
   app.route('/api', invitationRoutes) // TM-2（招待）
   app.route('/api', room) // T1-4a

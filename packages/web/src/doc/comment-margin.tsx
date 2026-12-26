@@ -14,7 +14,6 @@ import { MarginCard, MarginIcon } from '@/comments/margin'
 import { commentLabels } from '@/comments/strings'
 import type { CommentThreadItem } from '@/comments/store'
 import { useCommentStore } from '@/comments/use-comments'
-import { getLocale } from '@/i18n'
 import { CARD_GAP_PX, CARD_PX, type CommentPlacement } from './page-layout'
 
 /** カードの間（px）。 */
@@ -75,7 +74,7 @@ export interface CommentMarginProps {
 
 export function CommentMargin({ editor, host, artifactId, viewerId, tabId, placement }: CommentMarginProps) {
   const { store, snapshot } = useCommentStore(artifactId, viewerId)
-  const labels = commentLabels[getLocale() === 'en' ? 'en' : 'ja']
+  const labels = commentLabels()
   const ready = snapshot.state.status === 'ready' ? snapshot.state : null
   const shown = useMemo(
     () => marginThreads(ready?.threads ?? null, snapshot.live, tabId),
@@ -198,7 +197,9 @@ export function CommentMargin({ editor, host, artifactId, viewerId, tabId, place
       aria-label={labels.margin}
       data-testid="comment-margin"
       data-placement="icons"
-      className="absolute inset-y-0 w-10 print:hidden"
+      // 列の幅（40px）は、アイコンがあるときだけ。本文の右の余白は、印のある文書でだけ列の分を広げる（page-layout.ts）ので、
+      // 空の列に幅を持たせると、狭い画面（320px）で紙の外へはみ出し、ページが横に流れる（SPEC_i18n_v01 の S3）。
+      className={rows.length > 0 ? 'absolute inset-y-0 w-10 print:hidden' : 'absolute inset-y-0 w-0 print:hidden'}
       style={{ insetInlineStart: '100%' }}
     >
       {rows.map((row, i) => (

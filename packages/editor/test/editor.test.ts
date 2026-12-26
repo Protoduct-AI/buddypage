@@ -497,6 +497,26 @@ describe('commands', () => {
     expect(docModel.units(big)).toHaveLength(50)
   })
 
+  test('leaveTable moves the caret out of the table without changing the document', () => {
+    const { room, tabs } = makeRoom('段落\n')
+    const p = join(room, tabs[0]!, '人')
+    expect(p.ed.run({ type: 'leaveTable' })).toBe(false)
+    p.caretAfter('段落')
+    expect(p.ed.run({ type: 'insertTable', rows: 2, cols: 2 })).toBe(true)
+    expect(p.ed.isActive({ type: 'table' })).toBe(true)
+    const before = Y.encodeStateVector(room)
+    expect(p.ed.run({ type: 'leaveTable' })).toBe(true)
+    expect(p.ed.isActive({ type: 'table' })).toBe(false)
+    expect(Y.encodeStateVector(room)).toEqual(before)
+    // 表がいちばん後ろでも出られる（表の後ろの隙間のカーソル）。
+    const root = tabBody(room, tabs[0]!)
+    while (docModel.blocks(root).at(-1)?.nodeName !== 'table') root.delete(root.length - 1, 1)
+    p.pm.commands.focus('end')
+    expect(p.ed.isActive({ type: 'table' })).toBe(true)
+    expect(p.ed.run({ type: 'leaveTable' })).toBe(true)
+    expect(p.ed.isActive({ type: 'table' })).toBe(false)
+  })
+
   test('undo removes only my own typing; what others wrote stays', () => {
     const { room, tabs } = makeRoom('# 題\n\n段落\n')
     const p = join(room, tabs[0]!, '人')
@@ -833,5 +853,36 @@ describe('wave 2 small fixes', () => {
     const { room, tabs } = makeRoom('- [ ] milk\n')
     const p = join(room, tabs[0]!, '人')
     expect(boxes(p.element)[0]!.getAttribute('aria-label')).toBe('Task item checkbox for milk')
+  })
+})
+
+describe('phone link tap (2026-12-11)', () => {
+  test('selectElement selects the whole tapped link without focusing; the link form reads its href', () => {
+    const { room, tabs } = makeRoom('前の字 [外へ行く](https://example.com/a) 後の字\n')
+    const p = join(room, tabs[0]!, '人')
+    const a = p.element.querySelector('a')!
+    expect(a.textContent).toBe('外へ行く')
+    expect(p.pm.view.hasFocus()).toBe(false)
+    expect(p.ed.selectElement(a)).toBe(true)
+    expect(p.ed.hasSelection()).toBe(true)
+    const { from, to } = p.pm.state.selection
+    expect(p.pm.state.doc.textBetween(from, to)).toBe('外へ行く')
+    expect(p.ed.linkHref()).toBe('https://example.com/a')
+    expect(p.pm.view.hasFocus()).toBe(false)
+    // 直す: 選んだ範囲のリンク先だけが変わる。
+    expect(p.ed.run({ type: 'setLink', href: 'https://example.com/b' })).toBe(true)
+    expect(p.pm.getHTML()).toContain('href="https://example.com/b"')
+    expect(p.pm.getHTML()).not.toContain('https://example.com/a')
+  })
+
+  test('selectElement refuses elements outside the editor and the editor root', () => {
+    const { room, tabs } = makeRoom()
+    const p = join(room, tabs[0]!, '人')
+    const outside = document.createElement('a')
+    document.body.appendChild(outside)
+    cleanup.push(() => outside.remove())
+    expect(p.ed.selectElement(outside)).toBe(false)
+    expect(p.ed.selectElement(p.pm.view.dom)).toBe(false)
+    expect(p.ed.hasSelection()).toBe(false)
   })
 })

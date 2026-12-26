@@ -44,11 +44,11 @@ afterEach(() => {
 
 const TOKEN = 'Abc_def-0123456789abcdefghijklmnopqrstuvwxy'
 
-async function show(hash: string) {
+async function show(hash: string, onSwitchAccount?: () => Promise<void> | void) {
   await act(async () => {
     render(
       <MemoryRouter>
-        <InviteScreen hash={hash} />
+        <InviteScreen hash={hash} onSwitchAccount={onSwitchAccount} />
       </MemoryRouter>,
     )
   })
@@ -126,5 +126,62 @@ describe('招待を受ける画面', () => {
     replies['GET /api/invitations/mine'] = { status: 200, body: { items: [], emailVerified: false } }
     await show('')
     expect(await screen.findByText(/確かめられていないため、招待を受けられません/)).toBeTruthy()
+  })
+
+  // TV-1（12/9 本番の通し試験のつまずき4・5）。
+  test('別のメールあて・確かめていないメールのときは「別のアカウントでログイン」を出す（ほかの断りでは出さない）', async () => {
+    let switched = 0
+    replies['POST /api/invitations/open'] = { status: 403, body: { error: 'invite_other_email' } }
+    replies['GET /api/me'] = {
+      status: 200,
+      body: { user: { id: 'u1', name: null, email: 'me@example.com', avatarUrl: null } },
+    }
+    await show(`#${TOKEN}`, () => {
+      switched++
+    })
+    await screen.findByRole('alert')
+    await press(() => fireEvent.click(screen.getByRole('button', { name: '別のアカウントでログイン' })))
+    expect(switched).toBe(1)
+    // 1d: 今どのメールで入っているかを出す。
+    expect(screen.getByText('今は me@example.com でログインしています。')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '一覧へ' })).toBeTruthy()
+    cleanup()
+
+    replies['POST /api/invitations/open'] = { status: 403, body: { error: 'invite_email_unverified' } }
+    await show(`#${TOKEN}`, () => {})
+    await screen.findByRole('alert')
+    expect(screen.getByRole('button', { name: '別のアカウントでログイン' })).toBeTruthy()
+    cleanup()
+
+    replies['POST /api/invitations/open'] = { status: 410, body: { error: 'invite_expired' } }
+    await show(`#${TOKEN}`, () => {})
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('button', { name: '別のアカウントでログイン' })).toBeNull()
+    expect(screen.queryByText(/でログインしています/)).toBeNull()
+  })
+
+  test('上に招待を出しているとき、ほかの招待が無ければ「あなたあての招待はありません」の枠を出さない', async () => {
+    replies['POST /api/invitations/open'] = {
+      status: 200,
+      body: {
+        invitation: item(),
+        target: { type: 'artifact', artifactId: 'd1', artifactKind: 'doc', title: '来期の計画' },
+      },
+    }
+    replies['GET /api/invitations/mine'] = { status: 200, body: { items: [item()], emailVerified: true } }
+    await show(`#${TOKEN}`)
+    expect(await screen.findByText('うめ さんから、「来期の計画」に招待されています。')).toBeTruthy()
+    expect(screen.queryByText('あなたあての招待はありません。')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'あなたあての招待' })).toBeNull()
+    cleanup()
+
+    // ほかの招待があれば、枠を出す。
+    replies['GET /api/invitations/mine'] = {
+      status: 200,
+      body: { items: [item(), item({ id: 'inv9', kind: 'org' })], emailVerified: true },
+    }
+    await show(`#${TOKEN}`)
+    expect(await screen.findByRole('heading', { name: 'あなたあての招待' })).toBeTruthy()
+    expect(screen.getByText('組織 · 編集できる')).toBeTruthy()
   })
 })

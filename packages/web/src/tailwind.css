@@ -83,6 +83,20 @@
   h3 {
     font-family: var(--font-heading);
   }
+  /* 行の折り方（SPEC_i18n_v01 の V4）。ベータの言語（日本語と英語のほか）だけに当てる。日本語と英語の画面は、今の
+     絵と配置のテストのまま変えないため（overflow-wrap: anywhere は、並びの中の部品の一番狭い幅も変える）。
+     - 長い1語（ドイツ語の合成語など）は、はみ出すより、語の途中で折る。
+     - 韓国語は、語（空白で区切った分）の途中で折らない。それでも入らない長い語だけ、上の決まりで折る。 */
+  :root:not(:lang(ja)):not(:lang(en)) {
+    overflow-wrap: anywhere;
+  }
+  :lang(ko) {
+    word-break: keep-all;
+  }
+  /* コードは、語の途中で折らない（字の並びに意味がある。横に流す）。 */
+  :root:not(:lang(ja)):not(:lang(en)) :is(pre, code) {
+    overflow-wrap: normal;
+  }
   /* リンクの既定は、まわりの文字の色と飾りを継ぐ（全部を青にしない。T1-12）。題や一覧の行のリンクは、
      画面ごとに色を上書きしなくてよい。 */
   a {

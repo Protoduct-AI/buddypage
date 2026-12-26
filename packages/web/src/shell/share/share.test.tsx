@@ -37,7 +37,8 @@ async function openShare() {
   return dialog
 }
 
-const writes = (server: ReturnType<typeof frameServer>) => server.calls.filter((call) => call.method !== 'GET')
+const writes = (server: ReturnType<typeof frameServer>) =>
+  server.calls.filter((call) => call.method !== 'GET' && call.path !== '/api/notifications/mail')
 
 describe('共有のメニュー（C4、C5、C6、D18a）', () => {
   test('開くと「人を足す」に焦点。最初は自分だけ（「足した人だけ」が選ばれている）', async () => {

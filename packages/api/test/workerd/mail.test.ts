@@ -133,6 +133,11 @@ describe('mail on workerd with the local send_email simulation', () => {
     const page = await fetch(`${server.base}${link}`)
     expect(page.status).toBe(200)
     expect(page.headers.get('referrer-policy')).toBe('no-referrer')
+    // 止めるページは、メールの言語だけで出す（SPEC_i18n_v01 4.5 M5。リンクの印 `l`）。
+    expect(link).toContain('&l=ja')
+    const pageHtml = await page.text()
+    expect(pageHtml).toContain('<html lang="ja">')
+    expect(pageHtml).not.toContain('Stop this kind of notification')
     const res = await fetch(`${server.base}${link}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

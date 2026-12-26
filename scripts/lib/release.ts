@@ -3,6 +3,8 @@
 //
 // 決まり:
 //   1. 版は `major.minor.patch`（根の package.json の version）。直し → patch、足し → minor、壊す変更 → major。
+//      1.0.0 までは 0.x: 壊す変更 → 0.■.0（minor 以上）、足しと直し → 0.x.■。2026-12-20 に旧 1.0.0〜3.0.0 を 0.1.0〜0.3.0 に
+//      付け直した（下の LEGACY_VERSIONS）。
 //      版の記録は CHANGELOG.md。新しい版が上。壊す変更は、その版の節の頭（`### 壊す変更`）に書く。
 //   2. 移行（packages/api/drizzle/NNNN_名前.sql）は、前へだけ進む。番号は 0000 から抜けも重なりもなく続く。
 //      drizzle の記録（meta/_journal.json）と、ファイルの一覧が合う。
@@ -12,6 +14,28 @@
 //   4. 基準の版（packages/api/drizzle/released.json）に入った移行は、1字も変えない（SHA-256 で見る）。
 
 import { createHash } from 'node:crypto'
+import { type MessageKey, t } from './messages'
+
+// ---------------------------------------------------------------------------------------------
+// 見つけたこと（印と値）。文は scripts/lib/messages の表から出す（SPEC i18n 4.6。日本語と英語）。
+// `*Issues` の関数は印と値を返し、同じ名前の文の関数（`checkMigrations` など）は今の言語の文にして返す。
+// ---------------------------------------------------------------------------------------------
+
+export interface Issue {
+  key: MessageKey
+  /** 文の {印} に入れる値。値が Issue なら、その文を入れる。 */
+  vars?: Readonly<Record<string, string | number | Issue>>
+}
+
+const issue = (key: MessageKey, vars?: Issue['vars']): Issue => (vars ? { key, vars } : { key })
+
+/** 見つけたことを、今の言語の文にする。 */
+export function issueText(i: Issue): string {
+  const vars: Record<string, string | number> = {}
+  for (const [k, v] of Object.entries(i.vars ?? {})) vars[k] = typeof v === 'object' ? issueText(v) : v
+  return t(i.key, vars)
+}
+const texts = (issues: readonly Issue[]) => issues.map(issueText)
 
 // ---------------------------------------------------------------------------------------------
 // 版
@@ -44,6 +68,59 @@ export function compareVersions(a: Version, b: Version): number {
 
 export const formatVersion = (v: Version) => `${v.major}.${v.minor}.${v.patch}${v.pre ? `-${v.pre}` : ''}`
 
+// ---------------------------------------------------------------------------------------------
+// 旧番号（2026-12-20 に付け直した。SPEC_roadmap_v01 6.1・6.4）
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * 2026-12-20 より前の版の番号（旧番号）と、付け直した番号（新番号）。1.0.0 までは 0.x で上げる。
+ * 表は増やさない（これより後の版は、初めから新番号）。
+ */
+export const LEGACY_VERSIONS: Readonly<Record<string, string>> = Object.freeze({
+  '1.0.0': '0.1.0',
+  '1.0.1': '0.1.1',
+  '1.0.2': '0.1.2',
+  '1.1.0': '0.1.3',
+  '1.1.1': '0.1.4',
+  '2.0.0': '0.2.0',
+  '3.0.0': '0.3.0',
+})
+
+/** 新番号で書いた、の印の値（状態のファイルの `versionScheme.scheme`）。 */
+export const VERSION_SCHEME = 2
+
+/**
+ * 新番号の印。印の付いた版（`version`）と、状態の版が同じときだけ効く（印の後に、印を知らない古いコードが版を書き替えたら、
+ * 印は効かず、旧番号として読む）。いつか出す本当の 1.0.0 は旧 1.0.0 と同じ字なので、印で見分ける。
+ */
+export interface VersionSchemeMark {
+  scheme: number
+  version: string
+}
+
+export const versionSchemeMark = (version: string): VersionSchemeMark => ({ scheme: VERSION_SCHEME, version })
+
+export interface DeployedVersion {
+  /** 新番号の版（読めなければ、書いてある字のまま。無ければ null）。 */
+  version: string | null
+  /** 旧番号から読み替えたときの、旧番号（読み替えなければ null）。 */
+  legacy: string | null
+  /** 新番号の印が効いているか。 */
+  marked: boolean
+}
+
+/** 置いた状態の版を、新番号で読む。印が無いときだけ、旧番号の表で読み替える。 */
+export function readDeployedVersion(
+  version: string | null | undefined,
+  mark: VersionSchemeMark | null | undefined,
+): DeployedVersion {
+  if (!version) return { version: null, legacy: null, marked: false }
+  const marked = mark?.scheme === VERSION_SCHEME && mark.version === version
+  if (marked) return { version, legacy: null, marked: true }
+  const mapped = LEGACY_VERSIONS[version]
+  return mapped ? { version: mapped, legacy: version, marked: false } : { version, legacy: null, marked: false }
+}
+
 /** 2つの版の差の種類。 */
 export function bumpKind(from: Version, to: Version): 'same' | 'older' | 'major' | 'minor' | 'patch' {
   const c = compareVersions(to, from)
@@ -59,6 +136,8 @@ export function bumpKind(from: Version, to: Version): 'same' | 'older' | 'major'
 // ---------------------------------------------------------------------------------------------
 
 export const BREAKING_HEADING = '壊す変更'
+/** まだ出していない版の見出しの言葉（`## 1.2.3 — 未公開`）。ファイルの形の一部なので訳さない。 */
+export const UNRELEASED_WORD = '未公開'
 
 export interface ChangelogEntry {
   version: string
@@ -75,19 +154,24 @@ export interface ChangelogEntry {
 const ENTRY_RE = /^## (\S+) — (\d{4}-\d{2}-\d{2}|未公開)\s*$/
 
 export function parseChangelog(text: string): { entries: ChangelogEntry[]; problems: string[] } {
+  const { entries, issues } = parseChangelogIssues(text)
+  return { entries, problems: texts(issues) }
+}
+
+export function parseChangelogIssues(text: string): { entries: ChangelogEntry[]; issues: Issue[] } {
   const entries: ChangelogEntry[] = []
-  const problems: string[] = []
+  const problems: Issue[] = []
   let cur: ChangelogEntry | null = null
   let section = ''
   for (const line of text.split('\n')) {
     if (line.startsWith('## ')) {
       const m = ENTRY_RE.exec(line)
       if (!m) {
-        problems.push(`見出しの形が違う: "${line}"（"## 1.2.3 — 2026-12-01" か "## 1.2.3 — 未公開"）`)
+        problems.push(issue('release.changelog.heading', { line, unreleased: UNRELEASED_WORD }))
         cur = null
         continue
       }
-      cur = { version: m[1], date: m[2] === '未公開' ? null : m[2], headings: [], breaking: [], body: '' }
+      cur = { version: m[1], date: m[2] === UNRELEASED_WORD ? null : m[2], headings: [], breaking: [], body: '' }
       entries.push(cur)
       section = ''
       continue
@@ -99,39 +183,55 @@ export function parseChangelog(text: string): { entries: ChangelogEntry[]; probl
       cur.headings.push(section)
     } else if (section === BREAKING_HEADING && /^- \S/.test(line)) cur.breaking.push(line.slice(2).trim())
   }
-  return { entries, problems }
+  return { entries, issues: problems }
 }
 
 /** 版の記録の決まりを確かめる（`packageVersion` は根の package.json の version）。 */
 export function checkChangelog(text: string, packageVersion: string): string[] {
-  const { entries, problems } = parseChangelog(text)
+  return texts(checkChangelogIssues(text, packageVersion))
+}
+
+export function checkChangelogIssues(text: string, packageVersion: string): Issue[] {
+  const { entries, issues: problems } = parseChangelogIssues(text)
+  const heading = BREAKING_HEADING
   const pv = parseVersion(packageVersion)
-  if (!pv) problems.push(`package.json の version が版の形でない: "${packageVersion}"`)
-  if (entries.length === 0) problems.push('版の節が1つも無い')
+  if (!pv) problems.push(issue('release.changelog.packageVersion', { version: packageVersion }))
+  if (entries.length === 0) problems.push(issue('release.changelog.noEntries'))
   else if (entries[0].version !== packageVersion)
-    problems.push(`いちばん上の節（${entries[0].version}）が package.json の version（${packageVersion}）と違う`)
+    problems.push(issue('release.changelog.topMismatch', { top: entries[0].version, version: packageVersion }))
   const seen = new Set<string>()
   entries.forEach((e, i) => {
     const v = parseVersion(e.version)
     if (!v) {
-      problems.push(`${e.version}: 版の形でない`)
+      problems.push(issue('release.changelog.badVersion', { version: e.version }))
       return
     }
-    if (seen.has(e.version)) problems.push(`${e.version}: 節が2つある`)
+    if (seen.has(e.version)) problems.push(issue('release.changelog.duplicate', { version: e.version }))
     seen.add(e.version)
-    if (i > 0 && e.date === null) problems.push(`${e.version}: 未公開は、いちばん上の節だけ`)
+    if (i > 0 && e.date === null)
+      problems.push(issue('release.changelog.unreleasedNotTop', { version: e.version, unreleased: UNRELEASED_WORD }))
     const bi = e.headings.indexOf(BREAKING_HEADING)
-    if (bi > 0) problems.push(`${e.version}: 「### ${BREAKING_HEADING}」は節の頭に書く`)
-    if (bi >= 0 && e.breaking.length === 0) problems.push(`${e.version}: 「### ${BREAKING_HEADING}」に項目が無い`)
+    if (bi > 0) problems.push(issue('release.changelog.breakingNotFirst', { version: e.version, heading }))
+    if (bi >= 0 && e.breaking.length === 0)
+      problems.push(issue('release.changelog.breakingEmpty', { version: e.version, heading }))
     const older = entries[i + 1]
     const ov = older ? parseVersion(older.version) : null
     if (ov) {
       const kind = bumpKind(ov, v)
-      if (kind === 'older' || kind === 'same') problems.push(`${e.version}: 下の節（${older.version}）より新しくない`)
-      if (kind === 'major' && e.breaking.length === 0)
-        problems.push(`${e.version}: major を上げたのに「### ${BREAKING_HEADING}」が無い`)
+      if (kind === 'older' || kind === 'same')
+        problems.push(issue('release.changelog.notNewer', { version: e.version, older: older.version }))
+      // 0.x から 1.0.0 へは、壊す変更が無くても major（1.0.0 は「そろった」印。SPEC_roadmap_v01 5.1）。0.x から 2.0.0 などへの飛び越しは除かない。
+      if (kind === 'major' && e.breaking.length === 0 && !(ov.major === 0 && v.major === 1))
+        problems.push(issue('release.changelog.majorWithoutBreaking', { version: e.version, heading }))
       if (kind !== 'major' && e.breaking.length > 0 && v.major >= 1)
-        problems.push(`${e.version}: 壊す変更があるのに major を上げていない（${older.version} から）`)
+        problems.push(
+          issue('release.changelog.breakingWithoutMajor', { version: e.version, older: older.version, heading }),
+        )
+      // 1.0.0 までは、壊す変更は 0.■.0（minor 以上）。
+      if (kind === 'patch' && e.breaking.length > 0 && v.major === 0)
+        problems.push(
+          issue('release.changelog.breakingWithoutMinor', { version: e.version, older: older.version, heading }),
+        )
     }
   })
   return problems
@@ -195,32 +295,33 @@ const statementsOf = (body: string) => {
 
 /** 1つの移行の中の、前の版のコードを壊す文。見つけたものの名前の一覧（無ければ空）。 */
 export function unsafeStatements(sqlText: string): string[] {
+  return texts(unsafeStatementIssues(sqlText))
+}
+
+export function unsafeStatementIssues(sqlText: string): Issue[] {
   const body = stripSqlComments(sqlText)
-  const found: string[] = []
-  const rules: [RegExp, string][] = [
-    [/\bDROP\s+TABLE\b/i, 'DROP TABLE（表を消す・作り直す）'],
-    [/\bRENAME\b/i, 'RENAME（表・列の名前を変える。作り直しの印）'],
+  const found: Issue[] = []
+  const rules: [RegExp, MessageKey][] = [
+    [/\bDROP\s+TABLE\b/i, 'release.unsafe.dropTable'],
+    [/\bRENAME\b/i, 'release.unsafe.rename'],
     // SQLite は `ALTER TABLE t DROP c`（COLUMN を省く）も受ける。ALTER TABLE の中の DROP は全部断る。
-    [/\bALTER\s+TABLE\b[^;]*\bDROP\b/i, 'ALTER TABLE … DROP（前の版のコードが読む列を消す）'],
-    [/\bDROP\s+(?:INDEX|TRIGGER|VIEW)\b/i, 'DROP INDEX・TRIGGER・VIEW（前の版が頼る一意・守りを消す）'],
-    [
-      /\bPRAGMA\s+(?:foreign_keys|defer_foreign_keys|legacy_alter_table|writable_schema)\b/i,
-      'PRAGMA（外部キー・表の形を切る）',
-    ],
-    [/\bDELETE\s+FROM\b/i, 'DELETE FROM（行を消す）'],
-    [/\bREPLACE\s+INTO\b|\bINSERT\s+OR\s+REPLACE\b/i, 'REPLACE（行を消して入れ直す。CASCADE が走る）'],
+    [/\bALTER\s+TABLE\b[^;]*\bDROP\b/i, 'release.unsafe.alterDrop'],
+    [/\bDROP\s+(?:INDEX|TRIGGER|VIEW)\b/i, 'release.unsafe.dropIndex'],
+    [/\bPRAGMA\s+(?:foreign_keys|defer_foreign_keys|legacy_alter_table|writable_schema)\b/i, 'release.unsafe.pragma'],
+    [/\bDELETE\s+FROM\b/i, 'release.unsafe.deleteFrom'],
+    [/\bREPLACE\s+INTO\b|\bINSERT\s+OR\s+REPLACE\b/i, 'release.unsafe.replace'],
   ]
-  for (const [re, name] of rules) if (re.test(body)) found.push(name)
+  for (const [re, key] of rules) if (re.test(body)) found.push(issue(key))
   // 既定の無い NOT NULL の列を足す（前の版のコードの INSERT は、その列を書かないので断られる）。
   for (const stmt of statementsOf(body)) {
     if (!/\bALTER\s+TABLE\b[\s\S]*\bADD\b/i.test(stmt)) continue
     if (/\bNOT\s+NULL\b/i.test(stmt) && !/\bDEFAULT\b/i.test(stmt)) {
-      found.push('既定（DEFAULT）の無い NOT NULL の列を足す（前の版のコードの INSERT が断られる）')
+      found.push(issue('release.unsafe.notNullWithoutDefault'))
       break
     }
   }
   // 表を作るときの名前が `__new_` で始まる（drizzle-kit の作り直しの形）。
-  if (/\bCREATE\s+TABLE\s+[`"]?__new_/i.test(body)) found.push('__new_ の表（drizzle-kit の作り直しの形）')
+  if (/\bCREATE\s+TABLE\s+[`"]?__new_/i.test(body)) found.push(issue('release.unsafe.newTable'))
   return found
 }
 
@@ -229,21 +330,25 @@ export function unsafeStatements(sqlText: string): string[] {
  * 手で確かめる）。前からある表への一意の索引、RAISE で断る引き金、WHERE の無い UPDATE。
  */
 export function cautionStatements(sqlText: string): string[] {
+  return texts(cautionStatementIssues(sqlText))
+}
+
+export function cautionStatementIssues(sqlText: string): Issue[] {
   const stmts = statementsOf(stripSqlComments(sqlText))
   const created = new Set(
     stmts
       .map((s) => /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"]?(\w+)/i.exec(s)?.[1]?.toLowerCase())
       .filter((t): t is string => Boolean(t)),
   )
-  const found: string[] = []
+  const found: Issue[] = []
   for (const s of stmts) {
     const uniq = /^CREATE\s+UNIQUE\s+INDEX\b[\s\S]*?\bON\s+(?:[`"]?\w+[`"]?\.)?[`"]?(\w+)/i.exec(s)
     if (uniq && !created.has(uniq[1].toLowerCase()))
-      found.push(`前からある表 ${uniq[1]} に一意の索引（前の版のコードの INSERT・UPDATE が断られうる）`)
+      found.push(issue('release.caution.uniqueIndex', { table: uniq[1] }))
     const trig = /^CREATE\s+(?:TEMP\w*\s+)?TRIGGER\b[\s\S]*?\bON\s+(?:[`"]?\w+[`"]?\.)?[`"]?(\w+)/i.exec(s)
     if (trig && /\bRAISE\s*\(/i.test(s) && !created.has(trig[1].toLowerCase()))
-      found.push(`前からある表 ${trig[1]} に断る引き金（前の版のコードの書き込みが断られうる）`)
-    if (/^UPDATE\b/i.test(s) && !/\bWHERE\b/i.test(s)) found.push('WHERE の無い UPDATE（全部の行の値を変える）')
+      found.push(issue('release.caution.trigger', { table: trig[1] }))
+    if (/^UPDATE\b/i.test(s) && !/\bWHERE\b/i.test(s)) found.push(issue('release.caution.updateWithoutWhere'))
   }
   return found
 }
@@ -258,59 +363,67 @@ export interface MigrationSet {
 
 /** 移行の一覧の決まり（番号・記録・基準の版から変えていない・1つ前の版で動く）。 */
 export function checkMigrations(set: MigrationSet): string[] {
-  const problems: string[] = []
+  return texts(checkMigrationIssues(set))
+}
+
+export function checkMigrationIssues(set: MigrationSet): Issue[] {
+  const problems: Issue[] = []
   const names = set.files.map((f) => f.name).sort()
   names.forEach((name, i) => {
     const m = MIGRATION_NAME_RE.exec(name)
     if (!m) {
-      problems.push(`${name}: 名前の形が違う（NNNN_英小文字.sql）`)
+      problems.push(issue('release.migration.badName', { name }))
       return
     }
     if (Number(m[1]) !== i)
-      problems.push(
-        `${name}: 番号が ${String(i).padStart(4, '0')} でない（抜けか重なり。並んだ作業と番号がぶつかったら、後から入れる方が付け直す）`,
-      )
+      problems.push(issue('release.migration.badNumber', { name, number: String(i).padStart(4, '0') }))
   })
-  if (!set.journal) problems.push('meta/_journal.json を読めない')
+  if (!set.journal) problems.push(issue('release.migration.journalUnreadable'))
   else {
     const tags = set.journal.entries.map((e) => `${e.tag}.sql`)
     if (JSON.stringify(tags) !== JSON.stringify(names))
-      problems.push(`meta/_journal.json の一覧がファイルと合わない（記録 ${tags.length}、ファイル ${names.length}）`)
+      problems.push(issue('release.migration.journalMismatch', { journal: tags.length, files: names.length }))
     set.journal.entries.forEach((e, i) => {
-      if (e.idx !== i) problems.push(`meta/_journal.json: ${e.tag} の idx が ${i} でない`)
+      if (e.idx !== i) problems.push(issue('release.migration.journalIdx', { tag: e.tag, idx: i }))
     })
   }
   for (const f of set.files)
-    for (const u of unsafeStatements(f.text)) problems.push(`${f.name}: ${u}。packages/api/drizzle/README.md の決まり`)
-  if (!set.released) problems.push('released.json を読めない')
+    for (const u of unsafeStatementIssues(f.text))
+      problems.push(issue('release.migration.unsafe', { name: f.name, rule: u }))
+  if (!set.released) problems.push(issue('release.migration.releasedUnreadable'))
   else {
     const r = set.released
     const listed = Object.keys(r.migrations).sort()
     const byName = new Map(set.files.map((f) => [f.name, f.text]))
     for (const name of listed) {
       const text = byName.get(name)
-      if (text === undefined) problems.push(`${name}: 基準の版に入っている移行が無い（消してはいけない）`)
-      else if (sha256(text) !== r.migrations[name])
-        problems.push(`${name}: 基準の版に入っている移行を変えた（もう当てた所では流れない。新しい番号で足す）`)
+      if (text === undefined) problems.push(issue('release.migration.releasedMissing', { name }))
+      else if (sha256(text) !== r.migrations[name]) problems.push(issue('release.migration.releasedChanged', { name }))
     }
     if (JSON.stringify(listed) !== JSON.stringify(names.slice(0, listed.length)))
-      problems.push('released.json の移行が、ファイルの頭からの並びでない')
+      problems.push(issue('release.migration.releasedOrder'))
     if (listed[listed.length - 1] !== r.baseline.lastMigration)
-      problems.push(`released.json: lastMigration（${r.baseline.lastMigration}）が、一覧の最後と違う`)
-    if (!/^[0-9a-f]{40}$/.test(r.baseline.commit)) problems.push('released.json: commit が 40 字の16進でない')
+      problems.push(issue('release.migration.releasedLast', { last: r.baseline.lastMigration }))
+    if (!/^[0-9a-f]{40}$/.test(r.baseline.commit)) problems.push(issue('release.migration.releasedCommit'))
     if (r.baseline.version !== null && !parseVersion(r.baseline.version))
-      problems.push('released.json: version が版の形でない')
+      problems.push(issue('release.migration.releasedVersion'))
   }
   return problems
 }
 
 /** 基準の版より後の移行の「要確認」（断らない。check-release と upgrade --dry-run が出す）。 */
 export function migrationCautions(set: MigrationSet): string[] {
+  return texts(migrationCautionIssues(set))
+}
+
+export function migrationCautionIssues(set: MigrationSet): Issue[] {
   if (!set.released) return []
   const released = set.released
   return set.files
     .filter((f) => !(f.name in released.migrations))
-    .flatMap((f) => cautionStatements(f.text).map((c) => `${f.name}: ${c}`))
+    .flatMap((f) =>
+      cautionStatementIssues(f.text).map((c) => issue('release.migration.caution', { name: f.name, caution: c })),
+    )
 }
 
 /** 基準の版より後の移行（`bun run check:upgrade` が、前の版の木に写すもの）。 */

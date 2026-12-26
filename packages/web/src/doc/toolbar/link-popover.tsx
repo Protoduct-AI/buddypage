@@ -100,8 +100,8 @@ export function LinkPopover({ editor, tool, open, byKey, onOpenChange, label, sh
   )
 }
 
-/** 窓の中身。開くたびに作り直す（今の選んだ所から読み直す）。 */
-function LinkForm({ editor, onDone, onCancel }: { editor: DocEditor; onDone(): void; onCancel(): void }) {
+/** 窓の中身。開くたびに作り直す（今の選んだ所から読み直す）。スマホでリンクを押したときの吹き出し（link-tap.tsx）も使う。 */
+export function LinkForm({ editor, onDone, onCancel }: { editor: DocEditor; onDone(): void; onCancel(): void }) {
   const ids = { url: useId(), text: useId(), error: useId(), rule: useId() }
   const [inLink] = useState(() => editor.linkHref() !== null)
   const [needsText] = useState(() => editor.linkHref() === null && !editor.hasSelection())

@@ -6,7 +6,7 @@
 // - 答えは形を確かめ直す。読めない形・投げた・答えないは「確かめられない」（閉じる側。呼ぶ側が 503）。
 
 import type { Context } from 'hono'
-import type { TermsDocument, TermsSlot } from '../slots'
+import type { TermsDocument, TermsReference, TermsSlot } from '../slots'
 import type { AppEnv } from '../types'
 
 /** 一度に受ける文の数の上限（読めない大きな答えを受けない）。 */
@@ -15,9 +15,24 @@ const KIND_RE = /^[a-z][a-z0-9_-]{0,31}$/
 const VERSION_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 /** 同じオリジンの規約などのページの道だけ（`/legal/<名前>`。SPEC v08 2f 章 F15 の条件 (1)）。 */
 const URL_RE = /^\/legal\/[a-z0-9][a-z0-9-]{0,63}$/
+/** 英語の参考訳の道（`/legal/en/<名前>`。i18n の仕様 4.4 G2）。 */
+const REFERENCE_URL_RE = /^\/legal\/en\/[a-z0-9][a-z0-9-]{0,63}$/
 
 const text = (v: unknown, max: number): string | null =>
   typeof v === 'string' && v.trim().length > 0 && [...v].length <= max ? v.trim() : null
+
+/** 参考訳を確かめ直す。無い（null・undefined）は null、読めない形は false。 */
+function readReference(value: unknown): TermsReference | null | false {
+  if (value === null || value === undefined) return null
+  if (typeof value !== 'object') return false
+  const r = value as Record<string, unknown>
+  const title = text(r.title, 100)
+  const url = typeof r.url === 'string' && REFERENCE_URL_RE.test(r.url) && !r.url.includes('..') ? r.url : null
+  const changes = r.changes === null || r.changes === undefined ? null : text(r.changes, 500)
+  if (!title || !url) return false
+  if (r.changes !== null && r.changes !== undefined && changes === null) return false
+  return { title, url, changes }
+}
 
 /** 差し込み口の答えを確かめ直す。読めなければ null（呼ぶ側は 503）。 */
 export function readTermsDocuments(value: unknown): TermsDocument[] | null {
@@ -33,10 +48,11 @@ export function readTermsDocuments(value: unknown): TermsDocument[] | null {
     const url = typeof d.url === 'string' && URL_RE.test(d.url) && !d.url.includes('..') ? d.url : null
     const changes = d.changes === null || d.changes === undefined ? null : text(d.changes, 500)
     const state = d.state === 'first' || d.state === 'updated' ? d.state : null
-    if (!kind || !title || !version || !url || state === null || kinds.has(kind)) return null
+    const reference = readReference(d.reference)
+    if (!kind || !title || !version || !url || state === null || reference === false || kinds.has(kind)) return null
     if (d.changes !== null && d.changes !== undefined && changes === null) return null
     kinds.add(kind)
-    out.push({ kind, title, version, url, changes, state })
+    out.push({ kind, title, version, url, changes, ...(reference ? { reference } : {}), state })
   }
   return out
 }

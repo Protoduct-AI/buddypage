@@ -217,7 +217,10 @@ describe('the current organization on /api/me (F6 3)', () => {
     // ほかの人には効かない。
     expect((await t.request('GET', '/api/me', t.session(w.mate))).body.currentOrgId).toBe(w.T)
     // 画面の設定（toolbarLabels）は残る。
-    expect((await t.request('GET', '/api/me', t.session(w.me))).body.preferences).toEqual({ toolbarLabels: false })
+    expect((await t.request('GET', '/api/me', t.session(w.me))).body.preferences).toEqual({
+      toolbarLabels: false,
+      listPreviews: true,
+    })
 
     // 組織を消した（所属は外す）→ 既定に戻る。
     await t.db.update(orgs).set({ deletedAt: 9 }).where(eq(orgs.id, w.T))
@@ -274,7 +277,15 @@ const LIST_ROUTES: Record<string, { kind: 'org-list' | 'one-org' | 'person' | 'o
   '/api/health': { kind: 'open', why: 'health check' },
   '/api/config': { kind: 'open', why: 'login configuration' },
   '/api/me': { kind: 'person', why: 'who I am and my organizations (the switcher reads it)' },
+  '/api/me/agent-folder': {
+    kind: 'one-org',
+    why: 'where my agents put new items in one organization (orgId is required, T6)',
+  },
   '/api/artifacts': { kind: 'org-list', why: 'the list and the search' },
+  '/api/artifact-previews': {
+    kind: 'person',
+    why: 'list-card previews of the IDs asked for; same visibility rule as the list, any organization the person can read (TH-4)',
+  },
   '/api/trash': { kind: 'org-list', why: 'my trash' },
   '/api/folders': { kind: 'org-list', why: 'the folders' },
   '/api/org/invitations': { kind: 'one-org', why: "an organization's open invitations" },

@@ -70,8 +70,18 @@ describe('cron registry', () => {
       ['mail-send', CRON.everyMinute],
       ['mail-purge', CRON.daily],
       ['billing-sync', CRON.hourly],
+      // 共有のプロジェクトの上限を確かめ直す（T3b。毎時。課金の突き合わせの後。差し込み口が無い配置では何もしない）。
+      ['projects-sharing', CRON.hourly],
       // 退会の完全削除（TK-5。毎時。1回の予算が小さく、1人の中身が多いと何回かに分かれるため）。
       ['account-purge', CRON.hourly],
+      // 一覧のカードの下見を後から埋める（TH-3。毎時）。
+      ['previews-sweep', CRON.hourly],
+      // 運営あての通報の知らせ（SPEC_open_abuse_v01 の TU-1。毎分。差し込み口が無い配置では何もしない）。
+      ['moderation-alert', CRON.everyMinute],
+      // エージェントの上げる券の片づけ（TD-6。毎時。期限の切れた券を消す）。
+      ['upload-tickets-sweep', CRON.hourly],
+      // 登録の数えの古い行を消す（SPEC_open_abuse_v01 の TU-6。毎時。差し込み口が無い配置では何もしない）。
+      ['signup-sweep', CRON.hourly],
     ])
     expect(new Set(JOBS.map((j) => j.name)).size).toBe(JOBS.length)
   })
@@ -91,6 +101,8 @@ describe('cron registry', () => {
     'mail-send',
     'mail-purge',
     'account-purge',
+    'previews-sweep',
+    'upload-tickets-sweep',
   ])
   test('every registered job is either filled (tested on its own) or an empty slot that does nothing', async () => {
     for (const name of FILLED) expect(JOBS.map((job) => job.name)).toContain(name)

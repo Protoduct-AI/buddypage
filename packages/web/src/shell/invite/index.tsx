@@ -13,11 +13,19 @@ import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { type MessageKey, t } from '@/i18n'
 import { ApiError } from '@/lib/api'
+import { login } from '@/lib/login'
 import { limitText } from '@/lib/limit-text'
 import { artifactPathFor } from '@/lib/kinds'
 import { formatShortDate } from '@/shell/history/time'
+import { frameApi } from '@/shell/topbar/api'
 import { type InvitationItem, type InvitationOpened, type InviteTarget, inviteApi } from './api'
 import { inviteRoleLabel } from './parts'
+import { LanguageFooter } from '@/components/language-footer'
+
+/** 招待が「別のアカウント」あてのときの理由（TV-1）。この2つでは「別のアカウントでログイン」を出す。 */
+const SWITCH_ACCOUNT_CODES = new Set(['invite_other_email', 'invite_email_unverified'])
+
+const errorCode = (error: unknown): string | undefined => (error instanceof ApiError ? error.message : undefined)
 
 function pageReason(error: unknown): string {
   const limit = limitText(error)
@@ -39,7 +47,13 @@ const targetPath = (target: InviteTarget | null) =>
   target?.type === 'artifact' ? artifactPathFor(target.artifactKind, target.artifactId) : '/'
 
 export function Component() {
-  return <InviteScreen hash={typeof window === 'undefined' ? '' : window.location.hash} />
+  return (
+    <InviteScreen
+      hash={typeof window === 'undefined' ? '' : window.location.hash}
+      // ログアウトして、同じ招待のリンクへ戻る（戻ると、登録かログインかを選ぶ画面。lib/login.ts）。
+      onSwitchAccount={() => login.signOut(window.location.href)}
+    />
+  )
 }
 
 type Step =
@@ -48,9 +62,16 @@ type Step =
   | { kind: 'ready'; opened: InvitationOpened }
   | { kind: 'accepting'; opened: InvitationOpened }
   | { kind: 'accepted'; target: InviteTarget | null }
-  | { kind: 'error'; reason: string }
+  | { kind: 'error'; reason: string; code?: string }
 
-export function InviteScreen({ hash }: { hash: string }) {
+export function InviteScreen({
+  hash,
+  onSwitchAccount,
+}: {
+  hash: string
+  /** 「別のアカウントでログイン」（TV-1。12/9 本番の通し試験のつまずき4）。無ければボタンを出さない。 */
+  onSwitchAccount?: () => Promise<void> | void
+}) {
   const token = tokenFromHash(hash)
   const [step, setStep] = useState<Step>(token ? { kind: 'loading' } : { kind: 'none' })
   const [mine, setMine] = useState<{ items: InvitationItem[]; emailVerified: boolean } | null>(null)
@@ -77,7 +98,7 @@ export function InviteScreen({ hash }: { hash: string }) {
             ? { kind: 'accepted', target: opened.target }
             : { kind: 'ready', opened },
         ),
-      (error) => live && setStep({ kind: 'error', reason: pageReason(error) }),
+      (error) => live && setStep({ kind: 'error', reason: pageReason(error), code: errorCode(error) }),
     )
     return () => {
       live = false
@@ -92,7 +113,7 @@ export function InviteScreen({ hash }: { hash: string }) {
       setStep({ kind: 'accepted', target: done.target })
       void loadMine()
     } catch (error) {
-      setStep({ kind: 'error', reason: pageReason(error) })
+      setStep({ kind: 'error', reason: pageReason(error), code: errorCode(error) })
     }
   }
 
@@ -113,6 +134,35 @@ export function InviteScreen({ hash }: { hash: string }) {
   const others = (mine?.items ?? []).filter(
     (item) => !(step.kind === 'ready' || step.kind === 'accepting') || item.id !== step.opened.invitation.id,
   )
+  // 上に招待を出している（受ける前・受けた後）ときは、ほかの招待が無ければ下の枠を出さない（「あなたあての招待は
+  // ありません」と並べると食い違って見える。12/9 本番の通し試験のつまずき5）。
+  const showMine = !(
+    (step.kind === 'ready' || step.kind === 'accepting' || step.kind === 'accepted') &&
+    mine !== null &&
+    others.length === 0
+  )
+  const canSwitch = step.kind === 'error' && step.code !== undefined && SWITCH_ACCOUNT_CODES.has(step.code)
+  const [switching, setSwitching] = useState(false)
+  // 1d（TV-1）: 別のアカウントのとき、今どのメールで入っているかを出す（自分のメールだけ。読めなければ出さない）。
+  const [myEmail, setMyEmail] = useState<string | null>(null)
+  useEffect(() => {
+    if (!canSwitch) return
+    let live = true
+    frameApi.me().then(
+      (me) => live && setMyEmail(typeof me.user.email === 'string' && me.user.email !== '' ? me.user.email : null),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [canSwitch])
+  const switchAccount = () => {
+    if (!onSwitchAccount) return
+    setSwitching(true)
+    Promise.resolve()
+      .then(onSwitchAccount)
+      .catch(() => setSwitching(false))
+  }
 
   return (
     <main
@@ -138,6 +188,9 @@ export function InviteScreen({ hash }: { hash: string }) {
               {step.reason}
             </p>
           ) : null}
+          {canSwitch && myEmail ? (
+            <p className="text-ui text-(--color-text-sub)">{t('invite.page.signedInAs', { email: myEmail })}</p>
+          ) : null}
           {step.kind === 'ready' || step.kind === 'accepting' ? (
             <Offer opened={step.opened} busy={step.kind === 'accepting'} onAccept={() => void accept()} />
           ) : null}
@@ -156,52 +209,62 @@ export function InviteScreen({ hash }: { hash: string }) {
               ) : null}
             </div>
           ) : step.kind !== 'ready' && step.kind !== 'accepting' && step.kind !== 'loading' ? (
-            <Button asChild variant="secondary" className="self-start">
-              <Link to="/">{t('invite.page.toList')}</Link>
-            </Button>
+            <div className="flex flex-wrap gap-3">
+              {canSwitch && onSwitchAccount ? (
+                <Button type="button" size="big" disabled={switching} onClick={switchAccount}>
+                  {t('app.signupClosed.switch')}
+                </Button>
+              ) : null}
+              <Button asChild variant="secondary" size={canSwitch && onSwitchAccount ? 'big' : undefined}>
+                <Link to="/">{t('invite.page.toList')}</Link>
+              </Button>
+            </div>
           ) : null}
         </section>
 
-        <section
-          aria-labelledby="invite-mine"
-          className="flex flex-col gap-3 rounded-(--radius-card) bg-card p-8 shadow-(--shadow-card)"
-        >
-          <h2 id="invite-mine" className="flex items-center gap-2 text-h3">
-            <Inbox aria-hidden="true" className="size-5" />
-            {t('invite.page.mine')}
-          </h2>
-          <p className="text-small text-muted-foreground">
-            {mine && !mine.emailVerified ? t('invite.page.mineUnverified') : t('invite.page.mineLead')}
-          </p>
-          {mineProblem ? (
-            <p role="alert" className="text-small text-destructive">
-              {mineProblem}
+        {showMine ? (
+          <section
+            aria-labelledby="invite-mine"
+            className="flex flex-col gap-3 rounded-(--radius-card) bg-card p-8 shadow-(--shadow-card)"
+          >
+            <h2 id="invite-mine" className="flex items-center gap-2 text-h3">
+              <Inbox aria-hidden="true" className="size-5" />
+              {t('invite.page.mine')}
+            </h2>
+            <p className="text-small text-muted-foreground">
+              {mine && !mine.emailVerified ? t('invite.page.mineUnverified') : t('invite.page.mineLead')}
             </p>
-          ) : null}
-          {mine === null ? null : others.length === 0 ? (
-            <p className="text-ui text-(--color-text-sub)">{t('invite.page.mineEmpty')}</p>
-          ) : (
-            <ul className="grid grid-cols-1 gap-2">
-              {others.map((item) => (
-                <li key={item.id} className="flex flex-wrap items-center gap-3 rounded-(--radius-row) bg-muted p-3">
-                  <Mail aria-hidden="true" className="size-4 flex-none text-(--color-text-sub)" />
-                  <div className="grid min-w-0 flex-1 grid-cols-1">
-                    <span className="text-ui font-medium">
-                      {t(`invite.page.kind.${item.kind}` as MessageKey)} · {inviteRoleLabel(item.role)}
-                    </span>
-                    <span className="text-caption text-muted-foreground">
-                      {t('invite.page.from', { who: item.invitedBy.name?.trim() || t('invite.page.someone') })} ·{' '}
-                      {t('invite.page.expires', { date: formatShortDate(item.expiresAt) })}
-                    </span>
-                  </div>
-                  <Button type="button" disabled={mineBusy !== null} onClick={() => void acceptMine(item)}>
-                    {mineBusy === item.id ? t('invite.page.accepting') : t('invite.page.accept')}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+            {mineProblem ? (
+              <p role="alert" className="text-small text-destructive">
+                {mineProblem}
+              </p>
+            ) : null}
+            {mine === null ? null : others.length === 0 ? (
+              <p className="text-ui text-(--color-text-sub)">{t('invite.page.mineEmpty')}</p>
+            ) : (
+              <ul className="grid grid-cols-1 gap-2">
+                {others.map((item) => (
+                  <li key={item.id} className="flex flex-wrap items-center gap-3 rounded-(--radius-row) bg-muted p-3">
+                    <Mail aria-hidden="true" className="size-4 flex-none text-(--color-text-sub)" />
+                    <div className="grid min-w-0 flex-1 grid-cols-1">
+                      <span className="text-ui font-medium">
+                        {t(`invite.page.kind.${item.kind}` as MessageKey)} · {inviteRoleLabel(item.role)}
+                      </span>
+                      <span className="text-caption text-muted-foreground">
+                        {t('invite.page.from', { who: item.invitedBy.name?.trim() || t('invite.page.someone') })} ·{' '}
+                        {t('invite.page.expires', { date: formatShortDate(item.expiresAt) })}
+                      </span>
+                    </div>
+                    <Button type="button" disabled={mineBusy !== null} onClick={() => void acceptMine(item)}>
+                      {mineBusy === item.id ? t('invite.page.accepting') : t('invite.page.accept')}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : null}
+        <LanguageFooter />
       </div>
     </main>
   )

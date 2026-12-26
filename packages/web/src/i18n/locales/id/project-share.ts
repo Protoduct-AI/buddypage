@@ -1,0 +1,181 @@
+import type { projectShareJa } from '../ja/project-share'
+
+export const projectShareId: Partial<Record<keyof typeof projectShareJa, string>> = {
+  'projectShare.state.onlyMe': 'Diatur untuk digunakan bersama anggota. Saat ini hanya ada Anda',
+  'projectShare.state.needsManager': 'Proyek ini tidak punya pengelola',
+  'projectShare.action.share': 'Gunakan bersama anggota',
+  'projectShare.action.settings': 'Pengaturan dan anggota',
+  'projectShare.action.addMembers': 'Tambah anggota',
+  'projectShare.action.appoint': 'Pilih pengelola',
+
+  'projectShare.share.title': 'Gunakan “{name}” bersama anggota?',
+  'projectShare.share.items': 'Anggota yang Anda tambahkan mulai sekarang dapat membuka {count} item di proyek ini.',
+  'projectShare.share.itemsMore':
+    'Anggota yang Anda tambahkan mulai sekarang dapat membuka {count} item atau lebih di proyek ini.',
+  'projectShare.share.itemsUnknown': 'Anggota yang Anda tambahkan mulai sekarang dapat membuka item di proyek ini.',
+  'projectShare.share.name': 'Hanya anggota yang akan melihat nama proyek.',
+  'projectShare.share.undo': 'Anda dapat membatalkannya kapan saja dengan “Berhenti berbagi”.',
+  'projectShare.share.details': 'Selengkapnya tentang cara kerjanya',
+  'projectShare.share.detailRoles':
+    'Setiap anggota punya peran, dan peran menentukan apa yang dapat dilakukan. Ubah peran di “Pengaturan dan anggota”.',
+  'projectShare.share.detailAdmins': 'Admin organisasi tidak dapat membuka item di dalamnya kecuali mereka anggota.',
+  'projectShare.share.detailNamed': 'Orang yang menerima item yang Anda bagikan satu per satu tetap dapat membukanya.',
+  'projectShare.share.others':
+    '{count} item milik orang lain akan kembali ke tingkat teratas organisasi (kami akan memberi tahu pemiliknya).',
+  'projectShare.share.othersAgree':
+    'Saya setuju memindahkan item milik orang lain kembali ke tingkat teratas organisasi',
+  'projectShare.share.othersChanged': 'Jumlah item milik orang lain berubah. Periksa jumlahnya dan setujui lagi.',
+  'projectShare.share.submit': 'Gunakan bersama anggota',
+  'projectShare.share.done': '“{name}” sekarang dapat digunakan bersama anggota',
+  'projectShare.share.returned': '{count} item milik orang lain dipindahkan kembali ke tingkat teratas organisasi',
+  'projectShare.share.failed': 'Tidak dapat digunakan bersama anggota. {reason}',
+
+  'projectShare.stop.action': 'Berhenti berbagi',
+  'projectShare.stop.lead':
+    'Anggota tidak dapat lagi membuka item di dalamnya, dan proyek ini menjadi proyek untuk merapikan saja.',
+  'projectShare.stop.title': 'Berhenti berbagi “{name}”?',
+  'projectShare.stop.body':
+    '{count} anggota tidak dapat lagi membuka item di dalamnya (orang yang menerima item yang Anda bagikan satu per satu tetap dapat membukanya). Sematan akan dihapus. Semua orang di organisasi akan melihat nama proyek.',
+  'projectShare.stop.submit': 'Berhenti berbagi',
+  'projectShare.stop.done': 'Berhenti berbagi “{name}”',
+  'projectShare.stop.failed': 'Tidak dapat berhenti berbagi. {reason}',
+
+  'projectShare.settings.title': 'Pengaturan dan anggota',
+  'projectShare.settings.back': 'Kembali ke “{name}”',
+  'projectShare.settings.loading': 'Memuat pengaturan',
+  'projectShare.settings.loadFailed': 'Tidak dapat memuat pengaturan',
+  'projectShare.settings.readOnly': 'Hanya pengelola yang dapat mengubah ini.',
+  'projectShare.settings.notShared': 'Proyek ini belum digunakan bersama anggota.',
+  'projectShare.about.title': 'Nama dan deskripsi',
+  'projectShare.about.name': 'Nama proyek',
+  'projectShare.about.description': 'Deskripsi',
+  'projectShare.about.descriptionHint': 'Beri tahu anggota untuk apa proyek ini.',
+  'projectShare.about.noDescription': 'Belum ada deskripsi.',
+  'projectShare.about.save': 'Simpan',
+  'projectShare.about.saved': 'Tersimpan',
+  'projectShare.about.failed': 'Tidak dapat menyimpan. {reason}',
+  'projectShare.about.nameFailed': 'Deskripsi sudah disimpan, tetapi nama tidak dapat diubah. {reason}',
+  'projectShare.about.descriptionFailed': 'Nama sudah diubah, tetapi deskripsi tidak dapat disimpan. {reason}',
+  'projectShare.visibility.title': 'Siapa yang dapat melihat',
+  'projectShare.visibility.lead': 'Pilih apakah semua orang di organisasi juga dapat melihatnya, tidak hanya anggota.',
+  'projectShare.visibility.label': 'Siapa yang dapat melihat',
+  'projectShare.visibility.members': 'Hanya anggota',
+  'projectShare.visibility.org.viewer': 'Semua orang di organisasi (dapat melihat)',
+  'projectShare.visibility.org.commenter': 'Semua orang di organisasi (dapat berkomentar)',
+  'projectShare.visibility.org.editor': 'Semua orang di organisasi (dapat mengedit)',
+  'projectShare.visibility.saved': 'Siapa yang dapat melihat telah diubah',
+  'projectShare.members.title': 'Anggota',
+  'projectShare.members.lead': 'Peran menentukan apa yang dapat dilakukan setiap orang.',
+  'projectShare.members.label': 'Daftar anggota',
+  'projectShare.members.name': 'Nama',
+  'projectShare.members.role': 'Peran',
+  'projectShare.members.you': 'Anda',
+  'projectShare.members.guest': 'Tamu',
+  'projectShare.members.roleLabel': 'Peran {name}',
+  'projectShare.members.remove': 'Keluarkan',
+  'projectShare.members.removeLabel': 'Keluarkan {name}',
+  'projectShare.members.removeTitle': 'Keluarkan {name}?',
+  'projectShare.members.removeBody':
+    '{name} tidak dapat lagi membuka item di proyek ini (item yang dibagikan kepadanya satu per satu tetap ada).',
+  'projectShare.members.removed': '{name} telah dikeluarkan',
+  'projectShare.members.changed': 'Peran {name} diubah menjadi “{role}”',
+  'projectShare.members.failed': 'Tidak dapat melakukannya. {reason}',
+  'projectShare.members.loadFailed': 'Tidak dapat memuat anggota',
+  'projectShare.members.guestHidden': 'Tamu tidak dapat melihat daftar anggota.',
+  'projectShare.members.onlyYou': 'Baru ada Anda. Tambahkan anggota untuk menggunakannya bersama.',
+  'projectShare.members.unnamed': 'Seseorang tanpa nama',
+  'projectShare.add.title': 'Tambah anggota',
+  'projectShare.add.lead': 'Pilih dari orang di organisasi. Undang orang di luar organisasi melalui email.',
+  'projectShare.add.person': 'Orang di organisasi',
+  'projectShare.add.choose': 'Pilih',
+  'projectShare.add.none': 'Tidak ada lagi orang di organisasi yang dapat ditambahkan.',
+  'projectShare.add.role': 'Peran',
+  'projectShare.add.submit': 'Tambah',
+  'projectShare.add.done': '{name} telah ditambahkan',
+  'projectShare.add.byEmail': 'Undang seseorang di luar organisasi melalui email',
+  'projectShare.add.email': 'Alamat email',
+  'projectShare.add.invite': 'Kirim undangan',
+  'projectShare.danger.title': 'Sulit dibatalkan',
+  'projectShare.danger.lead': 'Tindakan ini memengaruhi semua anggota.',
+  'projectShare.leave.title': 'Keluar dari proyek ini',
+  'projectShare.leave.lead': 'Setelah keluar, peran proyek Anda tidak lagi bisa membuka item di dalamnya.',
+  'projectShare.leave.action': 'Keluar',
+  'projectShare.leave.confirmTitle': 'Keluar dari "{name}"?',
+  'projectShare.leave.body1':
+    'Setelah keluar, peran proyek Anda tidak lagi bisa membuka item di dalamnya (item milik Anda dan item yang dibagikan langsung kepada Anda tetap bisa dibuka).',
+  'projectShare.leave.bodyOrgWide':
+    'Setelah keluar, Anda tetap bisa membuka item melalui peran "Semua orang di organisasi".',
+  'projectShare.leave.body2': 'Item milik Anda tetap ada di proyek. Anggota tetap bisa membukanya seperti sebelumnya.',
+  'projectShare.leave.body3': 'Untuk kembali, minta pengelola menambahkan Anda.',
+  'projectShare.leave.done': 'Anda telah keluar dari "{name}"',
+  'projectShare.leave.gone': 'Anda bukan anggota lagi',
+  'projectShare.leave.lastManager':
+    'Anda satu-satunya pengelola, jadi Anda tidak bisa keluar. Jadikan anggota lain sebagai pengelola, atau gunakan "Berhenti berbagi".',
+  'projectShare.leave.conflict': 'Orang lain sudah mengubahnya lebih dulu.',
+  'projectShare.leave.failed': 'Tidak dapat keluar. Silakan coba lagi.',
+  'projectShare.delete.lead':
+    'Item di dalamnya tidak dihapus. Item tersebut kembali ke tingkat teratas organisasi, dan anggota tidak dapat lagi membukanya.',
+
+  'projectShare.role.manager': 'Dapat mengelola',
+  'projectShare.role.editor': 'Dapat mengedit',
+  'projectShare.role.commenter': 'Dapat berkomentar',
+  'projectShare.role.viewer': 'Dapat melihat',
+  'projectShare.roleDesc.manager':
+    'Menentukan nama dan deskripsi, siapa yang dapat melihat, dan anggota. Juga dapat berhenti berbagi atau menghapusnya.',
+  'projectShare.roleDesc.editor': 'Dapat membuat sesuatu di dalamnya, menambah item, mengeditnya, dan menyematkan.',
+  'projectShare.roleDesc.commenter': 'Dapat membaca item di dalamnya dan berkomentar.',
+  'projectShare.roleDesc.viewer': 'Dapat membaca item di dalamnya.',
+
+  'projectShare.appoint.title': 'Pilih pengelola untuk “{name}”',
+  'projectShare.appoint.lead': 'Pilih dari anggota proyek ini. Pengelola menentukan anggota dan pengaturan.',
+  'projectShare.appoint.person': 'Pengelola baru',
+  'projectShare.appoint.none':
+    'Tidak ada yang dapat dipilih. Tidak ada anggota proyek ini yang merupakan anggota organisasi.',
+  'projectShare.appoint.submit': 'Jadikan pengelola',
+  'projectShare.appoint.done': '{name} dijadikan pengelola',
+  'projectShare.appoint.loadFailed': 'Tidak dapat memuat orang yang dapat Anda pilih',
+
+  'projectShare.nav.shared': 'Dibagikan',
+  'projectShare.nav.guestProjects': 'Organisasi lain',
+  'projectShare.nav.needsManager': 'Tanpa pengelola',
+
+  'projectShare.move.into': '{count} orang di proyek ini akan dapat membukanya.',
+  'projectShare.move.intoGuests':
+    '{count} orang di proyek ini akan dapat membukanya (termasuk orang di luar organisasi).',
+  'projectShare.move.out':
+    'Anggota proyek saat ini tidak dapat lagi membukanya. Orang yang menerimanya dari Anda satu per satu tetap dapat membukanya.',
+
+  'projectShare.limit.members':
+    'Proyek ini sudah mencapai jumlah orang maksimal. Keluarkan orang yang tidak lagi menggunakannya.',
+  'projectShare.limit.shared':
+    'Organisasi ini sudah mencapai jumlah maksimal proyek yang digunakan bersama anggota. Hentikan berbagi proyek yang tidak lagi Anda gunakan.',
+
+  'projectShare.error.project_conflict': 'Seseorang mengubahnya lebih dulu. Muat ulang, lalu coba lagi.',
+  'projectShare.error.project_not_shared': 'Proyek ini tidak diatur untuk digunakan bersama anggota.',
+  'projectShare.error.last_manager':
+    'Proyek memerlukan setidaknya satu pengelola. Jadikan orang lain pengelola terlebih dahulu.',
+  'projectShare.error.member_not_eligible': 'Orang ini tidak ada di organisasi ini. Undang melalui email.',
+  'projectShare.error.manager_not_eligible': 'Pilih pengelola yang merupakan anggota proyek ini dan organisasi.',
+  'projectShare.error.guest_cannot_manage': 'Tamu tidak dapat menjadi pengelola.',
+  'projectShare.error.role_insufficient': 'Hanya pengelola yang dapat melakukan ini.',
+  'projectShare.error.project_paused': 'Anda tidak dapat melakukan ini saat berbagi sedang dijeda.',
+  'projectShare.error.manager_needed': 'Pilih pengelola terlebih dahulu.',
+  'projectShare.paused.manager':
+    'Berbagi untuk proyek ini sedang dijeda. {count} anggota tidak dapat membuka item di dalamnya. Tidak ada yang dihapus. Tingkatkan paket organisasi untuk melanjutkannya.',
+  'projectShare.paused.member': 'Berbagi untuk proyek ini sedang dijeda. Tanyakan kepada admin organisasi.',
+  'projectShare.paused.recheck': 'Periksa lagi',
+  'projectShare.paused.resumed': '“{name}” kembali dibagikan',
+  'projectShare.paused.still': 'Berbagi masih dijeda. Tingkatkan paket organisasi, lalu coba lagi.',
+  'projectShare.paused.noCreate': 'Anda tidak dapat membuat apa pun di proyek ini saat berbagi sedang dijeda.',
+  'projectShare.paused.noWiden':
+    'Anda tidak dapat memperluas siapa yang melihat proyek saat berbagi sedang dijeda. Anda tetap dapat membatasinya.',
+  'projectShare.paused.noRaise':
+    'Anda tidak dapat menaikkan peran saat berbagi sedang dijeda. Anda tetap dapat menurunkan peran dan mengeluarkan anggota.',
+  'projectShare.paused.noAdd': 'Anda tidak dapat menambah anggota saat berbagi sedang dijeda.',
+  'projectShare.paused.noInvite':
+    'Anda tidak dapat mengundang orang saat berbagi sedang dijeda. Anda tetap dapat membatalkan undangan.',
+  'projectShare.stop.paused': 'Meskipun paket ditingkatkan nanti, anggota dan sematan tidak akan kembali.',
+  'projectShare.nav.paused': 'Dijeda',
+  'projectShare.error.recheck_limited': 'Ini baru saja diperiksa. Tunggu sekitar satu menit, lalu coba lagi.',
+  'projectShare.error.limits_unavailable': 'Saat ini tidak dapat diperiksa. Coba lagi sebentar lagi.',
+}

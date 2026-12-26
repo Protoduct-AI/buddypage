@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, type Page, test } from '@playwright/test'
 import { api, HARUKA, MIO, REAL, share, signIn, UME } from './fixtures/board'
+import { openFormatBar } from './fixtures/doc-api'
 
 test.use({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } })
 
@@ -101,7 +102,8 @@ test('閲覧の人が、画像・表・タブ・チップ入りの文書を Mark
   await p.keyboard.type('> 引用の文')
   await p.keyboard.press('Enter')
   await p.keyboard.press('Enter')
-  // 表（道具の帯）。
+  // 表（道具の帯。既定で閉じているので、上の帯の「書式の道具」で開く）。
+  await openFormatBar(p)
   await p.getByRole('toolbar', { name: '文書の道具' }).getByRole('button', { name: '表', exact: true }).click()
   await p.getByRole('menuitem', { name: '表を入れる（3行3列）' }).click()
   // セルは押して選ぶ（重いときに Tab の移りが遅れて、字が前のセルに入らないように）。

@@ -1,0 +1,30 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 214c6a030441ec78b7f200c8943f8f8f6983f100..abd0de9e7f76bd265f1406eda13bb1734632247b 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -5020,7 +5020,8 @@ var DOMObserver = function () {
+         }
+       }
+       var newSel = null;
+-      if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 && Math.max(view.input.lastTouch, view.input.lastClick.time) < Date.now() - 300 && selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) && newSel.eq(prosemirrorState.Selection.near(view.state.doc.resolve(0), 1))) {
++      // BuddyPage patch (TF-E9): not when a key was pressed after the focus (see dist/index.js).
++      if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 && view.input.lastKeyCodeTime < view.input.lastFocus && Math.max(view.input.lastTouch, view.input.lastClick.time) < Date.now() - 300 && selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) && newSel.eq(prosemirrorState.Selection.near(view.state.doc.resolve(0), 1))) {
+         view.input.lastFocus = 0;
+         view.domSel.sync();
+         view.scrollToSelection();
+diff --git a/dist/index.js b/dist/index.js
+index 94d7e7b94410235ffa16e3b626d036963b96c1a7..ced2d273eececc917694699118d0af437829e84c 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -5358,7 +5358,11 @@ class DOMObserver {
+         // If it looks like the browser has reset the selection to the
+         // start of the document after focus, restore the selection from
+         // the state
++        // BuddyPage patch (TF-E9): not when a key was pressed after the focus. Then the person moved the selection (for
++        // example ArrowLeft collapsing a selection that starts at the top of the document), and writing the old
++        // selection back left the text selected, so the next characters typed replaced it.
+         if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 &&
++            view.input.lastKeyCodeTime < view.input.lastFocus &&
+             Math.max(view.input.lastTouch, view.input.lastClick.time) < Date.now() - 300 &&
+             selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) &&
+             newSel.eq(Selection.near(view.state.doc.resolve(0), 1))) {

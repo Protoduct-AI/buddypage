@@ -39,9 +39,14 @@ export async function signIn(
   browser: Browser,
   who: Who,
   viewport = { width: 1280, height: 860 },
-  opts: { delay?: Delay } = {},
+  opts: { delay?: Delay; touch?: boolean } = {},
 ): Promise<Side> {
-  const context = await browser.newContext({ locale: 'ja-JP', viewport })
+  // touch: 指で触る画面（スマホ）に見立てる（Chromium だけ。isMobile は Firefox に無い）。
+  const context = await browser.newContext({
+    locale: 'ja-JP',
+    viewport,
+    ...(opts.touch ? { hasTouch: true, isMobile: true } : {}),
+  })
   // 遅れを足す中継（T3a-5b）。部屋の通だけ。
   if (opts.delay) await addRoomDelay(context, opts.delay)
   const page = await context.newPage()

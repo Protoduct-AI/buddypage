@@ -14,6 +14,7 @@
   "dependencies": {
     "@app/board": "workspace:*",
     "@app/editor": "workspace:*",
+    "@app/shared": "workspace:*",
     "@app/ykv": "workspace:*",
     "fractional-indexing": "3.2.0",
     "yjs": "13.6.33"

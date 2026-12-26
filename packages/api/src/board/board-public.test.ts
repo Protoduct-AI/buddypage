@@ -2,7 +2,7 @@
 // 経路は本物（routes/public.ts）。土台は routes/shares.fixture.test.ts（部屋は偽の実行環境、D1 は bun:sqlite、R2 は偽物）。
 import { describe, expect, test } from 'bun:test'
 import { boardKv } from '@app/board'
-import { BOARD_RULES } from '@app/shared'
+import { BOARD_RULES_TARGET } from '@app/shared'
 import { eq } from 'drizzle-orm'
 import { seedArtifact } from '../db/seed'
 import { versions } from '../db/schema'
@@ -27,7 +27,7 @@ describe('a public link to a board version', () => {
     await room.settle()
     const versionA = await t.saveVersion(board)
     const [row] = await t.db.select().from(versions).where(eq(versions.artifactId, board))
-    expect(row?.contentFormat).toBe(`yjs-update-v1;rules=${BOARD_RULES.elementsKv}`)
+    expect(row?.contentFormat).toBe(`yjs-update-v1;rules=${BOARD_RULES_TARGET}`)
     const { token } = await t.link(board, { version: versionA })
 
     // 版 A の後: 動かす、足す、もう1つ版にする。

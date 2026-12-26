@@ -91,7 +91,13 @@ describe('createThread — stores the position without reading it', () => {
   test('create-thread-anchor-optional: omitted and explicit null both store null', async () => {
     const { db, user, doc } = await bareDoc()
     const a = await createThread(db, { artifactId: doc, actor: session(user), author: NO_NAME, body: 'a' })
-    const b = await createThread(db, { artifactId: doc, actor: session(user), author: NO_NAME, body: 'b', anchor: null })
+    const b = await createThread(db, {
+      artifactId: doc,
+      actor: session(user),
+      author: NO_NAME,
+      body: 'b',
+      anchor: null,
+    })
     for (const id of [a.threadId, b.threadId]) {
       expect(await getThread(db, id)).toMatchObject({ anchor: null, tabId: null, blockId: null, quote: null })
     }
@@ -109,7 +115,12 @@ describe('createThread — stores the position without reading it', () => {
 describe('addComment — flat replies', () => {
   test('reply-appends-flat-row-same-thread: reply lands on the same thread, after the opener', async () => {
     const { db, user, doc } = await bareDoc()
-    const { thread } = await createThread(db, { artifactId: doc, actor: session(user), author: NO_NAME, body: 'opening' })
+    const { thread } = await createThread(db, {
+      artifactId: doc,
+      actor: session(user),
+      author: NO_NAME,
+      body: 'opening',
+    })
     await addComment(db, { thread, actor: session(user), author: NO_NAME, body: 'a reply' })
     const [view] = await listThreads(db, doc, null)
     expect(view.comments.map((c) => c.body)).toEqual(['opening', 'a reply'])
@@ -130,14 +141,20 @@ describe('listThreads — ordering + soft-delete shape', () => {
   test('same-millisecond-comments-stay-chronological: identical createdAt orders by insertion, not random id', async () => {
     const { db, user, doc } = await bareDoc()
     const threadId = await seedThread(db, { artifactId: doc, actorUserId: user })
-    for (const body of ['one', 'two', 'three']) await seedComment(db, { threadId, actorUserId: user, body, createdAt: 5000 })
+    for (const body of ['one', 'two', 'three'])
+      await seedComment(db, { threadId, actorUserId: user, body, createdAt: 5000 })
     const [thread] = await listThreads(db, doc, null)
     expect(thread.comments.map((c) => c.body)).toEqual(['one', 'two', 'three'])
   })
 
   test('soft-delete-keeps-thread-shape: deleted comment row stays, body redacted', async () => {
     const { db, user, doc } = await bareDoc()
-    const { thread, comment: opening } = await createThread(db, { artifactId: doc, actor: session(user), author: NO_NAME, body: 'delete me' })
+    const { thread, comment: opening } = await createThread(db, {
+      artifactId: doc,
+      actor: session(user),
+      author: NO_NAME,
+      body: 'delete me',
+    })
     await addComment(db, { thread, actor: session(user), author: NO_NAME, body: 'keep me' })
     expect(await removeComment(db, thread, opening.id, session(user))).toBe('body')
     const [view] = await listThreads(db, doc, null)
@@ -233,7 +250,12 @@ describe('author legibility — display name resolution', () => {
   test('author-retained-on-soft-delete: deleted comment redacts body but keeps author', async () => {
     const { db, doc } = await bareDoc()
     const author = await seedUser(db, { id: 'au3', name: 'Grace Hopper', email: 'grace@example.com' })
-    const { thread, comment: opening } = await createThread(db, { artifactId: doc, actor: session(author), author: NO_NAME, body: 'delete me' })
+    const { thread, comment: opening } = await createThread(db, {
+      artifactId: doc,
+      actor: session(author),
+      author: NO_NAME,
+      body: 'delete me',
+    })
     await addComment(db, { thread, actor: session(author), author: NO_NAME, body: 'keep' })
     expect(await removeComment(db, thread, opening.id, session(author))).toBe('body')
     const [view] = await listThreads(db, doc, null)
@@ -269,7 +291,13 @@ describe('who wrote it — a person or an agent', () => {
     })
     await addComment(db, {
       thread,
-      actor: actorOf({ via: 'oauth', userId: user, scopes: ['artifacts:write'], credentialId: 'grant-1', clientId: 'c' }),
+      actor: actorOf({
+        via: 'oauth',
+        userId: user,
+        scopes: ['artifacts:write'],
+        credentialId: 'grant-1',
+        clientId: 'c',
+      }),
       author: NO_NAME,
       body: 'from an agent',
     })

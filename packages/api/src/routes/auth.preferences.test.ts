@@ -57,25 +57,48 @@ function setup(overrides: Record<string, unknown> = {}) {
 }
 
 describe('screen preferences', () => {
+  test('listPreviews (TH-4): default on; turning it off keeps toolbarLabels and other stored values', async () => {
+    const t = setup()
+    const org = await seedOrg(t.db)
+    const me = await seedUser(t.db, { preferences: { listView: 'list', toolbarLabels: true } })
+    await seedMember(t.db, org, me)
+    const off = await t.call('PATCH', '/api/me/preferences', t.as(me), { listPreviews: false })
+    expect(off.status).toBe(200)
+    expect(off.body).toEqual({ preferences: { toolbarLabels: true, listPreviews: false } })
+    expect(await t.stored(me)).toEqual({ listView: 'list', toolbarLabels: true, listPreviews: false })
+    const both = await t.call('PATCH', '/api/me/preferences', t.as(me), { listPreviews: true, toolbarLabels: false })
+    expect(both.body).toEqual({ preferences: { toolbarLabels: false, listPreviews: true } })
+    expect((await t.call('GET', '/api/me', t.as(me))).body.preferences).toEqual({
+      toolbarLabels: false,
+      listPreviews: true,
+    })
+  })
+
   test('a new person reads the defaults (pictures only); saving toolbarLabels keeps it for that person only', async () => {
     const t = setup()
     const me = await seedUser(t.db)
     const other = await seedUser(t.db)
     const read = await t.call('GET', '/api/me', t.as(me))
     expect(read.status).toBe(200)
-    expect(read.body.preferences).toEqual({ toolbarLabels: false })
+    expect(read.body.preferences).toEqual({ toolbarLabels: false, listPreviews: true })
 
     const saved = await t.call('PATCH', '/api/me/preferences', t.as(me), { toolbarLabels: true })
     expect(saved.status).toBe(200)
-    expect(saved.body).toEqual({ preferences: { toolbarLabels: true } })
-    expect((await t.call('GET', '/api/me', t.as(me))).body.preferences).toEqual({ toolbarLabels: true })
+    expect(saved.body).toEqual({ preferences: { toolbarLabels: true, listPreviews: true } })
+    expect((await t.call('GET', '/api/me', t.as(me))).body.preferences).toEqual({
+      toolbarLabels: true,
+      listPreviews: true,
+    })
     // ほかの人は既定のまま。
-    expect((await t.call('GET', '/api/me', t.as(other))).body.preferences).toEqual({ toolbarLabels: false })
+    expect((await t.call('GET', '/api/me', t.as(other))).body.preferences).toEqual({
+      toolbarLabels: false,
+      listPreviews: true,
+    })
     expect(await t.stored(other)).toBe(null)
 
     // 戻せる。
     const off = await t.call('PATCH', '/api/me/preferences', t.as(me), { toolbarLabels: false })
-    expect(off.body).toEqual({ preferences: { toolbarLabels: false } })
+    expect(off.body).toEqual({ preferences: { toolbarLabels: false, listPreviews: true } })
     expect(await t.stored(me)).toEqual({ toolbarLabels: false })
   })
 
@@ -83,7 +106,10 @@ describe('screen preferences', () => {
     const t = setup()
     const me = await seedUser(t.db, { preferences: { listView: 'list', toolbarLabels: 'yes' } })
     // 形の違う値は既定に読む。
-    expect((await t.call('GET', '/api/me', t.as(me))).body.preferences).toEqual({ toolbarLabels: false })
+    expect((await t.call('GET', '/api/me', t.as(me))).body.preferences).toEqual({
+      toolbarLabels: false,
+      listPreviews: true,
+    })
     await t.call('PATCH', '/api/me/preferences', t.as(me), { toolbarLabels: true })
     expect(await t.stored(me)).toEqual({ listView: 'list', toolbarLabels: true })
   })
@@ -96,6 +122,8 @@ describe('screen preferences', () => {
       { toolbarLabels: 'true' },
       { toolbarLabels: 1 },
       { toolbarLabels: null },
+      { listPreviews: 'false' },
+      { listPreviews: 0 },
       { toolbarLabels: true, theme: 'dark' },
       { isAdmin: true },
       [true],
@@ -156,9 +184,12 @@ describe('screen preferences', () => {
   })
 
   test('readPreferences fills the defaults and ignores anything else', () => {
-    expect(readPreferences(null)).toEqual({ toolbarLabels: false })
-    expect(readPreferences([true])).toEqual({ toolbarLabels: false })
-    expect(readPreferences({ toolbarLabels: true, x: 1 })).toEqual({ toolbarLabels: true })
+    expect(readPreferences(null)).toEqual({ toolbarLabels: false, listPreviews: true })
+    expect(readPreferences([true])).toEqual({ toolbarLabels: false, listPreviews: true })
+    expect(readPreferences({ toolbarLabels: true, x: 1 })).toEqual({ toolbarLabels: true, listPreviews: true })
+    // 一覧の下見（TH-4）: false だけが効く（形の違う値は既定の「出す」）。
+    expect(readPreferences({ listPreviews: false })).toEqual({ toolbarLabels: false, listPreviews: false })
+    expect(readPreferences({ listPreviews: 'no' })).toEqual({ toolbarLabels: false, listPreviews: true })
   })
 })
 

@@ -1,0 +1,53 @@
+import type { MailTexts } from './types'
+
+// ベータ（機械の訳。人は確かめていない）。全部が重い文。用語は packages/web/src/i18n/GLOSSARY.md（vous）。
+// « » と : の内側・前は、改行しない空白（U+00A0。` ` で書く）。
+export const fr: MailTexts = {
+  someone: 'Un autre utilisateur',
+  agent: 'Un agent',
+  item: 'un élément',
+  untitled: 'Sans titre',
+  open: 'Ouvrir',
+  person: '{actor}',
+  'kind.doc': 'un document',
+  'kind.board': 'un tableau blanc',
+  'kind.page': 'une page',
+  'kind.sheet': 'une feuille',
+  'kind.slides': 'des diapositives',
+  footerNotify: 'Si vous ne souhaitez plus recevoir ces e-mails, vous pouvez les désactiver sur cette page.',
+  footerInvite:
+    'Si vous ne souhaitez plus recevoir d’invitations de cette personne, vous pouvez les désactiver sur cette page.',
+  unsubscribe: 'Se désabonner',
+  sentBy: 'Envoyé par {product}. Les réponses ne sont pas lues.',
+  'invite.artifact.subject': '{who} a partagé {kind} avec vous',
+  'invite.artifact.lead': '{who} a partagé {kind} avec vous.',
+  'invite.org.subject': '{who} vous a invité à rejoindre une équipe',
+  'invite.org.lead': '{who} vous a invité à rejoindre une équipe sur {product}.',
+  'invite.project.subject': '{who} vous a invité à rejoindre un projet',
+  'invite.project.lead': '{who} vous a invité à rejoindre un projet sur {product}.',
+  'notify.mention.subject': '{who} vous a mentionné dans « {title} »',
+  'notify.mention.lead': '{who} vous a mentionné dans « {title} ».',
+  'notify.reply.subject': 'Nouvelle réponse dans « {title} »',
+  'notify.reply.lead': '{who} a répondu à votre commentaire dans « {title} ».',
+  'notify.approval.subject': 'Demande d’approbation dans « {title} »',
+  'notify.approval.lead': '{who} vous demande d’approuver une modification dans « {title} ».',
+  'notify.question.subject': 'Une question dans « {title} »',
+  'notify.question.lead': '{who} a posé une question dans « {title} ».',
+  'notify.comment.subject': 'Nouveau commentaire dans « {title} »',
+  'notify.comment.lead': '{who} a commenté « {title} ».',
+  'page.title': 'Paramètres des e-mails',
+  'page.heading': 'E-mails que vous recevez',
+  'page.choose': 'Choisissez ce que vous souhaitez arrêter.',
+  'page.stop.category': 'Arrêter ce type de notification',
+  'page.stop.from': 'Arrêter les invitations de cette personne',
+  'page.stop.all': 'Arrêter tous les e-mails',
+  'page.done.heading': 'C’est fait',
+  'page.done.body':
+    'Votre choix a été enregistré : {choice}. Vous pouvez réactiver les e-mails dans les paramètres de l’application.',
+  'page.unusable.heading': 'Ce lien ne peut pas être utilisé',
+  'page.unusable.body':
+    'Il a peut-être expiré ou il est incomplet. Vous pouvez désactiver les e-mails dans les paramètres de l’application.',
+  'page.badChoice': 'Ce choix n’est pas disponible.',
+  'page.tryLater': 'Veuillez réessayer plus tard.',
+  'page.tooMany': 'Trop de demandes. Attendez une minute, puis réessayez.',
+}

@@ -284,6 +284,9 @@ export function visibleText(doc: Y.Doc): string {
 
 // ---- 部屋の土台 ---------------------------------------------------------------------------------
 
+/** テストの部屋の既定の、回数の上限（外す。TY-2）。 */
+const NO_WRITE_RATE = { windowMs: 10_000, batched: Number.MAX_SAFE_INTEGER, single: Number.MAX_SAFE_INTEGER }
+
 export interface HarnessOptions {
   /** 文書・ボードの ID（＝ 部屋の名前）。 */
   artifactId: string
@@ -345,6 +348,10 @@ export interface HarnessControl {
   failReport: number
   /** 次の n 回の「最後に直した人」の書き込みを失敗させる（T2a-11）。 */
   failLastEdit: number
+  /** 次の n 回の「一覧の下見」の書き込みを失敗させる（TH-2）。 */
+  failPreview: number
+  /** 一覧の下見の書き込みを頼んだ回数（TH-2）。 */
+  previewWrites: number
   /** 差し替える検査（差し込み口の確かめ用）。 */
   rules: ContentRules | null
   /** 権限を聞いた回ごとの、聞いた人の並び。 */
@@ -372,6 +379,8 @@ export function makeRoomHarness(Base: RoomClass, o: HarnessOptions) {
     failQuarantine: false,
     failReport: 0,
     failLastEdit: 0,
+    failPreview: 0,
+    previewWrites: 0,
     rules: null,
     accessCalls: [],
     pauseGate: null,
@@ -386,7 +395,9 @@ export function makeRoomHarness(Base: RoomClass, o: HarnessOptions) {
     protected override tuning(): RoomTuning {
       // 既定は本体と同じ（T2a-12: 前は段1の素の文字に固定していた）。段1の形を見るテストだけが、
       // `tuning.docRulesTarget` で 1 にする（そのテストのファイルに理由を書く）。
-      return { ...super.tuning(), ...o.tuning }
+      // 回数の上限（TY-2）は、既定で外す: 時刻を止めたテストは、たくさんの書き込みを同じ時刻に送るので、本物の上限に当たる
+      // （本物の人の速さではない）。上限を見るテスト（room-write-rate.test.ts）は、`tuning.writeRate` で置く。
+      return { ...super.tuning(), writeRate: NO_WRITE_RATE, ...o.tuning }
     }
     protected override now(): number {
       return clock()
@@ -442,6 +453,14 @@ export function makeRoomHarness(Base: RoomClass, o: HarnessOptions) {
       }
       return o.db
     }
+    protected override previewDb(): DrizzleD1Database {
+      control.previewWrites++
+      if (control.failPreview > 0) {
+        control.failPreview--
+        throw new Error('injected D1 failure')
+      }
+      return o.db
+    }
     protected override adminDb(): DrizzleD1Database {
       if (control.failReport > 0) {
         control.failReport--
@@ -475,6 +494,10 @@ export function makeRoomHarness(Base: RoomClass, o: HarnessOptions) {
     /** 今の行き先の形で、この部屋の本文がエディターの形か。 */
     editorForm(kind: string): boolean {
       return kind === 'doc' && this.tuning().docRulesTarget === DOC_RULES.editor
+    }
+    /** エディターの形の文書の決まりの版（TE-0。部屋の数字 `docEditorRules`）。 */
+    editorRules(): number {
+      return this.tuning().docEditorRules
     }
   }
 
@@ -524,19 +547,20 @@ export function makeRoomHarness(Base: RoomClass, o: HarnessOptions) {
     const kind = opts.kind ?? 'doc'
     headers.set(ROOM_HEADER.kind, kind)
     const editorForm = room.editorForm(kind)
-    // 既定は、本体の画面と同じ版を名乗る（文書の画面はエディターの形なら 2。ボードは段3a の版 `BOARD_RULES_TARGET`。T3a-2）。
+    // 既定は、本体の画面と同じ版を名乗る（文書の画面はエディターの形なら、エディターの決まりの版 `docEditorRules`。TE-0。ボードは段3a の版 `BOARD_RULES_TARGET`。T3a-2）。
     const rules =
       opts.rules === undefined
         ? kind === 'board'
           ? BOARD_RULES_TARGET
           : kind === 'slides'
-            ? SLIDES_RULES_TARGET
+            ? // 部屋の版（M2: HTML を開けるテストは tuning で版 4 にする。画面も同じ版を名乗る）。
+              (o.tuning?.slidesRules ?? SLIDES_RULES_TARGET)
             : kind === 'page'
               ? PAGE_RULES_TARGET
               : kind === 'sheet'
                 ? SHEET_RULES_TARGET
                 : editorForm
-                  ? DOC_RULES.editor
+                  ? room.editorRules()
                   : ROOM_RULES_VERSION
         : opts.rules
     headers.set(ROOM_HEADER.rules, rules === null ? '' : String(rules))
@@ -555,6 +579,9 @@ export function makeRoomHarness(Base: RoomClass, o: HarnessOptions) {
       if (client.closeCode === null) client.closeCode = code ?? 1005
       closeEvents.push({ ws, code: code ?? 1005, reason: reason ?? '' })
     }
+    // つないだときに部屋が閉じた（TE-0 の門。世代が古い）: 閉じたコードを、先に写す。
+    const early = ws.closed[0]
+    if (early) client.closeCode = early.code ?? 1005
     // つないだときに部屋が送った分（hello、sync step 1、カーソル）を、先に受け取る。
     for (const message of ws.sent) client.receive(message)
     ws.onSend = (data) => client.receive(data)

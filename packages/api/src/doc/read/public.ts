@@ -4,7 +4,8 @@
 // 決め:
 //   - 通すのは、決まりにある節の種類と書式だけ。知らない節は、子ごと落とす。知らない書式は落とす（文字は残す）。
 //   - 属性は、描くのに要るものだけを、決まりの値の範囲で通す（見出しの段、番号の始まり、チェック、コードの言語、
-//     セルの結合と寄せ、画像の添付の ID と代替の文字、日付のチップの日付）。**ブロックの ID は出さない**（読む人に要らない）。
+//     セルの結合と寄せ、画像の添付の ID と代替の文字とキャプション、ファイルの添付の ID と表示名（TD-2）、日付のチップの日付、
+//     囲みの種類、並びの列の数）。**ブロックの ID は出さない**（読む人に要らない）。
 //     **メンションのチップは、人の ID も名前も出さない**（T2b-7）。
 //   - リンクは `linkRenderAttrs`（`@app/editor`。部屋・公開リンク・画面が同じ関数で描く）の答えだけを持つ。
 //     危ない URL は href が付かない（文字は残る）。外へのリンクには target と rel="noopener noreferrer …"。
@@ -36,7 +37,12 @@ const KEEP_ATTRS: Record<string, readonly string[]> = {
   codeBlock: ['language'],
   tableCell: ['colspan', 'rowspan', 'align'],
   tableHeader: ['colspan', 'rowspan', 'align'],
-  image: ['attachment', 'alt'],
+  image: ['attachment', 'alt', 'caption'],
+  // ファイル（TD-2）: 添付の ID と表示名だけ（種類と大きさは節に無い。公開の答えの `fileInfo` で出す。TD-5）。
+  file: ['attachment', 'name'],
+  // TE-1（SPEC_doc_rich_v01 6.2）: 囲みの種類、並びの列の数。
+  callout: ['kind'],
+  gallery: ['columns'],
   // チップ（T2b-7）: 日付は日付だけ。**メンションは、人の ID も名前も出さない**（公開リンクの外の人に、組織の人を見せない。
   // 画面は「@メンバー」と出す）。
   date: ['date'],
@@ -76,7 +82,8 @@ function safeNode(n: DocNode, depth: number, keepPeople: boolean): PublicNode | 
   const attrs: Record<string, string | number | boolean | null> = {}
   for (const key of keep) {
     const value = n.attrs?.[key]
-    if (value === undefined) continue
+    // キャプションの無い画像は、属性を持たない（前の版の木と同じ形）。
+    if (value === undefined || (key === 'caption' && value === null)) continue
     if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean' && value !== null) continue
     if (checkAttribute(n.type, key, value) !== null) continue
     attrs[key] = value
@@ -85,8 +92,11 @@ function safeNode(n: DocNode, depth: number, keepPeople: boolean): PublicNode | 
   if (n.type === 'heading' && !('level' in attrs)) attrs.level = 6
   // 添付を指していない画像は描けない。
   if (n.type === 'image' && !('attachment' in attrs)) return null
+  if (n.type === 'file' && !('attachment' in attrs)) return null
   // 暦に無い日の日付のチップは描かない。
   if (n.type === 'date' && !('date' in attrs)) return null
+  // 種類の無い・悪い囲みは、メモにする（落とすと中身が消えるため）。
+  if (n.type === 'callout' && !('kind' in attrs)) attrs.kind = 'note'
   if (Object.keys(attrs).length > 0) node.attrs = attrs
   const content: PublicNode[] = []
   for (const c of n.content ?? []) {
@@ -94,6 +104,11 @@ function safeNode(n: DocNode, depth: number, keepPeople: boolean): PublicNode | 
     if (safe) content.push(safe)
   }
   if (content.length > 0) node.content = content
+  // 並び（TE-1）: 空は描かない。1枚だけなら、ふつうの画像として返す（2人の同時の編集で残る形。読む側が皆同じに描く）。
+  if (n.type === 'gallery') {
+    if (content.length === 0) return null
+    if (content.length === 1) return content[0]!
+  }
   return node
 }
 

@@ -2,7 +2,7 @@
 // 部屋は偽の実行環境（room/testing.ts）、D1 は bun:sqlite、R2 は偽物（snapshot.test.ts と同じ）。
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { type BoardElement, boardKv, readElements } from '@app/board'
-import { BOARD_RULES } from '@app/shared'
+import { BOARD_RULES, BOARD_RULES_TARGET } from '@app/shared'
 import { asc, eq } from 'drizzle-orm'
 import * as Y from 'yjs'
 import { SYSTEM_ACTOR, actorOf } from '../db/actor'
@@ -122,7 +122,7 @@ describe('board versions', () => {
   test('a version stores the board with the board rules version in its format', async () => {
     const { db, id, r2 } = await history()
     const [row] = await rowsOf(db, id)
-    expect(row).toMatchObject({ versionNo: 1, contentFormat: snapshotContentFormat(BOARD_RULES.elementsKv) })
+    expect(row).toMatchObject({ versionNo: 1, contentFormat: snapshotContentFormat(BOARD_RULES_TARGET) })
     expect(ids(elementsIn(await bytesOf(r2, row.storageKey)))).toEqual(['dropped', 'keep', 'moved'])
   })
 

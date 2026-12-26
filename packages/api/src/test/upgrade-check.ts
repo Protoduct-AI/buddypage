@@ -8,6 +8,29 @@
 
 import type { DbPicture } from './kinds-migration'
 
+/**
+ * 前からある列の値を、移行が書き換えてよい、ただ1つの例外（狭く決める）。
+ * 0017_mail_locale.sql: メールの言語が空の人（`users.preferences` に `mailLocale` が無い）に `"ja"` を足す（前の既定と同じ値。
+ * SPEC_i18n_v01 4.5 M2、TI-5 のレビュー (b)）。前の版のコードも `ja` を読めるので、戻しても壊れない。
+ * 比べるときは、前に無く後に `"ja"` で足された `mailLocale` だけを除く。ほかの値・ほかのキーが変われば、今までどおり落ちる。
+ */
+function withoutFilledMailLocale(table: string, before: Record<string, unknown>[], after: Record<string, unknown>[]) {
+  if (table !== 'users') return after
+  return after.map((row, i) => {
+    const old = before[i]
+    if (!old || !('preferences' in row)) return row
+    const parse = (v: unknown) => (typeof v === 'string' ? (JSON.parse(v) as Record<string, unknown>) : null)
+    const was = parse(old.preferences)
+    const now = parse(row.preferences)
+    if (!now || now.mailLocale !== 'ja' || (was && 'mailLocale' in was)) return row
+    const { mailLocale: _filled, ...rest } = now
+    // 前が NULL で、足したのが mailLocale だけなら、前と同じ NULL に戻して比べる。
+    const restored = was === null && Object.keys(rest).length === 0 ? null : JSON.stringify(rest)
+    const sameText = was !== null && JSON.stringify(was) === restored
+    return { ...row, preferences: sameText ? old.preferences : restored }
+  })
+}
+
 /** 前の写しにある列だけを残す（足した列を除く）。 */
 function oldColumnsOnly(
   after: Record<string, unknown>[],
@@ -28,7 +51,7 @@ export function upgradeDifferences(before: DbPicture, after: DbPicture): string[
     if (after.counts[t] !== before.counts[t])
       out.push(`表 ${t} の行の数が変わった（${before.counts[t]} → ${after.counts[t]}）`)
     const b = before.rows[t] ?? []
-    const a = oldColumnsOnly(after.rows[t] ?? [], b)
+    const a = withoutFilledMailLocale(t, b, oldColumnsOnly(after.rows[t] ?? [], b))
     const missingCols = b[0]
       ? Object.keys(b[0]).filter((k) => after.rows[t]?.[0] && !(k in (after.rows[t]?.[0] ?? {})))
       : []

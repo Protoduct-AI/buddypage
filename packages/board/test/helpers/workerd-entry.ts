@@ -39,7 +39,7 @@ export default {
       const back = readElements(doc)
       out.roundTrip = JSON.stringify(back) === JSON.stringify(els)
       const text = outlineToText(readBoard(back))
-      out.hasSection = text.includes('## セクション: 困ったこと [komatta]')
+      out.hasSection = text.includes('## Section: 困ったこと [komatta]')
       const plan = planEdit(back, [{ op: 'add_note', section: 'komatta', text: '足した 👍🏽' }])
       const map = new Map(back.map((e) => [e.id, e]))
       for (const p of plan.puts) map.set(p.id, p)

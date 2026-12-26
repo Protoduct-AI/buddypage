@@ -8,6 +8,7 @@
 // - 期限を過ぎたカードは、読み直しを待たずに画面から外す（サーバーも、期限の後は答えを受けない）。
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { settleRoom } from '@/lib/room-settle'
 
 export interface QuestionOption {
   label: string
@@ -161,6 +162,8 @@ export function useQuestions(
   const answer = useCallback(
     async (id: string, body: Answer): Promise<AnswerOutcome> => {
       try {
+        // TY-1 の S4: 答えを受けたエージェントは、続けて本文を読む。送り切って、部屋が受け取るのを待ってから（上限 3 秒）。
+        await settleRoom(artifactId)
         const res = await fetchRef.current(`/api/questions/${encodeURIComponent(id)}/answer`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -183,7 +186,7 @@ export function useQuestions(
         return 'failed'
       }
     },
-    [refresh],
+    [artifactId, refresh],
   )
 
   return { cards, answer, refresh }

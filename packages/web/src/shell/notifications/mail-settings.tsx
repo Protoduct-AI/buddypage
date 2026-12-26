@@ -1,10 +1,10 @@
 // 設定の画面の「メールの通知」（TM-3。SPEC v08 6.1「設定の画面で、種類ごとに切れる」）。
 // サーバーは routes/notifications.ts の GET/PUT /api/notifications/mail。止めるリンクで止めたものも、ここに出て、戻せる。
 // 見た目は「表示」の区切りと同じスイッチ（白と黒、大きな丸み。色だけで伝えず、オン・オフを文字でも出す）。
-// メールの言葉は、この画面の言葉に合わせる（変えるたびに、今の言葉も送る）。
+// メールの言葉は、画面の言語が決まった・変わったときに起動の所が送る（lib/mail-locale.ts）。ここでは送らない。
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { getLocale, t } from '@/i18n'
+import { type Locale, t } from '@/i18n'
 import { api } from '@/lib/api'
 import { SettingSwitch } from '../settings/display'
 import { failureText } from '../settings/api'
@@ -17,7 +17,7 @@ export type MailCategory = (typeof MAIL_CATEGORIES)[number]
 export interface MailSettings {
   mail: 'on' | 'none' | 'unavailable'
   hasEmail: boolean
-  locale: 'ja' | 'en'
+  locale: Locale
   all: boolean
   categories: Record<MailCategory, boolean>
   undeliverable: boolean
@@ -25,7 +25,7 @@ export interface MailSettings {
 
 export const mailSettingsApi = {
   get: () => api.get<MailSettings>('/api/notifications/mail'),
-  put: (change: { all?: boolean; categories?: Partial<Record<MailCategory, boolean>>; locale?: 'ja' | 'en' }) =>
+  put: (change: { all?: boolean; categories?: Partial<Record<MailCategory, boolean>>; locale?: Locale }) =>
     api.put<MailSettings>('/api/notifications/mail', change),
 }
 
@@ -67,7 +67,7 @@ export function MailSection() {
   const change = (key: string, body: Parameters<typeof mailSettingsApi.put>[0], done: string) => {
     if (busy) return
     setBusy(key)
-    mailSettingsApi.put({ ...body, locale: getLocale() }).then(
+    mailSettingsApi.put(body).then(
       (saved) => {
         setBusy(null)
         setState({ status: 'ready', data: saved })

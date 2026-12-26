@@ -160,7 +160,10 @@ export function VersionViewer({ artifact, versionNo, onClose, onRestored }: Vers
           ref={heading}
           tabIndex={-1}
           data-version-heading=""
-          className="rounded-(--radius-btn) text-h1 break-words outline-none focus-visible:outline-3 focus-visible:outline-solid focus-visible:outline-(--color-focus)"
+          // 焦点は読み上げの起点として置くだけ（tabIndex=-1。Tab では止まらない、操作できる部品でない）。設定・ごみ箱・
+          // 招待・承認の見出しと同じく、輪は出さない。輪にボタンの丸み（見た目 C で 999px）をかけると、何行もの題が
+          // 手描きの楕円で囲まれて見えていた（2026-12-07）。操作できる部品の輪は今までどおり。
+          className="text-h1 break-words outline-none"
         >
           <span className="sr-only">{t('history.view.headingPrefix', { no: versionNo })}</span>
           {title}

@@ -5,7 +5,19 @@
 // - 画像は、決まりのとおり、その文書の添付の ID だけ。書き出しに入れる前に、頭のバイトで種類と大きさを確かめる
 //   （PNG・JPEG・GIF は、そのまま。WebP・AVIF は、画面が PNG に描き直す。ほかは入れない）。SVG は入れない
 //   （SPEC v08 2a 章の X16: 中身のオリジンから戻る SVG は信用しないデータ。HTML として入れない）。
-import { type DocNode, docModel, isAttachmentId, isChipDate, isPersonId, listTabs, tabBody } from '@app/editor'
+// - ファイルのブロック（TD-2）は、中身を入れず、表示名の1行の段落にする（SPEC_files 3.2。添付の ID と `attachment:` の
+//   道は、アプリの外では使えないので書かない）。名前の無いファイルは何も書かない。読むときに変えるので、Markdown・
+//   Word・PDF の3つとも同じ。
+import {
+  type DocNode,
+  docModel,
+  isAttachmentId,
+  isChipDate,
+  isPersonId,
+  listTabs,
+  normalizeFileName,
+  tabBody,
+} from '@app/editor'
 import type * as Y from 'yjs'
 
 export interface ExportTab {
@@ -34,7 +46,33 @@ export interface ExportLabels {
   date(date: string): string
   /** 入れられなかった画像の代わりの文字。 */
   missingImage(alt: string | null): string
+  /** 囲みの種類の名前（TE-4。見る人の言葉で）。無ければ英語の名前。 */
+  callout?(kind: string): string
 }
+
+const CALLOUT_NAMES: Record<string, string> = {
+  note: 'Note',
+  tip: 'Tip',
+  important: 'Important',
+  warning: 'Warning',
+  caution: 'Caution',
+}
+
+/** 囲みの種類（決まりの外は note）と、その名前。 */
+export function calloutLabel(n: DocNode, labels: ExportLabels): { kind: string; name: string } {
+  const raw = n.attrs?.kind
+  const kind = typeof raw === 'string' && raw in CALLOUT_NAMES ? raw : 'note'
+  return { kind, name: labels.callout?.(kind) ?? CALLOUT_NAMES[kind]! }
+}
+
+/** 画像のキャプション（1行の素の文字。無ければ null）。 */
+export function captionOf(n: DocNode): string | null {
+  const c = n.attrs?.caption
+  return typeof c === 'string' && c.trim() !== '' ? c : null
+}
+
+/** 表のセルの中の画像の、紙の上の上限（SPEC_doc_rich_v01 4.4 の 240px）。 */
+export const CELL_IMAGE_MAX = 240
 
 /** 書き出す種類。 */
 export type ExportFormat = 'markdown' | 'docx' | 'pdf'
@@ -50,9 +88,20 @@ export function readExportDoc(
 ): ExportDoc {
   const tabs = listTabs(doc).map((tab, i) => ({
     title: tabTitle(tab.title, i),
-    nodes: docModel.blocks(tabBody(doc, tab.id)).map((b) => docModel.toNode(b)),
+    nodes: fileLines(docModel.blocks(tabBody(doc, tab.id)).map((b) => docModel.toNode(b))),
   }))
   return { title, tabs }
+}
+
+/** ファイルのブロックを、表示名の1行の段落にする（名前が無ければ落とす）。入れ子の中も。ほかは、そのまま。 */
+export function fileLines(nodes: readonly DocNode[]): DocNode[] {
+  return nodes.flatMap((n): DocNode[] => {
+    if (n.type === 'file') {
+      const name = normalizeFileName(n.attrs?.name)
+      return name ? [{ type: 'paragraph', content: [{ type: 'text', text: name }] }] : []
+    }
+    return [n.content ? { ...n, content: fileLines(n.content) } : n]
+  })
 }
 
 /** 中身の全部を、文書の順に歩く。 */

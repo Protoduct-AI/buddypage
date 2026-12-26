@@ -1,6 +1,8 @@
 // メールの口（TM-1。SPEC v08 6.1）。
 //
-// 1. 止めるリンク（ログインなし）: `/mail/unsubscribe?m=<行の ID>&t=<印>`
+// 1. 止めるリンク（ログインなし）: `/mail/unsubscribe?m=<行の ID>&t=<印>&l=<言語>`
+//    - ページは、メールの言語で1つだけ出す（SPEC_i18n_v01 4.5 M5）。`l` は表示の言語にしか使わない（10 の言語の
+//      ほかと、無いときは英語）。`<html lang>` も合わせる。止める範囲・権限には関わらない。
 //    - GET は、確かめのページだけを返す（押すまで止めない。メールの安全の確かめの仕組みが、リンクを先に開くため）。
 //    - POST で止める。ページのボタンからと、メールの仕組みの「ワンクリック」（RFC 8058。本文
 //      `List-Unsubscribe=One-Click`）の両方。
@@ -25,6 +27,8 @@ import { sha256Hex } from '../db/hash'
 import { auditLog, mailBlocks, mailOutbox, mailState, orgs } from '../db/schema'
 import { mailMode } from '../mail/config'
 import { emailKey, readMailState, userKey } from '../mail/outbox'
+import { type MailLocale, fillText, pageLocaleOf } from '../mail/locale'
+import { MAIL_TEXTS, type MailTexts } from '../mail/locales'
 import { escapeHtml } from '../mail/templates'
 import { writeFreeze } from '../middleware/write-freeze'
 import type { AppEnv } from '../types'
@@ -40,9 +44,14 @@ const PAGE_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
 } as const
 
+/** ページの言語（リンクの `l`）。 */
+const localeOf = (c: Context<AppEnv>): MailLocale => pageLocaleOf(c.req.query('l'))
+const textsOf = (c: Context<AppEnv>): MailTexts => MAIL_TEXTS[localeOf(c)]
+
 function page(c: Context<AppEnv>, status: 200 | 400 | 404 | 503, bodyHtml: string) {
-  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><title>Email settings</title></head>
-<body style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Hiragino Sans','Noto Sans JP',sans-serif;background:Canvas;color:CanvasText;">
+  const locale = localeOf(c)
+  const html = `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><title>${escapeHtml(MAIL_TEXTS[locale]['page.title'])}</title></head>
+<body style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Hiragino Sans','PingFang SC','Microsoft YaHei','Malgun Gothic','Noto Sans JP','Noto Sans',sans-serif;background:Canvas;color:CanvasText;">
 <main style="max-width:520px;margin:0 auto;padding:64px 24px;line-height:1.6;">${bodyHtml}</main></body></html>`
   return c.body(html, status, PAGE_HEADERS)
 }
@@ -52,25 +61,27 @@ const BTN =
 const PRIMARY = `${BTN}background:#0d0d0d;color:#ffffff;`
 const SECONDARY = `${BTN}background:#f0f0f0;color:#0d0d0d;`
 
-const unusable = (c: Context<AppEnv>) =>
-  page(
+const unusable = (c: Context<AppEnv>) => {
+  const w = textsOf(c)
+  return page(
     c,
     404,
-    `<h1 style="font-size:22px;">このリンクは使えません</h1><p>期限が切れたか、形が違います。アプリの設定の画面で、メールを止められます。</p>
-<p lang="en" style="color:GrayText;">This link cannot be used. It may have expired. You can turn off emails in the app settings.</p>`,
+    `<h1 style="font-size:22px;">${escapeHtml(w['page.unusable.heading'])}</h1><p>${escapeHtml(w['page.unusable.body'])}</p>`,
   )
+}
+const paragraph = (text: string) => `<p>${escapeHtml(text)}</p>`
 
 /** 回数の制限（公開リンクと同じ束ね・同じ数え方）。束ねが無い・確かめられないときは、通さない。 */
 const limit = createMiddleware<AppEnv>(async (c, next) => {
   const limiter = c.env.RL_PUBLIC
-  if (!limiter) return page(c, 503, '<p>Please try again later.</p>')
+  if (!limiter) return page(c, 503, paragraph(textsOf(c)['page.tryLater']))
   let success: boolean
   try {
     ;({ success } = await limiter.limit({ key: `public:${c.req.header('CF-Connecting-IP') ?? 'unknown'}` }))
   } catch {
-    return page(c, 503, '<p>Please try again later.</p>')
+    return page(c, 503, paragraph(textsOf(c)['page.tryLater']))
   }
-  if (!success) return page(c, 503, '<p>Too many requests. Wait a minute, then try again.</p>')
+  if (!success) return page(c, 503, paragraph(textsOf(c)['page.tooMany']))
   await next()
 })
 
@@ -108,28 +119,29 @@ function scopesFor(row: UnsubRow): Scope[] {
   return ['category', 'all']
 }
 
-const LABEL: Record<Scope, { ja: string; en: string }> = {
-  category: { ja: 'この種類の知らせを止める', en: 'Stop this kind of notification' },
-  from: { ja: 'この人からの招待を止める', en: 'Stop invitations from this person' },
-  all: { ja: 'すべてのメールを止める', en: 'Stop all emails' },
-}
+const LABEL = {
+  category: 'page.stop.category',
+  from: 'page.stop.from',
+  all: 'page.stop.all',
+} as const satisfies Record<Scope, keyof MailTexts>
 
 export const mailPages = new Hono<AppEnv>()
 
 mailPages.get('/unsubscribe', limit, async (c) => {
   const row = await rowFor(c)
   if (!row) return unusable(c)
-  const action = `/mail/unsubscribe?m=${encodeURIComponent(c.req.query('m') ?? '')}&t=${encodeURIComponent(c.req.query('t') ?? '')}`
+  const w = textsOf(c)
+  const action = `/mail/unsubscribe?m=${encodeURIComponent(c.req.query('m') ?? '')}&t=${encodeURIComponent(c.req.query('t') ?? '')}&l=${encodeURIComponent(localeOf(c))}`
   const buttons = scopesFor(row)
     .map(
       (scope, i) =>
-        `<button type="submit" name="scope" value="${scope}" style="${i === 0 ? PRIMARY : SECONDARY}">${escapeHtml(LABEL[scope].ja)}<br><span lang="en" style="font-weight:400;font-size:14px;">${escapeHtml(LABEL[scope].en)}</span></button>`,
+        `<button type="submit" name="scope" value="${scope}" style="${i === 0 ? PRIMARY : SECONDARY}">${escapeHtml(w[LABEL[scope]])}</button>`,
     )
     .join('')
   return page(
     c,
     200,
-    `<h1 style="font-size:22px;margin:0 0 12px;">メールの受け取り</h1><p style="margin:0 0 32px;">止めたいものを選んでください。<span lang="en" style="color:GrayText;"> Choose what to stop.</span></p>
+    `<h1 style="font-size:22px;margin:0 0 12px;">${escapeHtml(w['page.heading'])}</h1><p style="margin:0 0 32px;">${escapeHtml(w['page.choose'])}</p>
 <form method="post" action="${escapeHtml(action)}">${buttons}</form>`,
   )
 })
@@ -147,8 +159,7 @@ mailPages.post('/unsubscribe', writeFreeze, limit, async (c) => {
   }
   const allowed = scopesFor(row)
   const scope = (allowed as string[]).includes(asked ?? '') ? (asked as Scope) : null
-  if (!scope)
-    return page(c, 400, '<p>この選び方は使えません。<span lang="en"> This choice is not available.</span></p>')
+  if (!scope) return page(c, 400, paragraph(textsOf(c)['page.badChoice']))
 
   // 止める相手: 利用者あては、その人（メールを変えても効く）。招待は、メールあて。
   // 「すべて」は、その住所あて（招待）にも効かせる（利用者あての行の SHA-256 は、入れた時のその人のメール）。
@@ -172,11 +183,11 @@ mailPages.post('/unsubscribe', writeFreeze, limit, async (c) => {
       target: [mailBlocks.recipientKey, mailBlocks.scope],
       set: { reason: 'unsubscribed', expiresAt: null },
     })
+  const w = textsOf(c)
   return page(
     c,
     200,
-    `<h1 style="font-size:22px;">止めました</h1><p>${escapeHtml(LABEL[scope].ja)}、を受け付けました。アプリの設定の画面で、戻せます。</p>
-<p lang="en" style="color:GrayText;">Done. You can turn emails back on in the app settings.</p>`,
+    `<h1 style="font-size:22px;">${escapeHtml(w['page.done.heading'])}</h1>${paragraph(fillText(w['page.done.body'], { choice: w[LABEL[scope]] }))}`,
   )
 })
 

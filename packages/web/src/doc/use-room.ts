@@ -5,7 +5,7 @@
 // - 外枠（shell/topbar）には `useArtifactFrame()` で、部屋の様子（reportStatus）、開いている人（reportPeople）、
 //   届いた題（applyTitle）を知らせる。外枠は部屋につながない。
 // - 開いているもの（id）が変わったら、前の部屋を閉じて、次の部屋につなぐ。画面を閉じたら、部屋を閉じる。
-import { type ArtifactRole, DOC_RULES_TARGET, ROOM_RULES_VERSION, type RoomCapacityLevel } from '@app/shared'
+import { type ArtifactRole, DOC_EDITOR_RULES, ROOM_RULES_VERSION, type RoomCapacityLevel } from '@app/shared'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
@@ -114,9 +114,9 @@ export function useArtifactRoom(artifactId: string, roomOptions: ArtifactRoomOpt
   // 外枠が、この id のものを読み終えてからつなぐ（別の文書へ移った直後は、外枠がまだ前のものを持っている。
   // そのままつなぐと、外枠が読み直す間に閉じて、もう一度つなぐことになり、接続券を無駄に使う）。
   const ready = frame.artifact?.id === artifactId
-  // 画面が名乗る決まりの版: 文書は文書の形の版（T2a-5 でエディターの形）、ボードは土台の版。
+  // 画面が名乗る決まりの版: 文書はエディターの形の決まりの版（TE-0。`@app/editor` の SCHEMA_VERSION と同じ）、ボードは土台の版。
   const kind = ready ? frame.artifact?.kind : undefined
-  const rules = kind === 'board' ? ROOM_RULES_VERSION : DOC_RULES_TARGET
+  const rules = kind === 'board' ? ROOM_RULES_VERSION : DOC_EDITOR_RULES
 
   // 部屋につなぐ・閉じる（開いているものが変わったら、つなぎ直す）。
   useEffect(() => {

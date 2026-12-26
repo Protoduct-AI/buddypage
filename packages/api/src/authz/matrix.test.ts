@@ -9,8 +9,11 @@ import {
   OAUTH_SCOPES,
   ORG_ACTIONS,
   ORG_ACTION_RULES,
+  PROJECT_ACTIONS,
+  PROJECT_ACTION_RULES,
   canLink,
   canOrgRole,
+  canProjectRole,
   canRole,
 } from '@app/shared'
 import { eq } from 'drizzle-orm'
@@ -19,14 +22,25 @@ import {
   seedApiKey,
   seedArtifact,
   seedCast,
+  seedFolder,
   seedLinkShare,
   seedOAuthGrant,
+  seedProject,
+  seedProjectMember,
   seedShare,
   seedVersion,
 } from '../db/seed'
 import { orgMembers, orgs } from '../db/schema'
 import { type HarnessDb, makeDb } from '../test/harness'
-import { authorize, authorizeAccount, authorizeLink, authorizeOrg, denyResponse } from './index'
+import {
+  type Principal,
+  authorize,
+  authorizeAccount,
+  authorizeFolder,
+  authorizeLink,
+  authorizeOrg,
+  denyResponse,
+} from './index'
 
 // SPEC 9.1 の表（役割ごとの「できる・できない」）を、そのままテストの表にしたもの。
 //
@@ -76,7 +90,7 @@ version.read           |   o    |     o     |   o    |   o   |     x     |      
 version.list           |   o    |     o     |   o    |   o   |     x     |      o       |        o        |      o       |     x     |  x
 room.connect           |   o    |     o     |   o    |   o   |     x     |      o       |        o        |      o       |     x     |  x
 artifact.duplicate     |   o    |     o     |   o    |   o   |     x     |      o       |        o        |      o       |     x     |  x
-artifact.pin           |   o    |     o     |   o    |   o   |     x     |      o       |        o        |      o       |     x     |  x
+artifact.star          |   o    |     o     |   o    |   o   |     x     |      o       |        o        |      o       |     x     |  x
 comment.read           |   x    |     o     |   o    |   o   |     x     |      x       |        o        |      o       |     x     |  x
 comment.write          |   x    |     o     |   o    |   o   |     x     |      x       |        o        |      o       |     x     |  x
 comment.answer         |   x    |     o     |   o    |   o   |     x     |      x       |        o        |      o       |     x     |  x
@@ -119,7 +133,7 @@ version.read          | artifacts:read   | allow     | allow
 version.list          | artifacts:read   | allow     | allow
 room.connect          | -                | session   | session
 artifact.duplicate    | artifacts:write  | allow     | allow
-artifact.pin          | artifacts:write  | allow     | allow
+artifact.star         | artifacts:write  | allow     | allow
 comment.read          | artifacts:read   | allow     | allow
 comment.write         | artifacts:write  | allow     | allow
 comment.answer        | artifacts:write/comments:reply | allow | allow
@@ -703,5 +717,326 @@ describe('SPEC 9.1 — organization roles', () => {
         reason: 'user_inactive',
       })
     })
+  }
+})
+
+// ---------------------------------------------------------------------------------------------
+// 表4: プロジェクトの役割 × フォルダ（プロジェクトそのもの、中のフォルダ）に対する操作（SPEC_projects v07 の 9.1、5.3、5.5）。
+// 人（セッション）から。
+//
+//   manager〜viewer … 共有のプロジェクトのメンバー（組織ではメンバー）
+//   guest_editor・guest_viewer … 共有のプロジェクトのメンバーのゲスト
+//   org_admin       … メンバーでない組織の管理者（管理の人が居るプロジェクト）
+//   admin_unmanaged … メンバーでない組織の管理者（管理の人が居なくなったプロジェクト）
+//   admin_member_unmanaged … 編集の役割で入っている組織の管理者（管理の人が居なくなったプロジェクト。v07 の 9.1）
+//   organize        … 整理だけのプロジェクトでの、組織のメンバー（今のフォルダと同じ）
+//   guest_organize  … 整理だけのプロジェクトでの、ゲスト
+//   paused          … 共有が止まっているプロジェクトの管理の人（p＝409 project_paused）
+//   admin_unmanaged_paused … 管理の人が居なくなって、共有も止まっているプロジェクトの、メンバーでない組織の管理者
+// ---------------------------------------------------------------------------------------------
+const PROJECT_GRID = parseGrid(`
+操作                     | manager | editor | commenter | viewer | guest_editor | guest_viewer | org_admin | admin_unmanaged | admin_member_unmanaged | organize | guest_organize | paused | admin_unmanaged_paused
+project.read            |    o    |   o    |     o     |   o    |      o       |      o       |     x     |        x        |           o            |    o     |       x        |   o    |           x
+project.members.read    |    o    |   o    |     o     |   o    |      x       |      x       |     x     |        x        |           o            |    x     |       x        |   o    |           x
+project.items.add       |    o    |   o    |     x     |   x    |      x       |      x       |     x     |        x        |           o            |    o     |       x        |   p    |           x
+project.folder.create   |    o    |   o    |     x     |   x    |      x       |      x       |     x     |        x        |           o            |    o     |       x        |   p    |           x
+project.folder.rename   |    o    |   o    |     x     |   x    |      x       |      x       |     x     |        x        |           o            |    o     |       x        |   p    |           x
+project.folder.move     |    o    |   o    |     x     |   x    |      x       |      x       |     x     |        x        |           o            |    o     |       x        |   p    |           x
+project.folder.delete   |    o    |   o    |     x     |   x    |      x       |      x       |     x     |        x        |           o            |    o     |       x        |   p    |           x
+project.pins.manage     |    o    |   o    |     x     |   x    |      o       |      x       |     x     |        x        |           o            |    x     |       x        |   p    |           x
+project.update          |    o    |   x    |     x     |   x    |      x       |      x       |     x     |        x        |           x            |    o     |       x        |   o    |           x
+project.share           |    o    |   x    |     x     |   x    |      x       |      x       |     x     |        x        |           x            |    o     |       x        |   p    |           x
+project.widen           |    o    |   x    |     x     |   x    |      x       |      x       |     x     |        x        |           x            |    x     |       x        |   p    |           x
+project.narrow          |    o    |   x    |     x     |   x    |      x       |      x       |     x     |        x        |           x            |    x     |       x        |   o    |           x
+project.items.remove    |    o    |   x    |     x     |   x    |      x       |      x       |     x     |        x        |           x            |    x     |       x        |   o    |           x
+project.delete          |    o    |   x    |     x     |   x    |      x       |      x       |     x     |        x        |           x            |    o     |       x        |   o    |           x
+project.manager.appoint |    x    |   x    |     x     |   x    |      x       |      x       |     x     |        o        |           o            |    x     |       x        |   x    |           o
+`)
+
+// ---------------------------------------------------------------------------------------------
+// 表5: プロジェクトの形ごとの道（SPEC_projects v07 の 5.3 の道の表、成功の条件 24）。言葉は表2と同じ。
+//
+//   organize_* … 整理だけのプロジェクト（とその中）。n/a＝整理だけのプロジェクトには無い操作（表4の organize が x）。
+//                フォルダを変える操作は、今の `folder.manage`（表3）と同じ。
+//   shared_*   … 共有のプロジェクト（とその中。止まっている間も）。形を変える操作は人だけ。
+// ---------------------------------------------------------------------------------------------
+const PROJECT_VIA_GRID = parseGrid(`
+操作                     | organize_scope  | organize_api_key | organize_oauth | shared_scope    | shared_api_key | shared_oauth
+project.read            | artifacts:read  | allow            | allow          | artifacts:read  | allow          | allow
+project.members.read    | n/a             | n/a              | n/a            | artifacts:read  | allow          | allow
+project.items.add       | artifacts:write | allow            | allow          | artifacts:write | allow          | allow
+project.folder.create   | artifacts:write | allow            | allow          | -               | session        | session
+project.folder.rename   | artifacts:write | allow            | allow          | -               | session        | session
+project.folder.move     | artifacts:write | allow            | allow          | -               | session        | session
+project.folder.delete   | artifacts:write | allow            | allow          | -               | session        | session
+project.pins.manage     | n/a             | n/a              | n/a            | -               | session        | session
+project.update          | artifacts:write | allow            | allow          | -               | session        | session
+project.share           | -               | session          | session        | -               | session        | session
+project.widen           | n/a             | n/a              | n/a            | -               | session        | session
+project.narrow          | n/a             | n/a              | n/a            | -               | session        | session
+project.items.remove    | n/a             | n/a              | n/a            | -               | session        | session
+project.delete          | artifacts:write | allow            | allow          | -               | session        | session
+project.manager.appoint | n/a             | n/a              | n/a            | -               | session        | session
+`)
+/** 整理だけのプロジェクトで、今の組織の操作と同じ道になる操作（成功の条件 1・24）。 */
+const ORGANIZE_SAME_AS_TODAY: Record<string, string> = {
+  'project.read': 'folder.read',
+  'project.items.add': 'artifact.create',
+  'project.folder.create': 'folder.manage',
+  'project.folder.rename': 'folder.manage',
+  'project.folder.move': 'folder.manage',
+  'project.folder.delete': 'folder.manage',
+  'project.update': 'folder.manage',
+  'project.delete': 'folder.manage',
+}
+const PROJECT_ROLE_COLUMNS = ['manager', 'editor', 'commenter', 'viewer'] as const
+
+describe('SPEC_projects 9.1 — project roles: the table, the shared rules and the real decision agree', () => {
+  test('every project action has a row, every cell a known mark', () => {
+    sameMembers(PROJECT_GRID.rows.keys(), PROJECT_ACTIONS)
+    sameMembers(PROJECT_VIA_GRID.rows.keys(), PROJECT_ACTIONS)
+    for (const row of PROJECT_GRID.rows.values()) {
+      for (const [column, cell] of Object.entries(row))
+        expect(column.includes('paused') ? ['o', 'x', 'p'] : ['o', 'x']).toContain(cell)
+    }
+    const via = ['allow', 'session']
+    for (const [action, row] of PROJECT_VIA_GRID.rows) {
+      // 整理だけのプロジェクトに無い操作（表4の organize が x）だけが n/a。
+      const none = PROJECT_GRID.rows.get(action)?.organize === 'x'
+      for (const shape of ['organize', 'shared'] as const) {
+        const na = shape === 'organize' && none
+        for (const column of ['scope', 'api_key', 'oauth']) {
+          const cell = row[`${shape}_${column}`]
+          const known =
+            column === 'scope' ? ['-', ...API_KEY_SCOPES, ...OAUTH_SCOPES].includes(cell as never) : via.includes(cell)
+          expect(`${action} ${shape}_${column}:${na ? cell === 'n/a' : known}`).toBe(
+            `${action} ${shape}_${column}:true`,
+          )
+        }
+      }
+    }
+  })
+
+  const viaWord = (rule: { scope: string | null; apiKey: string; oauth: string } | null) =>
+    rule === null
+      ? 'n/a n/a n/a'
+      : [
+          rule.scope ?? '-',
+          ...(['apiKey', 'oauth'] as const).map((v) => (rule[v] === 'deny' ? 'session' : rule[v])),
+        ].join(' ')
+  const gridWord = (row: Record<string, string>, shape: 'organize' | 'shared') =>
+    [row[`${shape}_scope`], row[`${shape}_api_key`], row[`${shape}_oauth`]].join(' ')
+
+  test('the shared table (roles.ts) says the same', () => {
+    for (const [action, row] of PROJECT_GRID.rows) {
+      const rule = PROJECT_ACTION_RULES[action as keyof typeof PROJECT_ACTION_RULES]
+      for (const role of PROJECT_ROLE_COLUMNS)
+        expect(`${action} ${role}:${canProjectRole(role, action as never)}`).toBe(
+          `${action} ${role}:${row[role] === 'o'}`,
+        )
+      expect(`${action} organize:${rule.organize !== null}`).toBe(`${action} organize:${row.organize === 'o'}`)
+      expect(`${action} guest:${rule.guest}`).toBe(
+        `${action} guest:${row.guest_editor === 'o' || row.guest_viewer === 'o'}`,
+      )
+      // 止まっている間にできるか: 止まっていなければ通る人の列で見る（x の列は、止まっていなくても断られる）。
+      const pausedCell = row.paused !== 'x' ? row.paused : row.admin_unmanaged_paused
+      expect(`${action} paused:${rule.paused}`).toBe(`${action} paused:${pausedCell === 'o'}`)
+      const via = PROJECT_VIA_GRID.rows.get(action) as Record<string, string>
+      expect(`${action} organize ${viaWord(rule.organize)}`).toBe(`${action} organize ${gridWord(via, 'organize')}`)
+      expect(`${action} shared ${viaWord(rule)}`).toBe(`${action} shared ${gridWord(via, 'shared')}`)
+    }
+  })
+
+  test('success condition 24: on an organize-only project, the via columns equal today’s org rows (folder.manage for the folder changes)', () => {
+    // 表5の整理だけの列を、表3（今の組織の操作。手で書いた別の表）の行と突き合わせる。
+    for (const [action, today] of Object.entries(ORGANIZE_SAME_AS_TODAY)) {
+      const via = PROJECT_VIA_GRID.rows.get(action) as Record<string, string>
+      const org = ORG_GRID.rows.get(today) as Record<string, string>
+      expect(`${action} ${gridWord(via, 'organize')}`).toBe(
+        `${action} ${[org.scope, org.api_key, org.oauth].join(' ')}`,
+      )
+    }
+    // フォルダの形を変える操作は、全部 folder.manage と同じ（抜けが無い）。
+    const changes = [
+      'project.folder.create',
+      'project.folder.rename',
+      'project.folder.move',
+      'project.folder.delete',
+      'project.update',
+      'project.delete',
+    ]
+    for (const action of changes) expect(`${action}:${ORGANIZE_SAME_AS_TODAY[action]}`).toBe(`${action}:folder.manage`)
+    // 整理だけでできる操作で、今と同じ行を持たないのは、新しい操作の「メンバーと使う」だけ（人だけ）。
+    const organizeActions = [...PROJECT_GRID.rows].filter(([, row]) => row.organize === 'o').map(([action]) => action)
+    sameMembers([...Object.keys(ORGANIZE_SAME_AS_TODAY), 'project.share'], organizeActions)
+    // 共有のプロジェクトでは、同じ操作が人だけ。読むことと項目を入れることは、どちらの形でも道では断らない。
+    for (const action of changes) {
+      const via = PROJECT_VIA_GRID.rows.get(action) as Record<string, string>
+      expect(`${action} ${gridWord(via, 'shared')}`).toBe(`${action} - session session`)
+    }
+    for (const action of ['project.read', 'project.items.add']) {
+      const via = PROJECT_VIA_GRID.rows.get(action) as Record<string, string>
+      expect(gridWord(via, 'shared')).toBe(gridWord(via, 'organize'))
+    }
+  })
+
+  let db: HarnessDb
+  let cast: Cast
+  const folders: Record<string, [string, string]> = {}
+  beforeAll(async () => {
+    db = makeDb()
+    cast = await seedCast(db, { now: NOW })
+    /** いちばん上のフォルダと、その中のフォルダ。 */
+    const tree = async () => {
+      const top = await seedFolder(db, { orgId: cast.orgId, createdBy: cast.owner })
+      const inner = await seedFolder(db, { orgId: cast.orgId, createdBy: cast.owner, parentId: top })
+      return [top, inner] as [string, string]
+    }
+    folders.shared = await tree()
+    folders.paused = await tree()
+    folders.unmanaged = await tree()
+    folders.organize = await tree()
+    folders.unmanagedPaused = await tree()
+    folders.unmanagedMember = await tree()
+    await seedProject(db, { folderId: folders.shared[0], sharedBy: cast.owner, sharedAt: NOW - 100 })
+    await seedProject(db, { folderId: folders.paused[0], sharedBy: cast.owner, sharedAt: NOW - 100, pausedAt: NOW - 1 })
+    await seedProject(db, { folderId: folders.unmanaged[0], sharedBy: cast.owner, sharedAt: NOW - 100 })
+    await seedProject(db, { folderId: folders.unmanagedMember[0], sharedBy: cast.owner, sharedAt: NOW - 100 })
+    await seedProject(db, {
+      folderId: folders.unmanagedPaused[0],
+      sharedBy: cast.owner,
+      sharedAt: NOW - 100,
+      pausedAt: NOW - 1,
+    })
+    const members: [string, 'manager' | 'editor' | 'commenter' | 'viewer'][] = [
+      [cast.owner, 'manager'],
+      [cast.editor, 'editor'],
+      [cast.commenter, 'commenter'],
+      [cast.viewer, 'viewer'],
+      [cast.guestEditor, 'editor'],
+      [cast.guestViewer, 'viewer'],
+    ]
+    for (const [userId, role] of members)
+      await seedProjectMember(db, { projectId: folders.shared[0], userId, role, addedBy: cast.owner })
+    await seedProjectMember(db, {
+      projectId: folders.paused[0],
+      userId: cast.owner,
+      role: 'manager',
+      addedBy: cast.owner,
+    })
+    // 管理の人が組織から外された（居なくなった）プロジェクト。
+    await seedProjectMember(db, {
+      projectId: folders.unmanaged[0],
+      userId: cast.removed,
+      role: 'manager',
+      addedBy: cast.owner,
+    })
+    await seedProjectMember(db, {
+      projectId: folders.unmanaged[0],
+      userId: cast.viewer,
+      role: 'viewer',
+      addedBy: cast.owner,
+    })
+    // 管理の人が居なくなったプロジェクトに、組織の管理者が編集の役割で入っている（v07 の 9.1）。
+    await seedProjectMember(db, {
+      projectId: folders.unmanagedMember[0],
+      userId: cast.removed,
+      role: 'manager',
+      addedBy: cast.owner,
+    })
+    await seedProjectMember(db, {
+      projectId: folders.unmanagedMember[0],
+      userId: cast.admin,
+      role: 'editor',
+      addedBy: cast.owner,
+    })
+  })
+
+  const columns = (): Record<string, [string, string]> => ({
+    manager: [cast.owner, 'shared'],
+    editor: [cast.editor, 'shared'],
+    commenter: [cast.commenter, 'shared'],
+    viewer: [cast.viewer, 'shared'],
+    guest_editor: [cast.guestEditor, 'shared'],
+    guest_viewer: [cast.guestViewer, 'shared'],
+    org_admin: [cast.admin, 'shared'],
+    admin_unmanaged: [cast.admin, 'unmanaged'],
+    admin_member_unmanaged: [cast.admin, 'unmanagedMember'],
+    organize: [cast.member, 'organize'],
+    guest_organize: [cast.guestEditor, 'organize'],
+    paused: [cast.owner, 'paused'],
+    admin_unmanaged_paused: [cast.admin, 'unmanagedPaused'],
+  })
+
+  for (const [action, row] of PROJECT_GRID.rows) {
+    test(`${action}: the real decision, on the project and on a folder inside`, async () => {
+      for (const [column, [userId, where]] of Object.entries(columns())) {
+        for (const folderId of folders[where]) {
+          const decision = await authorizeFolder(db, { via: 'session', userId }, folderId, action as never, NOW)
+          const got = decision.ok ? 'o' : 'outcome' in decision && decision.outcome === 'project_paused' ? 'p' : 'x'
+          expect(`${column}:${got}`).toBe(`${column}:${row[column]}`)
+          // 役割が無い人には、無いフォルダと同じ 404（管理者・ゲストも）。役割がある人は 403。
+          if (!decision.ok && decision.outcome === 'deny' && ['org_admin', 'guest_organize'].includes(column))
+            expect(`${column}:${decision.status}`).toBe(`${column}:404`)
+        }
+      }
+    })
+  }
+
+  // 表5を、本物の判定で確かめる。役割は足りている人の鍵・許可で（共有と止まっているプロジェクトは管理の人、整理だけは
+  // 組織のメンバー）。人（セッション）なら通る操作だけを見る（p は、道を通った後に 409 project_paused）。
+  for (const via of ['api_key', 'oauth'] as const) {
+    const allScopes = via === 'api_key' ? API_KEY_SCOPES : OAUTH_SCOPES
+    const makePerson = async (userId: string, scopes: readonly string[]): Promise<Principal> => {
+      const credentialId =
+        via === 'api_key'
+          ? await seedApiKey(db, { userId, scopes: scopes as never, createdAt: NOW - 1000 })
+          : await seedOAuthGrant(db, { userId, scopes: scopes as never, createdAt: NOW - 1000 })
+      return (
+        via === 'api_key'
+          ? { via, userId, credentialId, scopes }
+          : { via, userId, credentialId, scopes, clientId: 'client-1' }
+      ) as Principal
+    }
+    const shapes = [
+      ['organize', 'organize', 'organize'],
+      ['shared', 'manager', 'shared'],
+      ['paused', 'paused', 'shared'],
+    ] as const
+
+    for (const [where, column, shape] of shapes) {
+      test(`${via} on ${where === 'organize' ? 'an organize-only' : `a ${where}`} project: the ${shape} columns of the via table`, async () => {
+        const userId = columns()[column][0]
+        const full = await makePerson(userId, allScopes)
+        for (const [action, row] of PROJECT_GRID.rows) {
+          const session = row[column]
+          if (session === 'x') continue
+          const word = PROJECT_VIA_GRID.rows.get(action)?.[`${shape}_${via}`]
+          const scope = PROJECT_VIA_GRID.rows.get(action)?.[`${shape}_scope`] as string
+          for (const folderId of folders[where]) {
+            const decision = await authorizeFolder(db, full, folderId, action as never, NOW)
+            const got = decision.ok
+              ? 'o'
+              : decision.outcome === 'project_paused'
+                ? 'p'
+                : `${decision.status}:${'reason' in decision ? decision.reason : ''}`
+            const want = word === 'allow' ? session : '403:session_required'
+            expect(`${via} ${where} ${action}:${got}`).toBe(`${via} ${where} ${action}:${want}`)
+            if (word !== 'allow' || scope === '-') continue
+            // 要る言葉を抜くと、断る（403 scope_missing）。
+            const without = await makePerson(
+              userId,
+              allScopes.filter((s) => s !== scope),
+            )
+            expect(await authorizeFolder(db, without, folderId, action as never, NOW)).toMatchObject({
+              ok: false,
+              status: 403,
+              reason: 'scope_missing',
+              scope,
+            })
+          }
+        }
+      })
+    }
   }
 })

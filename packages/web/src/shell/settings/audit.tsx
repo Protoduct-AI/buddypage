@@ -1,17 +1,23 @@
 // 監査の記録（TC-3）。管理者にだけ出す（サーバーも、管理者でない人と、エージェントを断る）。
 //
-// - 新しい順に 50 件ずつ。「さらに読む」で続きを足す。CSV は、ブラウザーがログインしたまま取りに行くリンク
+// - 新しい順に 50 件ずつ読む。初めに見せるのは新しい 10 行だけ（R1）。「もっと見る」で、読んだ分を 50 行ずつ足し、
+//   読んだ分を見せ切ったら、続きを読んで足す。CSV は、ブラウザーがログインしたまま取りに行くリンク
 //   （サーバーが `Content-Disposition: attachment` で返す。新しい 10,000 件まで）。
 // - 記録には、題・本文・メールは入っていない（サーバーの決まり）。人が書いた名前は、React の文字としてだけ出す。
 // - 設定の変更は「前 → 後」を文字で出す。ほかの記録の詳しい値は、短い JSON の文字で出す。
 import { Download } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { buttonVariants } from '@/components/ui/button'
 import { Button } from '@/components/ui/button'
-import { type MessageKey, t } from '@/i18n'
+import { type MessageKey, t, formatDate } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { type AuditItem, displayName, settingsApi } from './api'
 import { Empty, Failed, Loading, Section, TableBox, cell, head } from './parts'
+
+/** 初めに見せる行の数（R1）。 */
+export const AUDIT_FIRST_ROWS = 10
+/** 「もっと見る」1回で足す行の数（サーバーの1回分と同じ）。 */
+const AUDIT_STEP = 50
 
 type State =
   | { status: 'loading' }
@@ -20,8 +26,13 @@ type State =
 
 export function AuditSection({ orgId }: { orgId: string }) {
   const [state, setState] = useState<State>({ status: 'loading' })
+  const [shown, setShown] = useState(AUDIT_FIRST_ROWS)
+  // 読み直しの回数。「もっと見る」の答えが、読み直しの後に届いたら捨てる（古い行をつながない）。
+  const generation = useRef(0)
   const load = useCallback(async () => {
+    generation.current += 1
     setState({ status: 'loading' })
+    setShown(AUDIT_FIRST_ROWS)
     try {
       const page = await settingsApi.audit(orgId)
       setState({ status: 'ready', items: page.items, next: page.next, more: false })
@@ -34,13 +45,28 @@ export function AuditSection({ orgId }: { orgId: string }) {
   }, [load])
 
   const more = async () => {
-    if (state.status !== 'ready' || !state.next || state.more) return
+    if (state.status !== 'ready' || state.more) return
+    // 読んだ分に、まだ見せていない行があれば、それを足す（新しく読まない）。
+    if (shown < state.items.length) {
+      setShown(Math.min(state.items.length, shown + AUDIT_STEP))
+      return
+    }
+    if (!state.next) return
+    const asked = generation.current
+    const cursor = state.next
     setState({ ...state, more: true })
     try {
-      const page = await settingsApi.audit(orgId, state.next)
-      setState({ status: 'ready', items: [...state.items, ...page.items], next: page.next, more: false })
+      const page = await settingsApi.audit(orgId, cursor)
+      if (generation.current !== asked) return
+      setState((now) =>
+        now.status === 'ready'
+          ? { status: 'ready', items: [...now.items, ...page.items], next: page.next, more: false }
+          : now,
+      )
+      setShown((n) => n + AUDIT_STEP)
     } catch {
-      setState({ ...state, more: false })
+      if (generation.current !== asked) return
+      setState((now) => (now.status === 'ready' ? { ...now, more: false } : now))
     }
   }
 
@@ -90,7 +116,7 @@ export function AuditSection({ orgId }: { orgId: string }) {
               </tr>
             </thead>
             <tbody>
-              {state.items.map((item) => (
+              {state.items.slice(0, shown).map((item) => (
                 <tr key={item.id}>
                   <td className={cn(cell, 'whitespace-nowrap')}>
                     <time dateTime={item.at}>{formatTime(item.at)}</time>
@@ -108,7 +134,7 @@ export function AuditSection({ orgId }: { orgId: string }) {
               ))}
             </tbody>
           </TableBox>
-          {state.next ? (
+          {state.next || shown < state.items.length ? (
             <div className="mt-4">
               <Button
                 variant="secondary"
@@ -116,7 +142,7 @@ export function AuditSection({ orgId }: { orgId: string }) {
                 disabled={state.more}
                 aria-busy={state.more || undefined}
               >
-                {state.more ? t('settings.loading') : t('audit.more')}
+                {state.more ? t('settings.loading') : t('settings.audit.showMore')}
               </Button>
             </div>
           ) : null}
@@ -129,13 +155,7 @@ export function AuditSection({ orgId }: { orgId: string }) {
 function formatTime(iso: string): string {
   const ms = Date.parse(iso)
   if (!Number.isFinite(ms)) return iso
-  return new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(ms))
+  return formatDate(ms, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 function whoText(item: AuditItem): string {

@@ -1,0 +1,55 @@
+import type { pageJa } from '../ja/page'
+
+// Palabras de la página (español, beta: traducción automática). Claves como ../ja/page.ts.
+export const pageEs: Partial<Record<keyof typeof pageJa, string>> = {
+  'screen.page': 'Página',
+  'frame.untitled.page': 'Página sin título',
+  'list.tile.page.desc': 'Una pantalla funcional en HTML o React',
+  'list.kind.page': 'Solo páginas',
+  'page.label': 'Página',
+  'page.loading': 'Preparando la página…',
+  'page.tools.label': 'Herramientas de la página',
+  'page.format': 'Formato',
+  'page.format.menu': 'Formato: {name}',
+  'page.format.html': 'HTML',
+  'page.format.react': 'React',
+  'page.format.svg': 'SVG',
+  'page.format.mermaid': 'Mermaid',
+  'page.mode.view': 'Vista',
+  'page.mode.source': 'Código',
+  'page.redraw': 'Volver a dibujar',
+  'page.redraw.stale': 'Volver a dibujar (el código cambió)',
+  'page.auto': 'Volver a dibujar automáticamente',
+  'page.frame.title': 'Contenido de la página: {title}',
+  'page.drawing': 'Dibujando…',
+  'page.empty.title': 'Todavía no hay nada aquí',
+  'page.empty.body': 'Escriba el código y la página se dibujará aquí.',
+  'page.failure.no_origin': 'No hay ningún lugar configurado para dibujar páginas',
+  'page.failure.no_origin.body':
+    'Un administrador puede configurar el origen del contenido (CONTENT_ORIGIN) para dibujar páginas. Todavía puede leer el código.',
+  'page.failure.moved': 'Esta página intentó ir a otro lugar, así que se detuvo',
+  'page.failure.moved.body': 'Corrija el código o elija “Volver a dibujar”.',
+  'page.failure.unresponsive': 'Esta página no responde',
+  'page.failure.unresponsive.body':
+    'Es posible que ejecute algo pesado o interminable. Corrija el código y luego recargue la pantalla. El dibujo automático está desactivado.',
+  'page.failure.unresponsive.firefox':
+    'En Firefox, es posible que la siguiente página siga sin dibujarse después de recargar. Si no se dibuja, cierre y vuelva a abrir el navegador.',
+  'page.failure.too_large': 'Esta página es demasiado grande para dibujarla',
+  'page.failure.too_large.body': 'Mantenga el código por debajo de 1 MiB.',
+  'page.reloadScreen': 'Recargar la pantalla',
+  'page.errors.count': '{n, plural, one {# error} other {# errores}}',
+  'page.errors.label': 'Errores de la página',
+  'page.link.title': 'Abrir un sitio externo: {host}',
+  'page.link.body':
+    'Este enlace está dentro de la página. Se abre en una pestaña nueva. Si no conoce el sitio, no lo abra.',
+  'page.link.open': 'Abrir',
+  'page.source.label': 'Código de la página',
+  'page.source.placeholder': 'Escriba aquí código HTML, React, SVG o Mermaid',
+  'page.source.hint': 'Tab aplica sangría. Para salir del campo, pulse Esc y luego Tab.',
+  'page.source.readOnly': 'Abierta en solo lectura. No puede cambiar el código.',
+  'page.source.tooBig': 'El código puede ocupar hasta {limit}. Este cambio no se agregó.',
+  'page.public.banner':
+    'Alguien que usa este servicio creó esta página. No escriba contraseñas ni otros datos secretos en ella.',
+  'page.public.by': 'Creada por:',
+  'page.create.off': 'Un administrador desactivó las páginas para esta organización.',
+}

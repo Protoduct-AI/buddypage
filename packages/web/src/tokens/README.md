@@ -10,6 +10,8 @@
 | `color-scheme.ts` | 明るい画面・暗い画面の切り替え（暗い画面は C だけにある）                                                                                   |
 | `type-roles.ts`   | 文字の役割の名前（`text-ui`、`text-small` など）                                                                                            |
 
+**今の運用**: T0-6 の元（`build/build.py`）はこのリポジトリに無い。足すときは `tokens.css` と `tokens.json` を手で同じ値にそろえ、`tokens.test.ts` で見張る（前例: TS-5 のシートの色、TI-3 の言語ごとの書体、2026-12-06 の種類の色 `--color-kind-*`）。
+
 部品を書くときの決まり（`bun run lint:tokens` が見張る）:
 
 - 色の値（`#fff`、`rgb(…)`、`bg-red-500`、`text-white`、CSS の色の名前 `red`・`white`）を書かない。`transparent`・`currentColor`・`inherit` はよい。`bg-background`、`text-muted-foreground` などの名前か、`bg-(--color-bg-sunken)` のようにトークンを引く。

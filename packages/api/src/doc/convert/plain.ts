@@ -44,5 +44,12 @@ const INLINE_PARENTS = new Set(['paragraph', 'heading', 'codeBlock'])
 
 function blockText(node: DocNode): string {
   if (INLINE_PARENTS.has(node.type) || node.type === 'text' || node.type === 'hardBreak') return textOf(node)
+  // 画像のキャプション（TE-1）は見える文字。無ければ、今までどおり空の行。並びは、キャプションのある画像の分だけ。
+  if (node.type === 'image') return typeof node.attrs?.caption === 'string' ? node.attrs.caption : ''
+  if (node.type === 'gallery')
+    return (node.content ?? [])
+      .map(blockText)
+      .filter((t) => t !== '')
+      .join('\n')
   return (node.content ?? []).map(blockText).join('\n')
 }

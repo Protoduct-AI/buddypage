@@ -1,0 +1,52 @@
+import type { boardJa } from '../ja/board'
+
+export const boardEn: Record<keyof typeof boardJa, string> = {
+  'board.canvas.loading': 'Getting the board ready…',
+  'board.canvas.failed': 'The board could not be loaded.',
+  'board.canvas.retry': 'Load again',
+  'board.notice.unsupported': 'Embeds and images cannot go on a board yet. They were taken off.',
+  'board.notice.invalid': 'A change could not be saved (for example, it was too large), so it was undone.',
+  'board.notice.linkRemoved': 'Links other than http, https and mailto were taken off.',
+  'board.unsent.title': 'Some changes were not saved',
+  'board.unsent.body':
+    '{count, plural, one {# change did not get into the room, so the board went back to what the room has. Any words in it are kept below.} other {# changes did not get into the room, so the board went back to what the room has. Any words in them are kept below.}}',
+  'board.unsent.label': 'Words that were not saved',
+  'board.unsent.dismiss': 'Close',
+  'board.public.label': 'Board (read only)',
+  'board.toolbar.label': 'Board tools',
+  'board.toolbar.hint': 'Move between tools with the left and right arrows. Esc goes back to the board.',
+  'board.tool.selection': 'Select',
+  'board.tool.hand': 'Hand (move the board)',
+  'board.tool.text': 'Text',
+  'board.tool.frame': 'Frame (section)',
+  'board.tool.note': 'Sticky note',
+  'board.tool.freedraw': 'Pen',
+  'board.tool.shape': 'Shape ({shape})',
+  'board.tool.shapeMenu': 'Choose a shape',
+  'board.tool.arrow': 'Arrow',
+  'board.shape.rectangle': 'Rectangle',
+  'board.shape.ellipse': 'Ellipse',
+  'board.shape.diamond': 'Diamond',
+  'board.empty.title': 'This board is empty',
+  'board.empty.body':
+    'Pick a sticky note or a shape in the bar below, then click where it should go. An agent can also lay things out here for you.',
+  'board.agent.writing': '{name} is writing',
+  'board.agent.done': 'Done',
+  'board.agent.doneLong': '{name} finished writing',
+  'board.agent.unnamed': 'Agent',
+  'board.capacity.nearTitle': 'This board is almost full',
+  'board.capacity.nearBody':
+    'Its edit history has reached 80 % of the limit. Compact it to keep only what is here now and keep drawing (it is also compacted automatically when nobody is drawing).',
+  'board.capacity.fullTitle': 'This board is full',
+  'board.capacity.fullBody':
+    'Nothing more can be written to it. Compact or duplicate it to keep drawing from what is here now.',
+  'board.capacity.duplicate': 'Duplicate and continue',
+  'board.capacity.dismiss': 'Close',
+  'board.capacity.failed': 'The board could not be duplicated. Wait a moment and try again.',
+  'board.comments.add': 'Add a comment',
+  'board.comments.addHint':
+    'On the selected element; with nothing selected, where you click (with the keyboard, the middle of the view). Ctrl/⌘+Alt+M',
+  'board.comments.pick': 'Click the element or spot to comment on. Press Esc to stop.',
+  'board.comments.pin': '{count, plural, one {# comment} other {# comments}}: {author} “{text}”',
+  'board.comments.pinNoText': '{count, plural, one {# comment} other {# comments}}',
+}

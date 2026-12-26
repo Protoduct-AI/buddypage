@@ -54,7 +54,12 @@ describe('guest columns: list, filters, search, detail, pin, folders and creatio
           expect(view).toMatchObject({ id: doc, folderId: null, pinned: true })
           expect(view).not.toHaveProperty('sharing')
           const [row] = (await (await t.request('GET', '/artifacts', undefined, guest)).json()).items
-          expect(row).toEqual(view)
+          // 一覧の行だけに、下見の番号（TH-4）と項目のプロジェクト（T3c）が付く。残りは詳しい表示と同じ。
+          // ゲストには、メンバーでないプロジェクト（ここは整理だけ）は見えない。
+          const { previewRev, project, ...rest } = row
+          expect(previewRev).toBeNull()
+          expect(project).toBeNull()
+          expect(rest).toEqual(view)
         } else {
           await expectHidden(detail)
         }

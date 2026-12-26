@@ -1,6 +1,8 @@
 import { canRole } from '@app/shared'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { loadMessages } from '@/i18n'
+import { setActiveLocale } from '@/i18n/locale'
 import { CommentsPanel } from './index'
 
 function Example() {
@@ -32,5 +34,11 @@ function Example() {
   )
 }
 
+// 画面の辞書は言語ごとに後から読む（TI-1）。描く前に日本語の辞書を読む（ページの lang="ja" と同じ）。
 const container = document.getElementById('root')
-if (container) createRoot(container).render(<Example />)
+if (container) {
+  setActiveLocale('ja')
+  void loadMessages('ja').then(() => {
+    createRoot(container).render(<Example />)
+  })
+}

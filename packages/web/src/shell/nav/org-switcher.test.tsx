@@ -66,7 +66,7 @@ const listReads = (server: ReturnType<typeof fakeServer>) =>
 const orgOf = (path: string) => new URL(path, 'http://localhost').searchParams.get('orgId')
 
 describe('組織の切り替え（TK-1b）', () => {
-  test('左上に今の組織を出し、一覧・フォルダ・ピン留めは、その組織だけを読む', async () => {
+  test('左上に今の組織を出し、一覧・フォルダ・スターは、その組織だけを読む', async () => {
     const server = world()
     await renderShell(server)
     const switcher = await within(nav()).findByRole('button', { name: '組織を切り替える（今は 個人）' })
@@ -111,6 +111,28 @@ describe('組織の切り替え（TK-1b）', () => {
     expect(after.length).toBeGreaterThan(0)
     expect(after.filter((c) => orgOf(c.path) !== 'T').map((c) => c.path)).toEqual([])
     expect(within(nav()).getByRole('button', { name: '組織を切り替える（今は 営業チーム）' })).toBeTruthy()
+  })
+
+  test('切り替えた直後、新しい組織のフォルダを読み終えるまで、前の組織の一覧を出さず「見つかりません」にもしない（SPEC_projects T4a）', async () => {
+    const server = world()
+    const { router } = await renderShell(server)
+    await within(nav()).findByRole('link', { name: '個人のフォルダ' })
+    let release = () => {}
+    server.store.holdFolders = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await press(() =>
+      fireEvent.keyDown(within(nav()).getByRole('button', { name: /組織を切り替える/ }), { key: 'Enter' }),
+    )
+    await press(() => fireEvent.click(screen.getByRole('menuitemradio', { name: /営業チーム/ })))
+    await within(nav()).findByRole('button', { name: '組織を切り替える（今は 営業チーム）' })
+    expect(within(nav()).queryByRole('link', { name: '個人のフォルダ' })).toBeNull()
+    await press(() => router.navigate('/?folder=ft'))
+    expect(screen.getByRole('heading', { level: 1, name: '読み込み中…' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'ページが見つかりません' })).toBeNull()
+    server.store.holdFolders = null
+    release()
+    expect(await screen.findByRole('heading', { level: 1, name: 'チームのフォルダ' })).toBeTruthy()
   })
 
   test('切り替えに失敗したら、替えずに知らせる', async () => {
@@ -212,7 +234,9 @@ describe('組織の切り替え（TK-1b）', () => {
     expect(server.calls.find((c) => c.method === 'POST' && c.path === '/api/orgs')?.body).toEqual({
       name: '新しいチーム',
     })
-    expect(server.calls.find((c) => c.method === 'PUT')?.body).toEqual({ orgId: 'org-new-3' })
+    expect(server.calls.find((c) => c.method === 'PUT' && c.path === '/api/me/current-org')?.body).toEqual({
+      orgId: 'org-new-3',
+    })
   })
 
   test('組織を作れない人には、理由を出す（作れる人は運営が決める。TK-1a）', async () => {
@@ -231,7 +255,7 @@ describe('組織の切り替え（TK-1b）', () => {
     const alert = await within(dialog).findByRole('alert')
     expect(alert.textContent).toContain('このアカウントでは、まだ組織を作れません')
     expect(input.getAttribute('aria-invalid')).toBe('true')
-    expect(server.calls.some((c) => c.method === 'PUT')).toBe(false)
+    expect(server.calls.some((c) => c.method === 'PUT' && c.path === '/api/me/current-org')).toBe(false)
   })
 
   test('英語の画面でも、切り替えの言葉が出る', async () => {

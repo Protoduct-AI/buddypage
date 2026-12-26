@@ -6,10 +6,34 @@ import { ShieldAlert } from 'lucide-react'
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { t } from '@/i18n'
 import { contentOrigin as loadContentOrigin } from '@/doc/diagram/render'
+import { usePageFit } from '@/page/fit-height'
 
 /** 文字の向きを変える字（埋め込み・上書き・隔離・向きの印）を除く。 */
 export const withoutBidiControls = (text: string): string =>
   text.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+
+/** 「利用者が作ったもの」の帯と、作った組織の名前（ページと、HTML のスライドがあるデッキ。TG-5）。 */
+export function UserMadeBanner({ orgName, text }: { orgName?: string | null; text?: string }) {
+  return (
+    <p
+      role="note"
+      data-testid="page-public-banner"
+      className="flex flex-wrap items-start gap-x-2 gap-y-1 rounded-(--radius-box) bg-(--color-warn-wash) px-4 py-3 text-small text-(--color-text)"
+    >
+      <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 flex-none text-warning" />
+      <span className="min-w-0 flex-1">
+        <span className="font-semibold">{text ?? t('page.public.banner')}</span>
+        {orgName ? (
+          <span className="block text-(--color-text-sub)">
+            {t('page.public.by')}{' '}
+            {/* 組織の名前は人が付けた文字。向きを変える字で帯の文の並びを入れ替えられないよう、字を除き、bdi で切る。 */}
+            <bdi data-testid="page-public-org">{withoutBidiControls(orgName)}</bdi>
+          </span>
+        ) : null}
+      </span>
+    </p>
+  )
+}
 
 const PageView = lazy(() => import('@/page/page-view').then((m) => ({ default: m.PageView })))
 
@@ -33,25 +57,10 @@ export function PublicPageKind({
     }
   }, [])
   const text = typeof source === 'string' ? source : ''
+  const fit = usePageFit()
   return (
     <section className="grid gap-3" aria-label={t('page.label')} data-slot="public-page">
-      <p
-        role="note"
-        data-testid="page-public-banner"
-        className="flex flex-wrap items-start gap-x-2 gap-y-1 rounded-(--radius-box) bg-(--color-warn-wash) px-4 py-3 text-small text-(--color-text)"
-      >
-        <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 flex-none text-warning" />
-        <span className="min-w-0 flex-1">
-          <span className="font-semibold">{t('page.public.banner')}</span>
-          {orgName ? (
-            <span className="block text-(--color-text-sub)">
-              {t('page.public.by')}{' '}
-              {/* 組織の名前は人が付けた文字。向きを変える字で帯の文の並びを入れ替えられないよう、字を除き、bdi で切る。 */}
-              <bdi data-testid="page-public-org">{withoutBidiControls(orgName)}</bdi>
-            </span>
-          ) : null}
-        </span>
-      </p>
+      <UserMadeBanner orgName={orgName} />
       <Suspense
         fallback={
           <p role="status" className="text-small text-muted-foreground">
@@ -60,7 +69,7 @@ export function PublicPageKind({
         }
       >
         <PageView
-          className="h-[75dvh]"
+          className={fit ? 'min-h-[75dvh]' : 'h-[75dvh]'}
           contentOrigin={origin}
           format={isPageFormat(format) ? format : 'html'}
           source={text}

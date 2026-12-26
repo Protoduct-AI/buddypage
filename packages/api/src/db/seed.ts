@@ -27,6 +27,8 @@ import {
   type NewFolder,
   type NewOAuthGrantRow,
   type NewOrg,
+  type NewProjectMemberRow,
+  type NewProjectRow,
   type NewShare,
   type NewUser,
   type NewVersion,
@@ -40,6 +42,8 @@ import {
   orgMembers,
   orgs,
   legacyKind,
+  projectMembers,
+  projects,
   shares,
   users,
   versions,
@@ -88,8 +92,41 @@ export async function seedFolder(
   o: Partial<NewFolder> & { orgId: string; createdBy: string },
 ): Promise<string> {
   const id = o.id ?? nextId('folder')
-  await db.insert(folders).values({ name: id, ...o, id })
+  // `project_id`（いちばん上の先祖）は、言わなければ口と同じ形で入れる: いちばん上なら自分、そうでなければ親のもの。
+  let projectId = o.projectId
+  if (projectId === undefined) {
+    const parentId = o.parentId ?? null
+    projectId =
+      parentId === null
+        ? id
+        : ((await db.select({ projectId: folders.projectId }).from(folders).where(eq(folders.id, parentId)).get())
+            ?.projectId ?? null)
+  }
+  await db.insert(folders).values({ name: id, ...o, id, projectId })
   return id
+}
+
+/** プロジェクトの設定の行（`folderId` は、いちばん上のフォルダ）。言わなければ、今の時刻で共有にしたもの。 */
+export async function seedProject(
+  db: DrizzleD1Database,
+  o: Partial<NewProjectRow> & { folderId: string; sharedBy?: string | null },
+): Promise<string> {
+  const now = Date.now()
+  await db.insert(projects).values({ sharedAt: now, createdAt: now, updatedAt: now, ...o })
+  return o.folderId
+}
+
+/** プロジェクトのメンバー。 */
+export async function seedProjectMember(
+  db: DrizzleD1Database,
+  o: Partial<NewProjectMemberRow> & {
+    projectId: string
+    userId: string
+    role: NewProjectMemberRow['role']
+    addedBy: string
+  },
+): Promise<void> {
+  await db.insert(projectMembers).values({ createdAt: Date.now(), ...o })
 }
 
 export async function seedArtifact(

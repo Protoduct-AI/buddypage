@@ -281,6 +281,38 @@ describe('前の版を見る（T2b-3）', () => {
     expect(versionViewWidth('sheet')).toBe('max-w-none')
   })
 
+  test('スライドの版は、その版のテーマ（と共通の CSS）で描く（TJ-12）', async () => {
+    await import('@/slides/present/public-deck')
+    const server = frameServer({
+      artifact: info({ id: 'x1', kind: 'slides' }),
+      versions: SAMPLE(),
+      current: 3,
+      versionContent: {
+        2: {
+          type: 'slides',
+          slides: [{ layout: 'html', html: '<section><h1>版2の HTML</h1></section>' }],
+          theme: {
+            colors: { bg: '#102030', text: '#ffffff', muted: '#d0d0d0', accent: '#ffffff', onAccent: '#102030' },
+          },
+          css: '.slide{padding:10px}',
+          skipped: 0,
+        },
+      },
+    })
+    await renderFrame(server, '/d/x1')
+    const panel = await openHistory()
+    const { root } = await view(panel, 2)
+    await waitFor(() => expect(root.querySelector('[data-testid="slide-html"]')).toBeTruthy())
+    const drawn = [...root.querySelectorAll<HTMLElement>('[data-testid="slide-html"]')]
+    expect(
+      drawn.some(
+        (el) =>
+          el.style.background.replace(/\s/g, '').toLowerCase().includes('rgb(16,32,48)') ||
+          el.style.background.toLowerCase().includes('#102030'),
+      ),
+    ).toBe(true)
+  })
+
   test('表に無い種類（これから作る種類）の行には「見る」が無く、今までどおり確かめてから戻す', async () => {
     const server = frameServer({
       artifact: info({ id: 'f1', kind: 'folder' as never }),

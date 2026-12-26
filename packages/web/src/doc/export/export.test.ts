@@ -3,6 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { strFromU8, unzipSync } from 'fflate'
+import { addTab, assignIds, docModel, parseMarkdown, tabBody } from '@app/editor'
+import * as Y from 'yjs'
 import { t } from '@/i18n'
 import { loadImages, loadNames } from './assets'
 import { docxBlob, eastAsiaFont, xmlSafe } from './docx'
@@ -12,6 +14,7 @@ import {
   type ExportImage,
   type ExportLabels,
   fileBaseName,
+  fileLines,
   fitOnPage,
   readExportDoc,
   sniffImage,
@@ -405,5 +408,46 @@ describe('押した時にだけ読み込む', () => {
     const entry = readFileSync(join(import.meta.dir, 'index.ts'), 'utf8')
     expect(entry).not.toMatch(/from '\.\/(run|docx|markdown|print|assets)'/)
     expect(entry).toContain("import('./run')")
+  })
+})
+
+describe('ファイルのブロック（TD-2）: 名前の1行だけ', () => {
+  const FILE = 'f'.repeat(32)
+  const fileDoc = () => {
+    const doc = new Y.Doc()
+    const tab = addTab(doc, 'one')
+    docModel.insert(
+      tabBody(doc, tab),
+      0,
+      assignIds(
+        parseMarkdown(
+          `前の段落\n\n[報告書 \\*2026\\*.pdf](attachment:${FILE})\n\n[](attachment:${FILE})\n\n> [引用の中.mp4](attachment:${FILE})`,
+        ),
+      ),
+    )
+    return readExportDoc(doc, 'T', tabTitle)
+  }
+
+  test('読むときに、ファイルは名前の段落になる（名前なしは落とす。入れ子の中も）。添付の ID は残らない', () => {
+    const doc = fileDoc()
+    expect(JSON.stringify(doc)).not.toContain(FILE)
+    expect(JSON.stringify(doc)).not.toContain('"file"')
+    expect(doc.tabs[0]!.nodes.map((n) => n.type)).toEqual(['paragraph', 'paragraph', 'blockquote'])
+    expect(collectRefs(doc).images).toEqual([])
+    expect(fileLines([{ type: 'file', attrs: { attachment: FILE, name: null } }])).toEqual([])
+  })
+
+  test('Markdown・Word・印刷の3つとも、名前の文字だけ（attachment: の道を書かない）', async () => {
+    const doc = fileDoc()
+    const { markdown } = toMarkdown(doc, labels, new Map())
+    expect(markdown).toContain('報告書 \\*2026\\*.pdf')
+    expect(markdown).toContain('> 引用の中.mp4')
+    expect(markdown).not.toContain('attachment:')
+    const { xml } = await docxParts(await docxBlob(doc, labels, new Map()))
+    expect(xml).toContain('報告書 *2026*.pdf')
+    expect(xml).not.toContain(FILE)
+    const root = buildPrintRoot(doc, labels, new Map())
+    expect(root.textContent).toContain('報告書 *2026*.pdf')
+    expect(root.innerHTML).not.toContain(FILE)
   })
 })

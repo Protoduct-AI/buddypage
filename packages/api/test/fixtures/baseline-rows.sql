@@ -1,18 +1,26 @@
--- 基準の版（packages/api/drizzle/released.json の lastMigration＝0013 まで）の形の見本の行（TO-5）。全部の表（29）に1行以上。
--- 作り物の値だけ（実在の人・鍵・メールは無い。メールは example.test）。test/fixtures/pre-0007-rows.sql の行に、0007〜0013 の
--- 列と表（種類 sheet・slides、ページの幅、公開リンクの閉じた印、組織の設定、招待、メールの3つの表）の行を足したもの。
+-- 基準の版（packages/api/drizzle/released.json の lastMigration＝0016 まで。1.0.0）の形の見本の行（TO-5）。全部の表（30）に1行以上。
+-- 作り物の値だけ（実在の人・鍵・メールは無い。メールは example.test）。test/fixtures/pre-0007-rows.sql の行に、0007〜0016 の
+-- 列と表（種類 sheet・slides、ページの幅、公開リンクの閉じた印、組織の設定、招待、メールの3つの表、メールを確かめた時刻、
+-- チームの組織の作った人・消した時刻とメンバー、退会の申し込み・消している最中・消し終えた人）の行を足したもの。
+-- 退会の行は 1.0.0 のコード（src/lib/account-deletion.ts）が作る形に揃える（申し込みで無効にし、消し終えたら名前・メールを空に、
+-- 外の ID を 'deleted:' と ID に、消した組織の名前を空に、メンバーを外す）。
 -- 列は全部名指し（前の版のコードの INSERT と同じ形。新しい移行の後でも、この文のまま入ることを確かめる）。
 -- 使う所: src/db/upgrade-migration.test.ts（bun の SQLite）と test/workerd/upgrade-migration.test.ts（本物の手元の D1）。
 -- 基準の版を進めたら（`bun scripts/check-release.ts --record`）、この見本も、その版の形に作り直す（足りない表はテストが落とす）。
-INSERT INTO users (id, login_provider, external_id, email, name, avatar_url, is_active, deactivated_at, preferences, created_at, updated_at) VALUES
-('u-owner','access','ext-owner','owner@example.test','Owner',NULL,1,NULL,NULL,1000,1000),
-('u-member','access','ext-member','member@example.test','Member',NULL,1,NULL,NULL,1000,1000),
-('u-guest','clerk','ext-guest',NULL,'Guest',NULL,1,NULL,NULL,1000,1000);
+INSERT INTO users (id, login_provider, external_id, email, name, avatar_url, is_active, deactivated_at, preferences, created_at, updated_at, email_checked_at, deleted_at) VALUES
+('u-owner','access','ext-owner','owner@example.test','Owner',NULL,1,NULL,NULL,1000,1000,NULL,NULL),
+('u-member','access','ext-member','member@example.test','Member',NULL,1,NULL,NULL,1000,1000,NULL,NULL),
+('u-guest','clerk','ext-guest',NULL,'Guest',NULL,1,NULL,NULL,1000,1000,1500,NULL),
+('u-leaving','clerk','ext-leaving',NULL,'Leaving',NULL,0,6000,NULL,1000,6000,1500,NULL),
+('u-purging','clerk','ext-purging',NULL,'Purging',NULL,0,6100,NULL,1000,6100,NULL,NULL),
+('u-gone','clerk','deleted:u-gone',NULL,NULL,NULL,0,5000,NULL,1000,7000,NULL,7000);
 INSERT INTO api_keys (id, user_id, name, prefix, hash, scopes, expires_at, created_at, last_used_at, revoked_at) VALUES
 ('k-1','u-owner','key','bp_abcd','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','["artifacts:read"]',99999,1000,NULL,NULL);
-INSERT INTO orgs (id, kind, name, personal_owner_id, external_sharing_enabled, created_at, updated_at, public_links_enabled, pages_enabled, agents_enabled, invite_policy, invite_domains, report_contact) VALUES
-('o-inst','instance','Instance',NULL,1,1000,1000,0,0,1,'members','example.test','abuse@example.test'),
-('o-pers','personal','Owner personal','u-owner',0,1000,1000,1,1,1,'admins',NULL,NULL);
+INSERT INTO orgs (id, kind, name, personal_owner_id, external_sharing_enabled, created_at, updated_at, public_links_enabled, pages_enabled, agents_enabled, invite_policy, invite_domains, report_contact, created_by, deleted_at) VALUES
+('o-inst','instance','Instance',NULL,1,1000,1000,0,0,1,'members','example.test','abuse@example.test',NULL,NULL),
+('o-pers','personal','Owner personal','u-owner',0,1000,1000,1,1,1,'admins',NULL,NULL,NULL,NULL),
+('o-team','team','Team',NULL,1,2000,2000,1,1,1,'admins',NULL,NULL,'u-owner',NULL),
+('o-team-gone','team','',NULL,1,2000,6800,1,1,1,'admins',NULL,NULL,'u-gone',6800);
 INSERT INTO folders (id, org_id, name, parent_id, created_by, created_at, updated_at) VALUES
 ('f-1','o-inst','Folder',NULL,'u-owner',1000,1000),
 ('f-2','o-inst','Child','f-1','u-owner',1000,1000);
@@ -91,7 +99,9 @@ INSERT INTO oauth_refresh_tokens (token_hash, grant_id, generation, state, reser
 INSERT INTO org_members (org_id, user_id, role, created_at, removed_at) VALUES
 ('o-inst','u-owner','owner',1000,NULL),
 ('o-inst','u-member','member',1000,NULL),
-('o-inst','u-guest','guest',1000,NULL);
+('o-inst','u-guest','guest',1000,NULL),
+('o-team','u-owner','owner',2000,NULL),
+('o-team-gone','u-gone','owner',2000,6800);
 INSERT INTO pins (user_id, artifact_id, created_at) VALUES
 ('u-owner','a-doc',1000),
 ('u-member','a-board',1000);
@@ -104,3 +114,7 @@ INSERT INTO shares (id, artifact_id, subject_type, subject_id, role, pinned_vers
 ('s-3','a-board','org','o-inst','commenter',NULL,9000,NULL,NULL,NULL,'u-owner',1000,1000,NULL),
 ('s-4','a-page','user','u-guest','viewer',NULL,NULL,1500,'u-member',NULL,'u-member',1000,1500,NULL),
 ('s-5','a-sheet','link',NULL,'viewer',NULL,NULL,NULL,NULL,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','u-owner',5000,5000,'v1.example-sealed-token');
+INSERT INTO account_deletions (user_id, state, requested_at, purge_after, delete_org_ids, claim_id, claimed_until, external_deleted_at, finished_at) VALUES
+('u-leaving','pending',6000,9000,'[]',NULL,NULL,NULL,NULL),
+('u-purging','purging',6100,6200,'[]','claim-1',9999,NULL,NULL),
+('u-gone','done',5000,6000,'["o-team-gone"]',NULL,NULL,6500,7000);

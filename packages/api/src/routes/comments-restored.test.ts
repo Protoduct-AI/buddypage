@@ -76,13 +76,21 @@ describe('権限（止め置きの comments-access.test.ts から）', () => {
     for (const who of ['viewer', 'outsider'] as const) {
       const caller = as(people[who])
       const tries: [() => Promise<Response>, () => Promise<Response>][] = [
-        [() => caller.post(listPath(cast.doc), { body: ' ' }), () => caller.post(listPath('no-document'), { body: 'x' })],
+        [
+          () => caller.post(listPath(cast.doc), { body: ' ' }),
+          () => caller.post(listPath('no-document'), { body: 'x' }),
+        ],
         [
           () => caller.post(listPath(cast.doc), { body: 'a'.repeat(MAX_COMMENT_BODY + 1) }),
           () => caller.post(listPath('no-document'), { body: 'x' }),
         ],
         [
-          () => caller.raw(listPath(cast.doc), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' }),
+          () =>
+            caller.raw(listPath(cast.doc), {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: '{',
+            }),
           () => caller.post(listPath('no-document'), { body: 'x' }),
         ],
         [
@@ -102,8 +110,14 @@ describe('権限（止め置きの comments-access.test.ts から）', () => {
           () => caller.post(`${threadPath(threadId)}/replies`, { body: ' ' }),
           () => caller.post(`${threadPath('no-thread')}/replies`, { body: 'x' }),
         ],
-        [() => caller.patch(threadPath(threadId), { status: 'bogus' }), () => caller.patch(threadPath('no-thread'), { status: 'open' })],
-        [() => caller.patch(comment, { body: '' }), () => caller.patch(commentPath('no-thread', 'no-comment'), { body: 'x' })],
+        [
+          () => caller.patch(threadPath(threadId), { status: 'bogus' }),
+          () => caller.patch(threadPath('no-thread'), { status: 'open' }),
+        ],
+        [
+          () => caller.patch(comment, { body: '' }),
+          () => caller.patch(commentPath('no-thread', 'no-comment'), { body: 'x' }),
+        ],
         [
           () => caller.put(`${comment}/reactions`, { emoji: '' }),
           () => caller.put(`${commentPath('no-thread', 'no-comment')}/reactions`, { emoji: '👍' }),
@@ -184,7 +198,9 @@ describe('本文の確かめ（止め置きの comments.test.ts から）', () =
     expect((await json(status)).error).toBe('invalid_status')
     expect(await snapshot(world)).toEqual(before)
     // 上限ちょうどは通る。
-    expect((await owner.post(`${threadPath(threadId)}/replies`, { body: 'a'.repeat(MAX_COMMENT_BODY) })).status).toBe(201)
+    expect((await owner.post(`${threadPath(threadId)}/replies`, { body: 'a'.repeat(MAX_COMMENT_BODY) })).status).toBe(
+      201,
+    )
   })
 
   // 元: control-chars-stripped。
@@ -193,7 +209,9 @@ describe('本文の確かめ（止め置きの comments.test.ts から）', () =
     const owner = as(people.owner)
     const { threadId, openingCommentId } = await open(owner, cast.doc, 'multi\nline\tkept')
     const reply = await json(await owner.post(`${threadPath(threadId)}/replies`, { body: '\u001b[31mred' }))
-    expect((await owner.patch(commentPath(threadId, openingCommentId), { body: 'edited\n\u0007bell' })).status).toBe(200)
+    expect((await owner.patch(commentPath(threadId, openingCommentId), { body: 'edited\n\u0007bell' })).status).toBe(
+      200,
+    )
     const list = await json(await owner.get(listPath(cast.doc)))
     const bodies = Object.fromEntries(list.threads[0].comments.map((c: { id: string; body: string }) => [c.id, c.body]))
     expect(bodies[openingCommentId]).toBe('edited\nbell')
@@ -218,6 +236,8 @@ describe('本文の確かめ（止め置きの comments.test.ts から）', () =
 
     expect(await json(await commenter.del(commentPath(threadId, reply.id)))).toEqual({ ok: true, removed: 'comment' })
     expect(await db.select().from(commentReactions).where(eq(commentReactions.commentId, reply.id))).toEqual([])
-    expect(await db.select().from(commentReactions).where(eq(commentReactions.commentId, openingCommentId))).toHaveLength(1)
+    expect(
+      await db.select().from(commentReactions).where(eq(commentReactions.commentId, openingCommentId)),
+    ).toHaveLength(1)
   })
 })

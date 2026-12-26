@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { setLocale } from '@/i18n'
+import { noteOpened, OPENED_RESEND_MS, resetNoteOpened } from './api'
 import {
   childFrame,
   fakeClipboard,
@@ -66,6 +67,8 @@ describe('上の帯（C3: 題のメニュー、人のアイコン、コメント
     await renderFrame(server, '/b/b1')
     expect(await screen.findByRole('button', { name: '無題のボード（題のメニュー）' })).toBeTruthy()
     expect(screen.getByRole('img', { name: 'ホワイトボード' })).toBeTruthy()
+    // 上の帯の種類の絵は、一覧と同じ種類の色（2026-12-06）。
+    expect(screen.getByRole('img', { name: 'ホワイトボード' }).className).toContain('text-(--color-kind-board)')
   })
 
   test('開いている人は、名前とエージェントの区別を文字でも伝える（色だけにしない）', async () => {
@@ -148,7 +151,50 @@ describe('題を直す（オーナーだけ）', () => {
     const names = within(menu)
       .getAllByRole('menuitem')
       .map((item) => item.textContent)
-    expect(names).toEqual(['版の履歴', '複製する', 'ピン留めする'])
+    expect(names).toEqual(['版の履歴', '複製する', 'スターを付ける'])
+  })
+
+  // SPEC_projects T1、4.4・4.5: 題の横の星のボタン。名前は「スター」のまま、入り切りは aria-pressed で伝える。
+  test('星のボタン: 押すと /star に PUT、もう一度で DELETE。aria-pressed と星の塗りが替わる', async () => {
+    const server = frameServer()
+    await renderFrame(server)
+    const button = await screen.findByRole('button', { name: 'スター' })
+    expect(button.getAttribute('title')).toBe('スター')
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+    expect(button.querySelector('svg')?.getAttribute('fill')).toBe('none')
+    await press(() => fireEvent.click(button))
+    expect(await screen.findByText('スターを付けました')).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'スター' }).getAttribute('aria-pressed')).toBe('true'),
+    )
+    expect(screen.getByRole('button', { name: 'スター' }).querySelector('svg')?.getAttribute('fill')).toBe(
+      'currentColor',
+    )
+    const menu = await openTitleMenu()
+    await press(() => fireEvent.click(within(menu).getByRole('menuitem', { name: 'スターを外す' })))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'スター' }).getAttribute('aria-pressed')).toBe('false'),
+    )
+    const starCalls = server.calls.filter((call) => call.path.endsWith('/star'))
+    expect(starCalls.map((call) => call.method)).toEqual(['PUT', 'DELETE'])
+  })
+
+  test('星のボタンを答えが来る前に2回押しても、頼みは1回だけ（2回目で外れたり、同じ向きを送り直したりしない）', async () => {
+    const server = frameServer()
+    await renderFrame(server)
+    const button = await screen.findByRole('button', { name: 'スター' })
+    button.focus()
+    await press(() => {
+      fireEvent.click(button)
+      fireEvent.click(button)
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'スター' }).getAttribute('aria-pressed')).toBe('true'),
+    )
+    // 送っている間も disabled にしない（焦点がボタンに残る）。
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'スター' }))
+    expect(screen.getByRole('button', { name: 'スター' }).hasAttribute('disabled')).toBe(false)
+    expect(server.calls.filter((call) => call.path.endsWith('/star')).map((call) => call.method)).toEqual(['PUT'])
   })
 })
 
@@ -308,5 +354,116 @@ describe('ページの幅（T2b-13。D22。文書に付く）', () => {
     await screen.findByText('doc body')
     const menu = await openMore()
     expect(within(menu).queryByText('ページの幅')).toBeNull()
+  })
+})
+
+describe('スマホの幅の帯（2026-12-11。題が3字しか見えなかった直し）', () => {
+  function narrowScreen(narrow: boolean) {
+    const original = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: narrow,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    return () => {
+      window.matchMedia = original
+    }
+  }
+
+  test('狭い画面では、コメントのボタンを帯から外し、「そのほかの操作」の先頭に入れる', async () => {
+    const restore = narrowScreen(true)
+    try {
+      await renderFrame(frameServer())
+      await screen.findByText('doc body')
+      expect(screen.queryByRole('button', { name: 'コメントの欄を出す' })).toBeNull()
+      const menu = await openMore()
+      const item = within(menu).getByRole('menuitemcheckbox', { name: 'コメント' })
+      expect(item.getAttribute('aria-checked')).toBe('false')
+      await press(() => fireEvent.click(item))
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+      const again = await openMore()
+      expect(within(again).getByRole('menuitemcheckbox', { name: 'コメント' }).getAttribute('aria-checked')).toBe(
+        'true',
+      )
+    } finally {
+      restore()
+    }
+  })
+
+  test('狭い画面では、題のメニューの先頭に題の全文を出す（広い画面では出さない）', async () => {
+    const restore = narrowScreen(true)
+    try {
+      await renderFrame(frameServer())
+      await screen.findByText('doc body')
+      const menu = await openTitleMenu()
+      expect(within(menu).getByTestId('title-menu-full').textContent).toBe('在庫しらべの報告')
+    } finally {
+      restore()
+    }
+  })
+
+  test('広い画面では、コメントのボタンは帯に残り、メニューに入れない', async () => {
+    const restore = narrowScreen(false)
+    try {
+      await renderFrame(frameServer())
+      await screen.findByText('doc body')
+      expect(screen.getByRole('button', { name: 'コメントの欄を出す' })).toBeTruthy()
+      const menu = await openMore()
+      expect(within(menu).queryByRole('menuitemcheckbox', { name: 'コメント' })).toBeNull()
+      expect(screen.queryByTestId('title-menu-full')).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+})
+
+describe('開いたことの記録（左のメニューの「最近使ったもの」）', () => {
+  test('中身を開けたら、1回だけ PUT /opened を送る（重複を防ぐ鍵は付けない）', async () => {
+    resetNoteOpened()
+    const server = frameServer()
+    await renderFrame(server)
+    await screen.findByText('doc body')
+    const sent = server.calls.filter((call) => call.path === '/api/artifacts/d1/opened')
+    expect(sent.map((call) => call.method)).toEqual(['PUT'])
+    expect(sent[0].idempotencyKey).toBeNull()
+  })
+
+  test('開けなかった（見られない）ときは送らない', async () => {
+    resetNoteOpened()
+    const server = frameServer()
+    server.store.fail = 404
+    await renderFrame(server)
+    await screen.findByRole('heading', { level: 1, name: 'この文書は見られません' })
+    expect(server.calls.some((call) => call.path.endsWith('/opened'))).toBe(false)
+  })
+
+  test('同じものの読み直しは、間を空けるまで送り直さない。ほかのものは送る', () => {
+    resetNoteOpened()
+    const sent: string[] = []
+    const before = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      sent.push(String(input))
+      return new Response(null, { status: 204 })
+    }) as typeof fetch
+    try {
+      noteOpened('a', 1000)
+      noteOpened('a', 1000 + OPENED_RESEND_MS - 1)
+      noteOpened('b', 2000)
+      noteOpened('a', 3000)
+      noteOpened('a', 3000 + OPENED_RESEND_MS)
+      expect(sent).toEqual([
+        '/api/artifacts/a/opened',
+        '/api/artifacts/b/opened',
+        '/api/artifacts/a/opened',
+        '/api/artifacts/a/opened',
+      ])
+    } finally {
+      globalThis.fetch = before
+    }
   })
 })

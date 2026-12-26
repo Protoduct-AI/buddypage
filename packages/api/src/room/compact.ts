@@ -97,12 +97,16 @@ export function contentKey(kind: CompactKind, doc: Y.Doc): string {
     })
   }
   const s = readSlidesState(doc, none)
-  return JSON.stringify(
-    s.slides.map(({ rev: _rev, slots, ...rest }) => ({
+  // HTML のスライドのソース・テーマ・共通の CSS も照らす（TG-2）。発表者ノートも照らす（TQ-10）。
+  return JSON.stringify({
+    slides: s.slides.map(({ rev: _rev, slots, notes, ...rest }) => ({
       ...rest,
       slots: slots.map(({ rev: _slotRev, ...slot }) => slot),
+      notes: notes.nodes,
     })),
-  )
+    theme: s.theme,
+    css: s.css,
+  })
 }
 
 /** 状態ベクトルを kv に置ける文字にする。 */

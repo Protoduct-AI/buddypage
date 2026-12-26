@@ -101,6 +101,22 @@ describe('new links put the token after # and the screen sends it in a header (X
     expect(view.content).toEqual(old.content)
     expect(view.title).toEqual(old.title)
     expect(view.kind).toBe('doc')
+    expect(view.contentOrigin).toBeNull()
+  })
+
+  test('the answer carries the content origin, so the screen does not need /api/config (behind Access)', async () => {
+    for (const [value, out] of [
+      ['https://content.example.net', 'https://content.example.net'],
+      [ORIGIN, null], // 本体と同じオリジンは使わない
+      ['https://*.example.net', null],
+    ] as const) {
+      const t = await shareFixture({ env: { CONTENT_ORIGIN: value, PUBLIC_ORIGIN: ORIGIN } })
+      const { token } = await imageLink(t)
+      for (const res of [await content(t, token), await t.visit(`/s/${token}`)]) {
+        expect(res.status).toBe(200)
+        expect(((await res.json()) as Loose).contentOrigin).toBe(out)
+      }
+    }
   })
 
   test('no header, an empty header, a wrong token, a too long token: the same 404', async () => {

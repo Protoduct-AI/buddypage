@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { setLocale } from '@/i18n'
-import { LoginUnavailableError, SignupClosedError } from '../slots'
-import { DeletionPendingError } from './login'
-import { STARTUP_FAILURE_ID, showDeletionPending, showStartupFailure, startApp } from './startup'
+import { APP_LOCALES, loadMessages, setLocale } from '@/i18n'
+import { LoginUnavailableError, SignupClosedError, SignupLimitedError } from '../slots'
+import { AccountSuspendedError, DeletionPendingError, InviteSignInChoiceError } from './login'
+import {
+  STARTUP_FAILURE_ID,
+  showAccountSuspended,
+  showDeletionPending,
+  showInviteSignInChoice,
+  showStartupFailure,
+  startApp,
+} from './startup'
 
 // 直しの一覧の 79（SPEC v04 10.2a の小さな直し）: 画面の起動で予想外の失敗が起きても、白い画面にしない。
 
@@ -190,6 +197,37 @@ describe('いまは招待制です（TK-7）', () => {
   })
 })
 
+// TU-6: 同じ接続元からの登録が多すぎたとき。待つ目安を言い、ボタンは「やり直す」。
+describe('新しい登録を受け付けられません（TU-6）', () => {
+  test('SignupLimitedError では描かずに、待つ目安と「やり直す」を出す', async () => {
+    let drew = false
+    await startApp({
+      ensureSignedIn: async () => {
+        throw new SignupLimitedError()
+      },
+      draw: () => {
+        drew = true
+      },
+    })
+    expect(drew).toBe(false)
+    const screen = document.getElementById(STARTUP_FAILURE_ID) as HTMLElement
+    expect(screen.dataset.kind).toBe('signupLimited')
+    expect(screen.querySelector('h1')?.textContent).toBe('新しい登録を、いまは受け付けられません')
+    expect(screen.textContent).toContain('1時間')
+    expect(screen.querySelector('button')?.textContent).toBe('やり直す')
+  })
+
+  test('英語でも出し、ボタンは読み直す', () => {
+    setLocale('en')
+    let retried = 0
+    showStartupFailure(document, () => retried++, 'signupLimited')
+    const en = document.getElementById(STARTUP_FAILURE_ID) as HTMLElement
+    expect(en.textContent).toContain('hour')
+    en.querySelector('button')?.click()
+    expect(retried).toBe(1)
+  })
+})
+
 // TK-5: 退会の猶予の間の画面。消える日、「退会を取り消す」（主ボタン）と「ログアウト」。一覧の殻は描かない。
 describe('退会の手続き中（TK-5）', () => {
   const PURGE = Date.UTC(2026, 11, 30, 12)
@@ -259,6 +297,167 @@ describe('退会の手続き中（TK-5）', () => {
     showDeletionPending(document, PURGE, { cancel: async () => true, signOut: () => {}, reload: () => {} })
     const screen = document.getElementById(STARTUP_FAILURE_ID) as HTMLElement
     expect(screen.querySelector('h1')?.textContent).toBe('This account is scheduled for deletion')
-    expect([...screen.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel the deletion', 'Sign out'])
+    expect([...screen.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      'Cancel the deletion',
+      'Sign out',
+    ])
+  })
+})
+
+// TU-2: 運営が無効にしたアカウントの画面。理由の言葉・申し立ての宛先・ログアウトだけ。殻は描かない。
+describe('運営の無効（TU-2）', () => {
+  test('AccountSuspendedError なら描かずに、理由と「申し立てる」とログアウトを出す', async () => {
+    let drew = false
+    let signedOut = 0
+    await startApp({
+      ensureSignedIn: async () => {
+        throw new AccountSuspendedError('phishing', 'mailto:appeals@example.com')
+      },
+      draw: () => {
+        drew = true
+      },
+      signOut: () => {
+        signedOut++
+      },
+    })
+    const screen = document.getElementById(STARTUP_FAILURE_ID) as HTMLElement
+    expect(drew).toBe(false)
+    expect(screen.dataset.kind).toBe('accountSuspended')
+    expect(screen.querySelector('[role="alert"] h1')?.textContent).toBe('このアカウントは、運営が止めています')
+    expect(screen.textContent).toContain('なりすまし・詐欺')
+    const link = screen.querySelector('a') as HTMLAnchorElement
+    expect(link.getAttribute('href')).toBe('mailto:appeals@example.com')
+    expect(link.textContent).toBe('申し立てる')
+    expect(document.activeElement?.tagName).toBe('H1')
+    ;(screen.querySelector('button') as HTMLButtonElement).click()
+    expect(signedOut).toBe(1)
+  })
+
+  test('宛先が無い・形が悪い（javascript: など）ときは、リンクにせず「サポートに連絡」。知らない理由は「そのほか」', () => {
+    showAccountSuspended(document, 'made-up', 'javascript:alert(1)', () => {})
+    const screen = document.getElementById(STARTUP_FAILURE_ID) as HTMLElement
+    expect(screen.querySelector('a')).toBeNull()
+    expect(screen.textContent).toContain('申し立ては、サポートに連絡してください。')
+    expect(screen.textContent).toContain('そのほか')
+    expect(screen.innerHTML).not.toContain('javascript:')
+  })
+
+  test('英語', () => {
+    setLocale('en')
+    showAccountSuspended(document, 'spam', null, () => {})
+    const screen = document.getElementById(STARTUP_FAILURE_ID) as HTMLElement
+    expect(screen.querySelector('h1')?.textContent).toBe('This account has been suspended by the service operator')
+    expect([...screen.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Sign out'])
+  })
+})
+
+describe('運営の無効の画面（TU-2）は 10 言語の辞書で出る', () => {
+  test('どの言語でも、題・理由・申し立て・ログアウトが辞書の文（決まった日英の文に落ちない）', async () => {
+    expect(APP_LOCALES).toHaveLength(10)
+    const titles = new Set<string>()
+    for (const locale of APP_LOCALES) {
+      await loadMessages(locale)
+      setLocale(locale)
+      document.body.innerHTML = '<div id="root"></div>'
+      showAccountSuspended(document, 'spam', 'https://support.example/appeal', () => {})
+      const screen = document.getElementById(STARTUP_FAILURE_ID) as HTMLElement
+      const title = screen.querySelector('h1')?.textContent ?? ''
+      expect(title.length).toBeGreaterThan(0)
+      expect(title).not.toContain(' / ')
+      expect(screen.querySelector('p')?.textContent).not.toContain('{reason}')
+      expect(screen.querySelector('a')?.textContent?.length).toBeGreaterThan(0)
+      expect(screen.querySelector('button')?.textContent).not.toContain(' / ')
+      titles.add(title)
+    }
+    expect(titles.size).toBe(10)
+  })
+})
+
+// TV-1（12/9 本番の通し試験のつまずき1）: 招待のリンクを未ログインで開いた人に、登録かログインかを選ばせる。
+describe('招待のリンクの「初めて／もうある」（TV-1）', () => {
+  test('InviteSignInChoiceError なら描かずに選ぶ画面。主ボタンは登録、もう1つはログイン。押すと両方止まる', async () => {
+    let drew = false
+    const calls: string[] = []
+    await startApp({
+      ensureSignedIn: async () => {
+        throw new InviteSignInChoiceError()
+      },
+      draw: () => {
+        drew = true
+      },
+      inviteChoice: {
+        signUp: () => {
+          calls.push('signUp')
+        },
+        signIn: () => {
+          calls.push('signIn')
+        },
+        reload: () => {},
+      },
+    })
+    expect(drew).toBe(false)
+    const screen = document.getElementById(STARTUP_FAILURE_ID) as HTMLElement
+    expect(screen.dataset.kind).toBe('inviteChoice')
+    expect(screen.querySelector('h1')?.textContent).toBe('招待が届いています')
+    expect(document.activeElement).toBe(screen.querySelector('h1'))
+    expect(document.getElementById('root')?.hidden).toBe(true)
+    expect(screen.textContent).toContain('英語')
+    expect(screen.textContent).toContain('Sign up')
+    // 1c: すでに使っている人が登録の画面に来たとき（「初めて」を押した、Google で入った）の道も書く。
+    expect(screen.textContent).toContain('"Sign in" から入って')
+    const [signUp, signIn] = Array.from(screen.querySelectorAll('div button')) as HTMLButtonElement[]
+    expect(signUp.textContent).toBe('初めて使う（登録する）')
+    expect(signIn.textContent).toBe('もうアカウントがある（ログイン）')
+    expect(signIn.className).not.toBe(signUp.className)
+    signUp.click()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(calls).toEqual(['signUp'])
+    expect(signUp.disabled).toBe(true)
+    expect(signIn.disabled).toBe(true)
+  })
+
+  test('送れなかったら、ボタンを戻す（もう一度押せる）', async () => {
+    const errors: unknown[] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => errors.push(args)
+    try {
+      showInviteSignInChoice(document, {
+        signUp: async () => {},
+        signIn: async () => {
+          throw new Error('redirect failed')
+        },
+        reload: () => {},
+      })
+      const [, signIn] = Array.from(
+        document.querySelectorAll(`#${STARTUP_FAILURE_ID} div button`),
+      ) as HTMLButtonElement[]
+      signIn.click()
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+      expect(signIn.disabled).toBe(false)
+      expect(errors).toHaveLength(1)
+    } finally {
+      console.error = original
+    }
+  })
+
+  test('10 言語の辞書で出る（決まった日英の文に落ちない）', async () => {
+    const titles = new Set<string>()
+    for (const locale of APP_LOCALES) {
+      await loadMessages(locale)
+      setLocale(locale)
+      document.body.innerHTML = '<div id="root"></div>'
+      showInviteSignInChoice(document, { signUp: () => {}, signIn: () => {}, reload: () => {} })
+      const screen = document.getElementById(STARTUP_FAILURE_ID) as HTMLElement
+      const title = screen.querySelector('h1')?.textContent ?? ''
+      expect(title).not.toContain(' / ')
+      for (const button of Array.from(screen.querySelectorAll('div button'))) {
+        expect(button.textContent).not.toContain(' / ')
+      }
+      expect(screen.textContent).toContain('Sign up')
+      expect(screen.textContent).toContain('Sign in')
+      titles.add(title)
+    }
+    expect(titles.size).toBe(10)
   })
 })

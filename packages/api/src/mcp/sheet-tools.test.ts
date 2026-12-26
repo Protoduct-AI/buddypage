@@ -698,7 +698,7 @@ describe('sheet_edit', () => {
       'OFFSET',
       '¥1,000',
       '2026/11/26',
-      '令和',
+      'Reiwa',
       'TRANSPOSE',
       'clear_marks',
       'http or https',

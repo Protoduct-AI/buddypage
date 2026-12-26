@@ -1,0 +1,28 @@
+import type { diagramJa } from '../ja/diagram'
+
+export const diagramKo: Partial<Record<keyof typeof diagramJa, string>> = {
+  'diagram.kind.mermaid': '다이어그램',
+  'diagram.kind.chart': '차트',
+  'diagram.loading': '다이어그램을 그리는 중…',
+  'diagram.showSource': '소스 표시',
+  'diagram.hideSource': '소스 숨기기',
+  'diagram.retry': '다시 그리기',
+  'diagram.empty': '아래 상자에 다이어그램 소스를 입력하면 여기에 그려집니다.',
+  'diagram.off': '이 배포에는 다이어그램을 그릴 곳(콘텐츠 출처)이 없어 소스를 텍스트로 표시합니다.',
+  'diagram.failed': '다이어그램을 그릴 수 없습니다: {reason}',
+  'diagram.timeout': '그리는 데 시간이 너무 오래 걸려 중지했습니다. 소스를 줄이거나 다시 그리세요.',
+  'diagram.moved': '다이어그램 프레임이 다른 곳으로 이동하려고 해서 중지했습니다.',
+  'diagram.noPicture': '그림이 반환되지 않았습니다.',
+  'diagram.unknown': '알 수 없는 이유입니다.',
+  'diagram.alt.mermaid': '다이어그램({type})',
+  'diagram.chart.bar': '막대 차트',
+  'diagram.chart.line': '꺾은선 차트',
+  'diagram.chart.pie': '원형 차트',
+  'diagram.chart.noValue': '(값 없음)',
+  'diagram.chart.skipped': '숫자가 아닌 셀 {count}개를 건너뛰었습니다.',
+  'diagram.chart.dropped': '한도(100행, 8계열)를 넘는 행 또는 열 {count}개는 그려지지 않습니다.',
+  'diagram.chart.empty': '표가 없습니다. 첫 줄에 머리글을, 둘째 줄부터 “항목 | 숫자 | 숫자…”를 입력하세요.',
+  'diagram.chart.no_numbers': '그릴 숫자가 없습니다. 둘째 열부터 숫자를 입력하세요.',
+  'diagram.chart.too_large': '소스가 너무 깁니다(최대 100,000자).',
+  'diagram.chart.unknown_type': '종류에는 bar, line, pie 중 하나를 사용하세요.',
+}

@@ -4,7 +4,7 @@
 //   手元の答え（shell/topbar/testing.tsx の frameServer）を使う。
 import { addTab, assignIds, docModel, parseMarkdown, tabBody, textOf } from '@app/editor'
 import type { DocEditor } from '@app/editor/browser'
-import type { ArtifactRole } from '@app/shared'
+import { type ArtifactRole, DOC_EDITOR_RULES } from '@app/shared'
 import { act, render } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { toast } from 'sonner'
@@ -82,7 +82,7 @@ export class FakeRoom implements RoomHandle {
   }
 
   /** 部屋が「つながった」と言う（役割は部屋が聞いた結果）。 */
-  connect(role: ArtifactRole = 'owner', canEdit = canWrite(role), rulesVersion = 2) {
+  connect(role: ArtifactRole = 'owner', canEdit = canWrite(role), rulesVersion: number = DOC_EDITOR_RULES) {
     return this.setState({ status: 'connected', role, canEdit, rulesVersion })
   }
 

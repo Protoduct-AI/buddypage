@@ -12,6 +12,7 @@ interface Harness {
   win: Window
   posted: unknown[]
   rendered: number
+  heights: number[]
   errors: string[]
   links: string[]
   failed: PageFrameFailure[]
@@ -27,7 +28,7 @@ afterEach(() => {
 
 function mount(source = '<p>hi</p>', timeoutMs = 10_000): Harness {
   // happy-dom は枠の URL を本当に読みに行くので、枠は文書につながず、偽の窓（本体が送った知らせを拾う）を持たせる。
-  const h = { posted: [], rendered: 0, errors: [], links: [], failed: [] } as unknown as Harness
+  const h = { posted: [], rendered: 0, heights: [], errors: [], links: [], failed: [] } as unknown as Harness
   const win = { postMessage: (data: unknown) => h.posted.push(data) } as unknown as Window
   const parent = document.createElement('div')
   const attached: HTMLIFrameElement[] = []
@@ -44,6 +45,7 @@ function mount(source = '<p>hi</p>', timeoutMs = 10_000): Harness {
     timeoutMs,
     events: {
       onRendered: () => h.rendered++,
+      onHeight: (n) => h.heights.push(n),
       onError: (m) => h.errors.push(m),
       onLink: (u) => h.links.push(u),
       onFailed: (r) => h.failed.push(r),
@@ -90,6 +92,18 @@ describe('1回だけ渡す', () => {
     expect(h.failed).toEqual(['moved'])
     expect(h.posted).toHaveLength(1)
     expect(h.frame.disposed).toBe(true)
+  })
+
+  test('rendered のたびに中身の高さを知らせる。渡す前と、捨てた後の分は捨てる', () => {
+    const h = mount()
+    h.send({ type: 'rendered', nonce: h.nonce, height: 7 })
+    h.send({ type: 'ready', nonce: h.nonce })
+    h.send({ type: 'rendered', nonce: h.nonce, height: 640 })
+    h.send({ type: 'rendered', nonce: h.nonce, height: 2764 })
+    expect([h.rendered, h.heights]).toEqual([1, [640, 2764]])
+    h.frame.dispose()
+    h.send({ type: 'rendered', nonce: h.nonce, height: 9 })
+    expect(h.heights).toEqual([640, 2764])
   })
 
   test('印の違う ready は、渡す前でも「移動した」', () => {

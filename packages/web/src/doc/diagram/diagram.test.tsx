@@ -14,6 +14,7 @@ import {
   contentOrigin,
   mermaidAlt,
   mermaidResult,
+  seedContentOrigin,
   setContentOriginForTest,
   svgDataUrl,
 } from './render'
@@ -117,6 +118,18 @@ describe('図（中身のオリジンの枠）', () => {
     }
     setContentOriginForTest(undefined)
     expect(await contentOrigin((async () => new Response('x', { status: 500 })) as unknown as typeof fetch)).toBeNull()
+  })
+  test('公開リンクの答えの値: /api/config を読まずに使う。前に読めなかった後でも効く。確かめ方は同じ', async () => {
+    const never = (async () => {
+      throw new Error('must not be called')
+    }) as unknown as typeof fetch
+    expect(await contentOrigin(never)).toBeNull() // 読めなかった（Access の後ろ）
+    seedContentOrigin('https://content.example.net')
+    expect(await contentOrigin(never)).toBe('https://content.example.net')
+    for (const bad of [null, 'javascript:alert(1)', 'https://c.example.net/x', 42]) {
+      seedContentOrigin(bad)
+      expect(await contentOrigin(never)).toBeNull()
+    }
   })
 })
 

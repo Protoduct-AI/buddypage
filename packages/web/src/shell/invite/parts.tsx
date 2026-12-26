@@ -126,11 +126,14 @@ function CopyField({ url }: { url: string }) {
 export function InvitationRow({
   item,
   disabled,
+  relinkBlocked,
   onRelink,
   onRevoke,
 }: {
   item: InvitationItem
   disabled: boolean
+  /** リンクを作り直せない理由（あれば、項目を押せなくして、文を添える）。 */
+  relinkBlocked?: string
   onRelink: () => void
   onRevoke: () => void
 }) {
@@ -168,9 +171,12 @@ export function InvitationRow({
             {t('invite.menu', { who, role })}
           </DropdownMenuLabel>
           {!expired ? (
-            <DropdownMenuItem onSelect={onRelink}>
+            <DropdownMenuItem onSelect={onRelink} disabled={relinkBlocked !== undefined}>
               <Copy aria-hidden="true" />
-              {t('invite.relink')}
+              <span className="min-w-0">
+                {t('invite.relink')}
+                {relinkBlocked ? <span className="block max-w-60 text-caption">{relinkBlocked}</span> : null}
+              </span>
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuSeparator />

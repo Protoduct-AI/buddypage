@@ -143,7 +143,8 @@ test('the whole response includes reactions, with an empty array on a comment wi
   await put(owner, '👍')
   await reader.post(`/api/threads/${threadId}/replies`, { body: 'no reactions on this one' })
   expect((await json(await reader.get(list))).threads[0].comments).toMatchObject([
-    { reactions: [{ emoji: '👍' }] }, { reactions: [] },
+    { reactions: [{ emoji: '👍' }] },
+    { reactions: [] },
   ])
 })
 

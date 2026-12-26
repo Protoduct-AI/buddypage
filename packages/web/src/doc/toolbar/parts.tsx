@@ -23,6 +23,14 @@ export function useEditorTick(editor: DocEditor | null): number {
 export const toolLook =
   'aria-pressed:bg-(--color-on) aria-pressed:text-(--color-on-text) aria-pressed:hover:bg-(--color-on) aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent'
 
+/**
+ * 道具の帯の箱（文書・スライド・シート・ページで同じ形）。狭い画面（sm 未満）では1段のまま横にスクロールし、折り返さない
+ * （折り返すと帯が画面の上の3分の1を占め、本文を隠していた。2026-12-06）。広い画面では今までどおり折り返して真ん中に。
+ * 狭い画面の余白は焦点の輪（5px）が切れない幅にする（横にスクロールする箱は、はみ出しを切るため）。
+ */
+export const barLook =
+  'flex min-w-0 max-w-full items-center gap-0.5 rounded-(--radius-bar) border border-(--color-line-btn) bg-(--color-bg-sunken) p-1 max-sm:flex-nowrap max-sm:p-1.5 max-sm:justify-start max-sm:overflow-x-auto sm:flex-wrap sm:justify-center'
+
 type ToolButtonProps = Omit<React.ComponentProps<typeof IconButton>, 'label'> & {
   /** 帯の中で重ならない名前（キーボードの動きとテストが使う）。 */
   tool: string

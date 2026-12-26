@@ -6,8 +6,17 @@
 // - リンクは、許す URL（http・https・mailto）だけ。紙では押せないので、印刷の見た目で URL を後ろに添える。
 // - 題は、印刷の間だけページの題にする（ブラウザーが、PDF のファイルの名前に使う）。
 import type { DocMark, DocNode } from '@app/editor'
-import { isSafeUrl } from '@app/editor'
-import { type ExportDoc, type ExportImage, type ExportLabels, chipText, fitOnPage } from './model'
+import { galleryColumns, isSafeUrl } from '@app/editor'
+import {
+  CELL_IMAGE_MAX,
+  type ExportDoc,
+  type ExportImage,
+  type ExportLabels,
+  calloutLabel,
+  captionOf,
+  chipText,
+  fitOnPage,
+} from './model'
 import './print.css'
 
 export const PRINT_ROOT_ATTR = 'data-export-print'
@@ -72,6 +81,7 @@ function blocks(
   nodes: readonly DocNode[],
   labels: ExportLabels,
   images: ReadonlyMap<string, ExportImage>,
+  box: { width: number; height: number } = { width: 600, height: 820 },
 ) {
   for (const n of nodes) {
     switch (n.type) {
@@ -125,6 +135,31 @@ function blocks(
         parent.append(q)
         break
       }
+      case 'callout': {
+        // 囲み（TE-4）: 地の色が出ない印刷でも分かるように、線と、種類の名前を必ず出す。
+        const { kind, name } = calloutLabel(n, labels)
+        const wrap = el('div', `ep-callout ep-callout-${kind}`)
+        wrap.append(el('p', 'ep-callout-name', name))
+        blocks(wrap, n.content ?? [], labels, images)
+        parent.append(wrap)
+        break
+      }
+      case 'gallery': {
+        // 画像の横並び（TE-4）: 空は描かず、1枚はふつうの画像。列の数で、紙の幅を分ける。
+        const kids = (n.content ?? []).filter((c) => c.type === 'image')
+        if (kids.length === 0) break
+        if (kids.length === 1) {
+          blocks(parent, kids, labels, images, box)
+          break
+        }
+        const cols = galleryColumns(n.attrs?.columns, kids.length)
+        const grid = el('div', 'ep-gallery')
+        grid.dataset.cols = String(cols)
+        const cell = { width: Math.floor((box.width - (cols - 1) * 12) / cols), height: box.height }
+        blocks(grid, kids, labels, images, cell)
+        parent.append(grid)
+        break
+      }
       case 'codeBlock': {
         const pre = el('pre')
         pre.append(el('code', undefined, (n.content ?? []).map((c) => c.text ?? '').join('')))
@@ -147,7 +182,7 @@ function blocks(
             if (rowspan > 1) td.rowSpan = rowspan
             const align = cell.attrs?.align
             if (align === 'center' || align === 'right') td.style.textAlign = align
-            blocks(td, cell.content ?? [], labels, images)
+            blocks(td, cell.content ?? [], labels, images, { width: CELL_IMAGE_MAX, height: CELL_IMAGE_MAX })
             tr.append(td)
           }
           body.append(tr)
@@ -160,18 +195,22 @@ function blocks(
         const id = String(n.attrs?.attachment ?? '').toLowerCase()
         const alt = typeof n.attrs?.alt === 'string' ? n.attrs.alt : null
         const img = images.get(id)
+        const caption = captionOf(n)
         if (!img) {
           parent.append(el('p', 'ep-missing', labels.missingImage(alt)))
+          if (caption) parent.append(el('p', 'ep-caption', caption))
           break
         }
         const figure = el('figure')
         const tag = el('img')
-        const size = fitOnPage(img.width, img.height)
+        const size = fitOnPage(img.width, img.height, box.width, box.height)
         tag.alt = alt ?? ''
         tag.width = size.width
         tag.height = size.height
         tag.src = `data:${MIME[img.type]};base64,${base64(img.bytes)}`
         figure.append(tag)
+        // キャプション（TE-4）: 文字としてだけ（textContent）。
+        if (caption) figure.append(el('figcaption', 'ep-caption', caption))
         parent.append(figure)
         break
       }

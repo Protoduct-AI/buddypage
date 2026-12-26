@@ -167,7 +167,9 @@ test('public link: title, the unverified notice, and the body; a stopped link sa
   await page.goto('/s/Xq3_example')
   await expect(page.getByRole('heading', { level: 1, name: '在庫しらべの報告（11月）' })).toBeVisible()
   await expect(page.getByRole('note')).toHaveText('利用者が作った未検証の内容です。運営は中身を確かめていません。')
-  await expect(page.getByRole('button')).toHaveCount(0)
+  // ボタンは、足元の言語の切り替え（SPEC_i18n_v01 A4）だけ。
+  await expect(page.locator('button:not([data-slot="language-footer"] *)')).toHaveCount(0)
+  await expect(page.locator('[data-slot="language-footer"]').getByRole('button')).toHaveCount(10)
   expect(problems).toEqual([])
 
   await page.unrouteAll()

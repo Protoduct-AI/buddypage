@@ -32,7 +32,7 @@
 // - 書き込み止め・CSRF の守り・ログインは、app.ts の門が先にかける（`/api/*`）。上げる経路には頻度の制限。
 
 import { API_STATUS, apiError } from '@app/shared'
-import { type SQL, and, asc, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { type SQL, and, asc, eq, gte, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { type Context, Hono } from 'hono'
@@ -45,16 +45,19 @@ import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_REF_RE,
   ATTACHMENTS_PER_DOC,
-  IMAGE_MEDIA_TYPES,
+  FALLBACK_FILE_NAME,
   attachmentIdOf,
   cleanFileName,
+  fileClassOf,
   hashRangeOf,
   sniffImage,
 } from '../lib/attachments'
+import { addDraftStmt, draftByRefStmt } from '../lib/attachment-rows'
+import { serveAttachment } from '../lib/attachment-serve'
 import { batchAll } from '../lib/d1'
-import { contentKey, ensureContent, putContent, releaseContents, sha256HexOfBytes } from '../lib/storage'
+import { ensureContent, putContent, releaseContents, sha256HexOfBytes } from '../lib/storage'
 import { ROOM_HEADER, ROOM_PATH, roomRequest, roomStub } from '../room/wire'
-import { attachmentRoomSql, checkLimits, limitProblem } from '../lib/limits'
+import { checkLimits, limitProblem } from '../lib/limits'
 import { writeLimit } from '../lib/write-limit'
 import type { AppEnv, Bindings } from '../types'
 import { refuse } from './artifacts'
@@ -117,42 +120,40 @@ async function readLimited(c: Ctx): Promise<Uint8Array | null> {
   return out
 }
 
-/** 文: その文書の下書きの行で、添付の ID に当たるもの（索引（文書, ハッシュ）で引く）。 */
-export function draftByRefStmt(db: DrizzleD1Database, artifactId: string, ref: string) {
-  const { lo, hi } = hashRangeOf(ref)
-  return db
-    .select({
-      rowId: attachments.id,
-      contentHash: attachments.contentHash,
-      mediaType: attachments.mediaType,
-      sizeBytes: attachments.sizeBytes,
-    })
-    .from(attachments)
-    .where(
-      and(
-        eq(attachments.artifactId, artifactId),
-        isNull(attachments.versionNo),
-        gte(attachments.contentHash, lo),
-        lt(attachments.contentHash, hi),
-      ),
-    )
-    .limit(1)
-}
+export { draftByRefStmt }
 
 /** 1回のまとめての片づけで取り消す画像の数の上限（R2 の読み・消しの数を、1回の要求に収める。残りは次の回）。 */
 export const CLEANUP_MAX = 40
 
-/** 一覧の1行（T2b-5）。名前（記録だけ）は返さない。 */
+/**
+ * 一覧の1行（T2b-5）。画像の名前（記録だけ）は返さない。画像のほかのファイル（TD-1）は、落ちてくるファイルの名前
+ * （`name`。上げる時に掃除した名前）を返す。答えの配列の名前 `images` は、互換のためにそのまま（ファイルも入る）。
+ */
 export interface AttachmentListItem {
   id: string
   mediaType: string
   sizeBytes: number
+  /** 画像のほかのファイルだけ。 */
+  name?: string
   createdAt: number
   /** 今の中身（部屋の文書）が指しているか。 */
   inBody: boolean
   /** この文書のどれかの版に入っているか。 */
   inVersion: boolean
 }
+
+/** `GET /attachments/info` の1行（TD-1）。 */
+export interface AttachmentInfo {
+  id: string
+  mediaType: string
+  sizeBytes: number
+  /** 画像のほかのファイルだけ（画像の名前は出さない）。 */
+  name?: string
+}
+
+/** 答えに入れる名前（画像のほかのファイルだけ）。 */
+const nameOf = (row: { mediaType: string; fileName: string | null }): { name?: string } =>
+  fileClassOf(row.mediaType) === 'image' ? {} : { name: row.fileName ?? FALLBACK_FILE_NAME }
 
 type RoomImages = { ok: true; images: Set<string> } | { ok: false }
 
@@ -473,37 +474,19 @@ export function createAttachmentRoutes(deps: AttachmentRouteDeps = ATTACHMENT_RO
     // 確かめる。判定の後にごみ箱へ入った・消し始めたときも足さない）。数の上限も同じ文の中で数える。
     // 同じ中身の下書きがもうあれば、足さない（索引 attachments_draft_hash_unq）。
     const rowId = crypto.randomUUID()
-    const insert = db
-      .insert(attachments)
-      .select(
-        db
-          .select({
-            id: sql<string>`${rowId}`.as('id'),
-            artifactId: artifacts.id,
-            versionNo: sql<null>`NULL`.as('version_no'),
-            contentHash: sql<string>`${contentHash}`.as('content_hash'),
-            mediaType: sql<string>`${mediaType}`.as('media_type'),
-            sizeBytes: sql<number>`${bytes.byteLength}`.as('size_bytes'),
-            fileName: sql<string | null>`${fileName}`.as('file_name'),
-            createdBy: sql<string>`${person.userId}`.as('created_by'),
-            createdAt: sql<number>`${now}`.as('created_at'),
-          })
-          .from(artifacts)
-          .where(
-            and(
-              eq(artifacts.id, id),
-              // 守り: ごみ箱の中（deleted_at に時刻）と、完全に消している最中（PURGE_CLAIMED）の文書には足さない。
-              sql`"artifacts"."deleted_at" IS NULL`,
-              inArray(artifacts.kind, [...ATTACHMENT_KINDS]),
-              sql`(SELECT COUNT(*) FROM "attachments" d WHERE d."artifact_id" = ${id} AND d."version_no" IS NULL) < ${ATTACHMENTS_PER_DOC}`,
-              attachmentRoomSql(orgId, contentHash, bytes.byteLength, allowance.limits),
-              // 同じ ID（頭の32字）で中身の違う画像が、この文書にもうあれば足さない（下書きでも版の添付でも）。
-              // 同じ ID が2つの中身を指さないため（SPEC v05 T2a-7 の条件）。
-              sql`NOT EXISTS (SELECT 1 FROM "attachments" x WHERE x."artifact_id" = ${id} AND x."content_hash" >= ${hashRangeOf(ref).lo} AND x."content_hash" < ${hashRangeOf(ref).hi} AND x."content_hash" <> ${contentHash})`,
-            ),
-          ),
-      )
-      .onConflictDoNothing()
+    const insert = addDraftStmt(db, {
+      rowId,
+      artifactId: id,
+      orgId,
+      contentHash,
+      mediaType,
+      sizeBytes: bytes.byteLength,
+      fileName,
+      createdBy: person.userId,
+      now,
+      kinds: ATTACHMENT_KINDS,
+      limits: allowance.limits,
+    })
     // T2b-5: 同じ画像の取り消し（ほかの人の「画像の一覧」など）と重なると、足した・見つけた行が、答える前に消えることが
     // ある。最後に行がまだあるかを確かめ、無ければ1度だけ足し直す（中身も置き直す）。
     let row: Awaited<ReturnType<typeof draftByRefStmt>>[number] | undefined
@@ -564,6 +547,39 @@ export function createAttachmentRoutes(deps: AttachmentRouteDeps = ATTACHMENT_RO
   // -------------------------------------------------------------------------------------------
   // 読む（文書・デッキを読める人）
   // -------------------------------------------------------------------------------------------
+  // 下書きの添付の一覧（読める人。TD-1。SPEC_files_v02 の 6.2）。画面のファイルのブロックが、種類・大きさ・名前を
+  // サーバーの値から出すために読む。名前は画像には付けない（画像の名前は出さない決まり）。`:ref` より先に置く。
+  app.get('/artifacts/:id/attachments/info', async (c) => {
+    const id = c.req.param('id')
+    if (!isId(id)) return notFound(c)
+    const db = c.get('db')
+    const { decision, extras } = await authorizeWith(
+      db,
+      c.get('person'),
+      id,
+      'artifact.read',
+      deps.now(),
+      db
+        .select({
+          contentHash: attachments.contentHash,
+          mediaType: attachments.mediaType,
+          sizeBytes: attachments.sizeBytes,
+          fileName: attachments.fileName,
+        })
+        .from(attachments)
+        .where(and(eq(attachments.artifactId, id), isNull(attachments.versionNo)))
+        .orderBy(asc(attachments.createdAt), asc(attachments.id)),
+    )
+    if (!decision.ok) return refuse(c, decision)
+    const files: AttachmentInfo[] = extras[0].map((r) => ({
+      id: attachmentIdOf(r.contentHash),
+      mediaType: r.mediaType,
+      sizeBytes: r.sizeBytes,
+      ...nameOf(r),
+    }))
+    return c.json({ files })
+  })
+
   app.get('/artifacts/:id/attachments/:ref', async (c) => {
     const id = c.req.param('id')
     const ref = c.req.param('ref').toLowerCase()
@@ -580,40 +596,22 @@ export function createAttachmentRoutes(deps: AttachmentRouteDeps = ATTACHMENT_RO
     if (!decision.ok) return refuse(c, decision)
     const row = extras[0][0]
     if (!row) return notFound(c)
-    const etag = `"${row.contentHash}"`
-    const common = {
-      'Cache-Control': 'private, no-cache',
-      ETag: etag,
-      'Cross-Origin-Resource-Policy': 'same-origin',
-    }
-    if ((c.req.header('if-none-match') ?? '').split(',').some((v) => v.trim() === etag)) {
-      return new Response(null, { status: 304, headers: common })
-    }
-    let object: R2ObjectBody | null
-    try {
-      object = await deps.bucket(c.env).get(contentKey(row.contentHash))
-    } catch {
-      console.error('attachments: reading an image failed')
-      return c.json(
-        apiError('attachment_unavailable', 'We could not read the image right now.', 'Try again in a moment.'),
-        API_STATUS.unavailable,
-      )
-    }
-    if (!object) {
-      console.error('attachments: an image content is missing')
+    // 種類・名前・範囲・HEAD・304 の決まりは lib/attachment-serve.ts（公開リンクの添付も同じものを使う）。
+    const served = await serveAttachment(deps.bucket(c.env), row, {
+      method: c.req.method,
+      headers: c.req.raw.headers,
+      download: c.req.query('download') === '1',
+    })
+    if (served.ok) return served.response
+    if (served.reason === 'missing') {
+      console.error('attachments: an attachment content is missing')
       return notFound(c)
     }
-    // 種類は、上げたときに中身で確かめた値だけ（画像のどれか）。それ以外の行は、ファイルとして渡す。
-    const image = (IMAGE_MEDIA_TYPES as readonly string[]).includes(row.mediaType)
-    return new Response(object.body, {
-      status: 200,
-      headers: {
-        ...common,
-        'Content-Type': image ? row.mediaType : 'application/octet-stream',
-        'Content-Disposition': image ? 'inline' : 'attachment',
-        'Content-Length': String(object.size),
-      },
-    })
+    console.error('attachments: reading an attachment failed')
+    return c.json(
+      apiError('attachment_unavailable', 'We could not read the file right now.', 'Try again in a moment.'),
+      API_STATUS.unavailable,
+    )
   })
 
   // -------------------------------------------------------------------------------------------
@@ -630,6 +628,7 @@ export function createAttachmentRoutes(deps: AttachmentRouteDeps = ATTACHMENT_RO
         contentHash: attachments.contentHash,
         mediaType: attachments.mediaType,
         sizeBytes: attachments.sizeBytes,
+        fileName: attachments.fileName,
         createdAt: attachments.createdAt,
         inVersion: sql<number>`CASE WHEN ${inSomeVersion(id)} THEN 1 ELSE 0 END`.as('in_version'),
       })
@@ -642,6 +641,7 @@ export function createAttachmentRoutes(deps: AttachmentRouteDeps = ATTACHMENT_RO
       id: attachmentIdOf(r.contentHash),
       mediaType: r.mediaType,
       sizeBytes: r.sizeBytes,
+      ...nameOf(r),
       createdAt: r.createdAt,
       inBody: body.images.has(attachmentIdOf(r.contentHash)),
       inVersion: Number(r.inVersion) === 1,

@@ -8,6 +8,7 @@ import {
   isArtifactRole,
   isFullRejection,
   parseRoomMessage,
+  RATE_RETRY_MAX_MS,
   rejectAction,
 } from '@app/shared'
 import * as decoding from 'lib0/decoding'
@@ -16,6 +17,7 @@ import YProvider from 'y-partyserver/provider'
 import { Awareness, removeAwarenessStates } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import { type RebaseAdapter, RebaseJournal, type RebaseResult, REBASE_ORIGIN } from './rebase'
+import { registerRoomSettler } from './room-settle'
 
 /**
  * 画面に見せる、部屋とのつながり（SPEC 6.2「閉じるコードと画面の動き」、試作A の追記の中くらいの3）。
@@ -75,10 +77,16 @@ function boardEntry(entry: unknown): { key: string; val: Record<string, unknown>
 export interface RoomProviderOptions {
   artifactId: string
   /**
-   * 画面が名乗る、決まりの版。文書は文書の形の版（`DOC_RULES_TARGET`）、ボードはボードの決まりの版
+   * 画面が名乗る、決まりの版。文書はエディターの形の決まりの版（`DOC_EDITOR_RULES`。TE-0）、ボードはボードの決まりの版
    * （`BOARD_RULES_TARGET`。T3a-5 から。board/index.tsx が渡す）。既定は `ROOM_RULES_VERSION`。
    */
   rulesVersion?: number
+  /**
+   * この画面の束が分かる、いちばん新しい決まりの版（TG-5。スライドは `SLIDES_RULES.html`）。部屋が `rulesVersion` より新しく、
+   * これ以下の版を言ったら、その版を名乗り直して、すぐつなぎ直す（版は上がる向きにだけ替わるので、繰り返さない）。
+   * 渡さなければ、名乗った版より新しい部屋では、読み込み直しを促す（今までどおり）。
+   */
+  rulesUpTo?: number
   onState?(state: RoomConnectionState): void
   /**
    * 次の文書をエディターにつなぎ、前の文書への参照を捨てる。`info.rebased` は、部屋の世代替え（TC-2）で、手元の変更を当て直した
@@ -110,6 +118,8 @@ export interface RoomProviderOptions {
   onRebase?(result: RebaseResult & { generation: number }): void
   /** テストだけ: WebSocket の代わり。 */
   WebSocketPolyfill?: unknown
+  /** テストだけ: provider の送る所を外す関数の代わり（外せない provider の動きを確かめる。S10）。 */
+  detachSending?: typeof detachProviderSending
 }
 
 interface Ticket {
@@ -181,8 +191,97 @@ export const PENDING_MAX_BYTES = LIMITS.artifactBytes
 
 interface Pending {
   update: Uint8Array
+  /** この更新が持つ自分の項目の、時刻の始め（つなぎ直しの送り直しで、続いている分だけをまとめるため。S8）。 */
+  start: number
   /** この更新が持つ自分の項目の、時刻の終わり（この値まで部屋が持っていれば、受け取り済み）。 */
   end: number
+}
+
+// ---- まとめて送る（TY-1。SPEC_room_writes_v02 6.1） ----
+
+/** ためた分がこれを越えたら、W を待たずに送る（貼り付けなど。S2）。これより大きい更新1つは、ためずにそのまま送る。 */
+export const OUTBOX_FLUSH_BYTES = 16 * 1024
+
+/**
+ * つなぎ直しの送り直しを1通にまとめる大きさの目安（S8）。部屋の1通の上限（`LIMITS.messageBytes`）より、包みの分だけ小さく。
+ * 越える分は、次の1通に分ける。
+ */
+export const RESEND_MAX_BYTES = LIMITS.messageBytes - 4096
+/** 部屋の `rate`（TY-2）が待つ時間を言わなかったときに待つ時間と、短すぎる値の下限（ミリ秒）。 */
+export const RATE_DEFAULT_WAIT_MS = 2000
+export const RATE_MIN_WAIT_MS = 100
+
+/** 送った「消しただけ」の更新のうち、部屋の配り返しで確かめるのを待つ範囲の数の上限（越えたら古い順に手放す。S4）。 */
+const DELETES_MAX_RANGES = 2000
+
+type AwarenessChange = { added: number[]; updated: number[]; removed: number[] }
+
+/** y-partyserver の provider の、送る所（2.2.0 の中の欄。S10）。 */
+interface ProviderSendFields {
+  _updateHandler?: unknown
+  _awarenessUpdateHandler?: unknown
+}
+
+/**
+ * provider の送る所を外す（S10）。y-partyserver 2.2.0 は、文書の `update` と awareness の `change` に、外から見える欄
+ * （`_updateHandler`・`_awarenessUpdateHandler`）の聞き手を付けて、そこから送る。2つとも関数なら外して返す（返した関数を呼ぶと、
+ * provider の道で今の接続へ送る）。どちらかが無ければ、何も外さずに null（呼ぶ側は、今の動き＝ provider が1通ずつ送る、で進む）。
+ * **中の欄の名前に頼る。** y-partyserver の版は package.json で固定し、上げるときは room-provider-batch.test.ts が通ること。
+ */
+export function detachProviderSending(
+  provider: YProvider,
+): { sendUpdate: (update: Uint8Array) => void; sendAwareness: (change: AwarenessChange) => void } | null {
+  const fields = provider as unknown as ProviderSendFields
+  const onUpdate = fields._updateHandler
+  const onAwareness = fields._awarenessUpdateHandler
+  if (typeof onUpdate !== 'function' || typeof onAwareness !== 'function') return null
+  provider.doc.off('update', onUpdate as (update: Uint8Array, origin: unknown) => void)
+  provider.awareness.off('change', onAwareness as (change: AwarenessChange, origin: unknown) => void)
+  return {
+    // origin に provider 自身を渡さない（provider は、自分が origin の更新は送らない）。
+    sendUpdate: (update) => (onUpdate as (update: Uint8Array, origin: unknown) => void)(update, null),
+    sendAwareness: (change) => (onAwareness as (change: AwarenessChange, origin: unknown) => void)(change, null),
+  }
+}
+
+let warnedNoTakeover = false
+
+/**
+ * つなぎ直しの送り直し（S8）を、送る更新の並びにする。時刻が続いている分は `Y.mergeUpdates` で1通にまとめ、1通が `maxBytes` を
+ * 越えるなら、越えない所で分ける。持っておく上限で古い分を手放した後の、時刻が抜けた所でも分ける（抜けた分をまとめると、
+ * Yjs が「抜け」の印を入れた1通になる。部屋がそれを1つずつと同じに受けるかに頼らない）。まとめた1通が、それでも `maxBytes`
+ * を越えたら、まとめずに1つずつ送る（今の動き）。
+ */
+export function resendMessages(
+  items: readonly { update: Uint8Array; start: number; end: number }[],
+  maxBytes: number,
+): Uint8Array[] {
+  const out: Uint8Array[] = []
+  const flush = (group: { update: Uint8Array }[]) => {
+    if (group.length === 0) return
+    if (group.length === 1) {
+      out.push((group[0] as { update: Uint8Array }).update)
+      return
+    }
+    const merged = Y.mergeUpdates(group.map((p) => p.update))
+    if (merged.byteLength > maxBytes) for (const p of group) out.push(p.update)
+    else out.push(merged)
+  }
+  let group: { update: Uint8Array; start: number; end: number }[] = []
+  let bytes = 0
+  for (const item of items) {
+    const last = group.at(-1)
+    const gap = last !== undefined && item.start > last.end
+    if (group.length > 0 && (gap || bytes + item.update.byteLength > maxBytes)) {
+      flush(group)
+      group = []
+      bytes = 0
+    }
+    group.push(item)
+    bytes += item.update.byteLength
+  }
+  flush(group)
+  return out
 }
 
 type SyncHandler = (
@@ -196,7 +295,9 @@ type SyncHandler = (
 /** 画面から部屋につなぐ入口。接続券は毎回発行し、タブ間の本文の同期は切る。 */
 export function createRoomProvider(options: RoomProviderOptions) {
   const path = `/api/artifacts/${encodeURIComponent(options.artifactId)}/room`
-  const myRules = options.rulesVersion ?? ROOM_RULES_VERSION
+  // 名乗る版。部屋が、この束の分かる新しい版（`rulesUpTo` まで）を言ったら、上げて名乗り直す（下げない）。
+  let myRules = options.rulesVersion ?? ROOM_RULES_VERSION
+  const rulesUpTo = Math.max(myRules, options.rulesUpTo ?? myRules)
   const controller = new AbortController()
   let doc = new Y.Doc()
   let awareness = new Awareness(doc)
@@ -238,8 +339,12 @@ export function createRoomProvider(options: RoomProviderOptions) {
     const meta = Y.parseUpdateMeta(update)
     const me = doc.clientID
     const end = meta.to.get(me)
-    if (end === undefined || end <= roomHas) return // 自分の項目が無い（消しただけ）。消した印は step 2 に必ず載る。
-    pending.push({ update, end })
+    if (end === undefined || end <= roomHas) {
+      // 自分の項目が無い（消しただけ）。消した印は step 2 に必ず載る。部屋が受け取ったかは、配り返しの消した印で見る（S4）。
+      noteLocalDeletes(update)
+      return
+    }
+    pending.push({ update, start: meta.from.get(me) ?? 0, end })
     pendingBytes += update.byteLength
     // 上限を越えたら、古い順に手放す（部屋が長く受け取らない間だけ起きる）。手放した分は、つなぎ直しの差分（step 2）
     // では送られるが、届く前に段落を消されていると、中身は救えない。記録に残す（中身は出さない）。
@@ -262,12 +367,49 @@ export function createRoomProvider(options: RoomProviderOptions) {
     if (clock <= roomHas) return
     roomHas = clock
     journal?.acknowledge(clock)
-    if (pending.length === 0) return
-    const keep = pending.filter((p) => p.end > roomHas)
-    if (keep.length !== pending.length) {
-      pending = keep
-      pendingBytes = keep.reduce((n, p) => n + p.update.byteLength, 0)
+    if (pending.length > 0) {
+      const keep = pending.filter((p) => p.end > roomHas)
+      if (keep.length !== pending.length) {
+        pending = keep
+        pendingBytes = keep.reduce((n, p) => n + p.update.byteLength, 0)
+      }
     }
+    checkSettled()
+  }
+
+  // ---- 送った「消しただけ」の更新（S4） ----
+  // 自分の項目を持たない更新（消しただけ）は、時刻では受け取りを確かめられない。部屋は、保存の取引が済んでから、送った人にも
+  // 配り返す。配り返しの消した印が、送った範囲を覆えば、受け取り済み。部屋が「何も変えない」と見た更新（ほかの人が先に
+  // 消していた）は配り返されないので、待つのは上限まで（S4 の上限）。
+  let unackedDeletes: { client: number; clock: number; len: number }[] = []
+
+  function noteLocalDeletes(update: Uint8Array) {
+    try {
+      for (const [client, items] of Y.decodeUpdate(update).ds.clients) {
+        for (const item of items) unackedDeletes.push({ client, clock: item.clock, len: item.len })
+      }
+    } catch {
+      return
+    }
+    if (unackedDeletes.length > DELETES_MAX_RANGES) unackedDeletes = unackedDeletes.slice(-DELETES_MAX_RANGES)
+  }
+
+  function noteEchoedDeletes(ds: ReturnType<typeof Y.decodeUpdate>['ds']) {
+    if (unackedDeletes.length === 0) return
+    unackedDeletes = unackedDeletes.filter((range) => {
+      const items = ds.clients.get(range.client)
+      if (!items) return true
+      // 配り返しの範囲（時刻の順）が、この範囲をすき間なく覆うか。
+      let at = range.clock
+      const end = range.clock + range.len
+      for (const item of items) {
+        if (item.clock > at) break
+        if (item.clock + item.len > at) at = item.clock + item.len
+        if (at >= end) return false
+      }
+      return true
+    })
+    checkSettled()
   }
 
   /** 部屋が配り返した更新に、自分の項目が入っていれば、その分は受け取り済み。 */
@@ -279,8 +421,268 @@ export function createRoomProvider(options: RoomProviderOptions) {
       const to = meta.to.get(me)
       // 途中から始まる分（自分の前の分が抜けている）は、続いていると言えないので数えない。
       if (from !== undefined && to !== undefined && from <= roomHas) acknowledge(to)
+      if (unackedDeletes.length > 0) noteEchoedDeletes(Y.decodeUpdate(update).ds)
     } catch {
       // 読めない更新は、Yjs が当てるときに断る。
+    }
+  }
+
+  // ---- 送り切って、部屋が受け取るのを待つ（S4） ----
+  const waiters = new Set<(ok: boolean) => void>()
+  const isSettled = () => pending.length === 0 && unackedDeletes.length === 0 && outbox.length === 0
+
+  function checkSettled() {
+    if (waiters.size === 0 || !isSettled()) return
+    for (const done of [...waiters]) done(true)
+  }
+
+  /** 待っている操作を、待たずに進める（切れた・閉じた）。 */
+  function releaseWaiters() {
+    for (const done of [...waiters]) done(false)
+  }
+
+  /**
+   * 手元の更新を今すぐ送り、部屋が受け取ったと分かるまで待つ（上限 `timeoutMs`）。つながっていない・書けないときは待たない。
+   * 受け取ったと分かれば true。
+   */
+  function settle(timeoutMs: number): Promise<boolean> {
+    if (controller.signal.aborted) return Promise.resolve(false)
+    flushOutbox()
+    if (isSettled()) return Promise.resolve(true)
+    const live = provider as unknown as { wsconnected?: boolean } | null
+    if (state.status !== 'connected' || !state.canEdit || !live?.wsconnected) return Promise.resolve(false)
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const done = (ok: boolean) => {
+        clearTimeout(timer)
+        waiters.delete(done)
+        resolve(ok)
+      }
+      timer = setTimeout(() => done(false), Math.max(0, timeoutMs))
+      waiters.add(done)
+    })
+  }
+
+  // ---- まとめて送る（S1・S2・S5・S10） ----
+  /** 今の接続の、まとめる間（hello が言った値。無い・0 なら1通ずつ。S7）。 */
+  let sendWindowMs = 0
+  /** 今の接続の、送る所（provider から外したもの）。外せなかったら null（provider が自分で1通ずつ送る）。 */
+  let sender: {
+    provider: YProvider
+    sendUpdate: (update: Uint8Array) => void
+    sendAwareness: (change: AwarenessChange) => void
+    detach: () => void
+  } | null = null
+  /** 外すのに失敗した（この画面では、もうまとめない。次の券から「まとめる」と名乗らない）。 */
+  let takeoverFailed = false
+  let outbox: Uint8Array[] = []
+  let outboxBytes = 0
+  let outboxTimer: ReturnType<typeof setTimeout> | undefined
+  let lastSentAt = Number.NEGATIVE_INFINITY
+  /** ためた更新を送るまで遅らせる、自分のカーソルの知らせ（S5）。 */
+  let owedAwareness: AwarenessChange | null = null
+  /**
+   * 回数の上限で断られた（TY-2。部屋の `rate`）: この時刻まで、本文の更新を送らない。止めている間の更新は `pending` にあり
+   * （S3）、止め終わりにまとめて送り直す（S8 と同じ送り方）。断られた更新の後の更新を、先に単独で送らないため。
+   */
+  let pausedUntil = 0
+  let resumeTimer: ReturnType<typeof setTimeout> | undefined
+  const paused = () => Date.now() < pausedUntil
+
+  function sendNow(update: Uint8Array) {
+    if (paused()) return // 止め終わりに、pending からまとめて送る。
+    lastSentAt = Date.now()
+    sender?.sendUpdate(update)
+  }
+
+  function clearPause() {
+    if (resumeTimer !== undefined) clearTimeout(resumeTimer)
+    resumeTimer = undefined
+    pausedUntil = 0
+  }
+
+  /**
+   * 部屋が `rate` で断った（TY-2）。手元は捨てない。言われた時間だけ送るのを止め、その後、部屋が受け取ったと分かっていない
+   * 自分の更新を、まとめて送り直す。送る所を引き取れていない接続（provider が自分で1通ずつ送る）は止められないので、
+   * 手元を持ったまま、言われた時間の後につなぎ直す（つなぎ直しで、同じくまとめて送り直す）。
+   */
+  function pauseSending(next: YProvider, retryAfterMs: number | undefined) {
+    const wait = Math.min(Math.max(retryAfterMs ?? RATE_DEFAULT_WAIT_MS, RATE_MIN_WAIT_MS), RATE_RETRY_MAX_MS)
+    if (sender?.provider !== next) {
+      retry(null, wait)
+      return
+    }
+    pausedUntil = Math.max(pausedUntil, Date.now() + wait)
+    // ためていた分は pending にある。捨てて、止め終わりにまとめて送る。
+    if (outboxTimer !== undefined) clearTimeout(outboxTimer)
+    outboxTimer = undefined
+    outbox = []
+    outboxBytes = 0
+    if (resumeTimer !== undefined) clearTimeout(resumeTimer)
+    resumeTimer = setTimeout(
+      () => {
+        resumeTimer = undefined
+        if (provider !== next || sender?.provider !== next) return
+        if (paused()) {
+          pauseSending(next, pausedUntil - Date.now())
+          return
+        }
+        pausedUntil = 0
+        // 止めている間の分は、すべて pending にある（送り直しで送る）。ためた分を残すと、2度送る。
+        if (outboxTimer !== undefined) clearTimeout(outboxTimer)
+        outboxTimer = undefined
+        outbox = []
+        outboxBytes = 0
+        const ws = (next as unknown as { ws?: WebSocket | null; wsconnected?: boolean }).wsconnected
+          ? (next as unknown as { ws: WebSocket | null }).ws
+          : null
+        // 切れていれば、つなぎ直しの送り直し（S8）に任せる。
+        if (ws) {
+          lastSentAt = Date.now()
+          resendPending(ws)
+        }
+        flushOutbox()
+      },
+      Math.max(0, pausedUntil - Date.now()),
+    )
+  }
+
+  /**
+   * 止めている間（TY-2）に画面を閉じる・離れる: 止め終わりを待てないので、pending を今1回だけ送り直す（S2）。
+   * まだ越えていれば部屋が断るだけで、字は手元の控えに残る。
+   */
+  function sendHeldOnLeave() {
+    if (!paused() || !sender) return
+    const live = sender.provider as unknown as { ws?: WebSocket | null; wsconnected?: boolean }
+    if (!live.wsconnected || !live.ws) return
+    lastSentAt = Date.now()
+    resendPending(live.ws)
+  }
+
+  /** ためた更新を1通にして送り、遅らせたカーソルの知らせを、その直後に送る。 */
+  function flushOutbox() {
+    if (outboxTimer !== undefined) clearTimeout(outboxTimer)
+    outboxTimer = undefined
+    if (paused()) {
+      // 止めている間（TY-2）: ためた分は pending にあり、止め終わりにまとめて送る。カーソルの知らせは、その後まで持つ（S5）。
+      outbox = []
+      outboxBytes = 0
+      return
+    }
+    if (outbox.length > 0) {
+      const merged = outbox.length === 1 ? (outbox[0] as Uint8Array) : Y.mergeUpdates(outbox)
+      outbox = []
+      outboxBytes = 0
+      sendNow(merged)
+    }
+    if (owedAwareness) {
+      const change = owedAwareness
+      owedAwareness = null
+      sender?.sendAwareness(change)
+    }
+    checkSettled()
+  }
+
+  /** 今の接続で送らずに、ためた分を捨てる（切れた。ためた分は `pending` にあり、つなぎ直しで送り直す）。 */
+  function dropOutbox() {
+    if (outboxTimer !== undefined) clearTimeout(outboxTimer)
+    outboxTimer = undefined
+    outbox = []
+    outboxBytes = 0
+    owedAwareness = null
+  }
+
+  /** 自分の更新を、送るか、ためる（S1）。 */
+  function queueLocal(update: Uint8Array) {
+    // 止めている間（TY-2）: 更新は pending にあり、止め終わりにまとめて送る（ためると、送り直しと重なって2度送る）。
+    if (paused()) return
+    const w = sendWindowMs
+    if (!(w > 0)) {
+      flushOutbox()
+      sendNow(update)
+      return
+    }
+    const now = Date.now()
+    if (update.byteLength > OUTBOX_FLUSH_BYTES) {
+      // 大きい1つ（貼り付けなど）: ためた分を先に送り、続けてそのまま送る（まとめて1通の上限を越えないように）。
+      flushOutbox()
+      sendNow(update)
+      return
+    }
+    if (outbox.length === 0 && outboxTimer === undefined && now - lastSentAt >= w) {
+      // 前の送りから W 以上あいている: 最初の1つはすぐ送る。
+      sendNow(update)
+      return
+    }
+    outbox.push(update)
+    outboxBytes += update.byteLength
+    if (outboxBytes > OUTBOX_FLUSH_BYTES) {
+      flushOutbox()
+      return
+    }
+    if (outboxTimer === undefined) outboxTimer = setTimeout(flushOutbox, Math.max(0, lastSentAt + w - now))
+  }
+
+  /** 新しい接続の provider から、送る所を引き取る（S10）。引き取れなければ、今の動き（provider が1通ずつ送る）。 */
+  function takeOverSending(next: YProvider) {
+    sendWindowMs = 0
+    clearPause()
+    const detached = (options.detachSending ?? detachProviderSending)(next)
+    if (!detached) {
+      takeoverFailed = true
+      if (!warnedNoTakeover) {
+        warnedNoTakeover = true
+        console.warn('room: the provider send hooks were not found; sending each update on its own')
+      }
+      return
+    }
+    const nextDoc = next.doc
+    const nextAwareness = next.awareness
+    const onUpdate = (update: Uint8Array, origin: unknown) => {
+      if (provider !== next || isRemote(origin)) return
+      queueLocal(update)
+    }
+    const onAwareness = (change: AwarenessChange) => {
+      if (provider !== next) return
+      if (outbox.length === 0 && !paused()) {
+        detached.sendAwareness(change)
+        return
+      }
+      const owed = owedAwareness
+      owedAwareness = owed
+        ? {
+            added: [...new Set([...owed.added, ...change.added])],
+            updated: [...new Set([...owed.updated, ...change.updated])],
+            removed: [...new Set([...owed.removed, ...change.removed])],
+          }
+        : change
+    }
+    nextDoc.on('update', onUpdate)
+    nextAwareness.on('change', onAwareness)
+    sender = {
+      provider: next,
+      ...detached,
+      detach: () => {
+        nextDoc.off('update', onUpdate)
+        nextAwareness.off('change', onAwareness)
+      },
+    }
+  }
+
+  /** 今の接続の送る所を手放す。まだ開いていれば、ためた分を先に送る（画面を閉じる・別の文書へ移る・つなぎ直す前。S2）。 */
+  function releaseSending(previous: YProvider) {
+    if (sender?.provider !== previous) return
+    flushOutbox()
+    sender.detach()
+    sender = null
+    dropOutbox()
+  }
+
+  /** つなぎ直しで、部屋が持っていない自分の更新を、差分より先に送り直す（S8。まとめ方は `resendMessages`）。 */
+  function resendPending(ws: WebSocket | null) {
+    if (!ws) return
+    for (const update of resendMessages(pending, RESEND_MAX_BYTES)) {
+      ws.send(syncUpdateMessage(update) as Uint8Array<ArrayBuffer>)
     }
   }
 
@@ -336,6 +738,7 @@ export function createRoomProvider(options: RoomProviderOptions) {
     pending = []
     pendingBytes = 0
     roomHas = 0
+    unackedDeletes = []
   }
 
   function onDocUpdate(update: Uint8Array, origin: unknown) {
@@ -390,9 +793,18 @@ export function createRoomProvider(options: RoomProviderOptions) {
         // として入り、送り直した中身は「もう持っている」として捨てられるため）。
         try {
           acknowledge(Y.decodeStateVector(payload).get(doc.clientID) ?? 0)
-          if (provider === next && pending.length > 0 && canWriteNow()) {
-            const ws = (next as unknown as { ws: WebSocket | null }).ws
-            for (const item of pending) ws?.send(syncUpdateMessage(item.update) as Uint8Array<ArrayBuffer>)
+          if (provider === next) {
+            // ためていた分は、この後の差分（step 2）に全部載る（自分の項目は送り直しにも）。二重に送らない。
+            if (sender?.provider === next) {
+              outbox = []
+              outboxBytes = 0
+              if (outboxTimer !== undefined) clearTimeout(outboxTimer)
+              outboxTimer = undefined
+            }
+            // 「消しただけ」の分は、この後の差分に載る。部屋がもう持っていれば配り返されないので、待たない。
+            unackedDeletes = []
+            if (pending.length > 0 && canWriteNow()) resendPending((next as unknown as { ws: WebSocket | null }).ws)
+            checkSettled()
           }
         } catch {
           // 読めなければ、ふつうの差分だけを送る。
@@ -424,11 +836,13 @@ export function createRoomProvider(options: RoomProviderOptions) {
 
   function publish(next: RoomConnectionState) {
     state = next
+    if (next.status !== 'connected' || !next.canEdit) releaseWaiters()
     options.onState?.(next)
   }
 
   function disconnect() {
     const previous = provider
+    if (previous) releaseSending(previous)
     provider = null
     previous?.destroy()
   }
@@ -554,7 +968,8 @@ export function createRoomProvider(options: RoomProviderOptions) {
       if (!adapter || !tr.local || isRemote(tr.origin) || tr.origin === REBASE_ORIGIN) return
       try {
         const keys = [...adapter.touched(tr)]
-        if (keys.length > 0 && state.status === 'connected' && state.canEdit) adapter.apply(old, doc, keys, REBASE_ORIGIN)
+        if (keys.length > 0 && state.status === 'connected' && state.canEdit)
+          adapter.apply(old, doc, keys, REBASE_ORIGIN)
       } catch {
         console.error('room: a late change to the previous generation could not be re-applied')
       }
@@ -578,11 +993,11 @@ export function createRoomProvider(options: RoomProviderOptions) {
     publish({ status, canEdit: false })
   }
 
-  function retry(discard: DiscardedText['reason'] | null) {
+  function retry(discard: DiscardedText['reason'] | null, delayMs?: number) {
     disconnect()
     if (controller.signal.aborted) return
     if (timer !== undefined) clearTimeout(timer)
-    const delay = discard ? 0 : Math.min(250 * 2 ** Math.min(failures++, 5), 8000)
+    const delay = discard ? 0 : (delayMs ?? Math.min(250 * 2 ** Math.min(failures++, 5), 8000))
     publish({ status: 'retrying', canEdit: false })
     if (discard) {
       role = null
@@ -605,6 +1020,11 @@ export function createRoomProvider(options: RoomProviderOptions) {
           rulesVersion: myRules,
           generation: doc.store.clients.size === 0 ? -1 : (generation ?? 0),
           clientId: doc.clientID,
+          // 自分の更新をまとめて送る画面（TY-1 の S9）。送る所を引き取れなかった画面は名乗らない。
+          batches: !takeoverFailed,
+          // 回数の上限の断り（`rate`）を知り、止めてから送り直せる画面（TY-2）。送る所を引き取れなかった画面は名乗らない
+          // （部屋は、越えたときに閉じる。つなぎ直しで送り直す）。
+          knowsRate: !takeoverFailed,
         }),
         signal: controller.signal,
       })
@@ -647,6 +1067,7 @@ export function createRoomProvider(options: RoomProviderOptions) {
       )
       provider = next
       wrapSync(next)
+      takeOverSending(next)
       let hello: Extract<RoomMessage, { type: 'hello' }> | null = null
       let roomRules = myRules
       const ready = () => {
@@ -670,6 +1091,12 @@ export function createRoomProvider(options: RoomProviderOptions) {
           case 'hello':
             // 部屋の形の版が、この画面より新しい: 画面の束が古い。読み込み直しを促す。
             // 部屋の形の版が、この画面より古い（段1の形のまま止めてある文書）: 読むだけでつながる。
+            // ただし、この束が分かる版（`rulesUpTo` まで）なら、その版を名乗り直して、すぐつなぎ直す（TG-5）。
+            if (message.rulesVersion > myRules && message.rulesVersion <= rulesUpTo) {
+              myRules = message.rulesVersion
+              retry(null, 0)
+              return
+            }
             if (message.rulesVersion > myRules || (!message.rulesOk && message.rulesVersion === myRules)) {
               stop('reload-required')
               return
@@ -681,6 +1108,11 @@ export function createRoomProvider(options: RoomProviderOptions) {
             roomRules = message.rulesVersion
             hello = message
             generation = message.generation ?? 0
+            // まとめる間（S7: 言わない・0 なら1通ずつ）。送る所を引き取れていなければ、使わない。
+            if (sender?.provider === next) {
+              sendWindowMs = message.sendWindowMs ?? 0
+              if (!(sendWindowMs > 0)) flushOutbox()
+            }
             ready()
             return
           case 'generation':
@@ -691,6 +1123,10 @@ export function createRoomProvider(options: RoomProviderOptions) {
                 : { generation: message.generation }
             return
           case 'write-rejected':
+            if (rejectAction(message.reason) === 'wait-and-resend') {
+              pauseSending(next, message.retryAfterMs)
+              return
+            }
             if (isFullRejection(message.reason, message.detail)) options.onCapacity?.({ level: 'full', refused: true })
             if (rejectAction(message.reason) === 'discard-and-reconnect') retry('rejected')
             else if (message.reason === 'rules-mismatch') {
@@ -721,6 +1157,10 @@ export function createRoomProvider(options: RoomProviderOptions) {
       // この画面で再接続を管理する。ライブラリの再接続に期限切れの券を渡さない。
       next.on('connection-close', (event: CloseEvent | null) => {
         if (provider !== next) return
+        // 送れなかった分は、持っておく更新（pending）と差分にあり、つなぎ直しで送り直す。
+        if (sender?.provider === next) dropOutbox()
+        clearPause()
+        releaseWaiters()
         const action = closeAction(event?.code)
         if (action === 'stop') stop('forbidden')
         else if (action === 'too-large') stop('too-large')
@@ -738,6 +1178,9 @@ export function createRoomProvider(options: RoomProviderOptions) {
   // 相手に届き、切れていれば、つなぎ直したときに届く）。
   let hidden: Record<string, unknown> | null = null
   const onPageHide = () => {
+    // ためた分を先に送る（S2）。カーソルを消す知らせは、その後。
+    sendHeldOnLeave()
+    flushOutbox()
     hidden = awareness.getLocalState()
     removeAwarenessStates(awareness, [doc.clientID], 'window unload')
   }
@@ -747,10 +1190,20 @@ export function createRoomProvider(options: RoomProviderOptions) {
     hidden = null
     if (awareness.getLocalState() === null) awareness.setLocalState(restore)
   }
+  // タブが隠れた・編集の場所からフォーカスが外れた: ためた分を待たずに送る（S2）。
+  const onHidden = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') flushOutbox()
+  }
+  const onFocusOut = () => flushOutbox()
   if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', onPageHide)
     window.addEventListener('pageshow', onPageShow)
   }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onHidden)
+    document.addEventListener('focusout', onFocusOut, true)
+  }
+  const unregisterSettler = registerRoomSettler(options.artifactId, settle)
 
   doc.on('update', onDocUpdate)
   startJournal()
@@ -794,12 +1247,26 @@ export function createRoomProvider(options: RoomProviderOptions) {
       publish({ status: 'connecting', canEdit: false })
       void connect()
     },
+    /**
+     * 手元の更新を今すぐ送り、部屋が受け取ったと分かるまで待つ（S4。上限 `timeoutMs`）。ふだんは `settleRoom`
+     * （lib/room-settle.ts）から呼ぶ。
+     */
+    settle,
     destroy() {
       if (typeof window !== 'undefined') {
         window.removeEventListener('pagehide', onPageHide)
         window.removeEventListener('pageshow', onPageShow)
       }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onHidden)
+        document.removeEventListener('focusout', onFocusOut, true)
+      }
+      unregisterSettler()
+      // 画面を閉じる・別の文書へ移る: ためた分を、接続を閉じる前に送る（S2。disconnect の中）。
+      sendHeldOnLeave()
       controller.abort()
+      releaseWaiters()
+      clearPause()
       if (timer !== undefined) clearTimeout(timer)
       gate = null
       held = []

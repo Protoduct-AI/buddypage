@@ -759,7 +759,7 @@ describe('the public content answer for a deck (TL-5)', () => {
     const latest = await seedLinkShare(t.db, { artifactId: t.deck, createdBy: t.cast.owner })
     const empty = await visitContent(t, latest.token)
     expect(empty.status).toBe(200)
-    expect(empty.view.content).toEqual({ type: 'slides', slides: [] })
+    expect(empty.view.content).toEqual({ type: 'slides', slides: [], theme: {}, css: '' })
     const unknown = await t.request('GET', '/s/tok_nothing', { headers: { Accept: 'application/json' } })
     await t.db
       .update(artifacts)

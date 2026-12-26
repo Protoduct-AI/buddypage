@@ -176,5 +176,35 @@ describe('room tickets never reach the logs (R1)', () => {
     expect(new URL(req.url).search).toBe('')
     // 部屋に渡るのは、確かめた後の値だけ（世代とクライアント番号は、それぞれのヘッダーで。TC-2）。
     expect([req.headers.get(ROOM_HEADER.generation), req.headers.get(ROOM_HEADER.clientId)]).toEqual(['3', '123456789'])
+    // まとめて送ると名乗っていない画面（TY-1 の S9）は、空。
+    expect(req.headers.get(ROOM_HEADER.batches)).toBe('')
+    // 回数の断り（rate）を知ると名乗っていない画面（TY-2）も、空。
+    expect(req.headers.get(ROOM_HEADER.knowsRate)).toBe('')
+  })
+
+  test('TY-1 S9: "batches: true" in the ticket request reaches the room as a header; any other value does not', async () => {
+    const s = await setup()
+    for (const [batches, header] of [
+      [true, '1'],
+      ['yes', ''],
+      [1, ''],
+    ] as const) {
+      const ticket = await s.issue(s.cast.editor, { rulesVersion: 1, generation: 3, clientId: 123456789, batches })
+      expect((await s.connect(s.cast.editor, ticket)).status).toBe(200)
+      expect((s.roomRequests.at(-1) as Request).headers.get(ROOM_HEADER.batches)).toBe(header)
+    }
+  })
+
+  test('TY-2: "knowsRate: true" in the ticket request reaches the room as a header; any other value does not', async () => {
+    const s = await setup()
+    for (const [knowsRate, header] of [
+      [true, '1'],
+      ['yes', ''],
+      [1, ''],
+    ] as const) {
+      const ticket = await s.issue(s.cast.editor, { rulesVersion: 1, generation: 3, clientId: 123456789, knowsRate })
+      expect((await s.connect(s.cast.editor, ticket)).status).toBe(200)
+      expect((s.roomRequests.at(-1) as Request).headers.get(ROOM_HEADER.knowsRate)).toBe(header)
+    }
   })
 })

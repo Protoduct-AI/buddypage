@@ -223,9 +223,22 @@ describe('metadata and binding to the configured origin (8.12, 8.13, 9.1, 9.2)',
   test('8.19 an OAuth consent with sharing:write creates no approval (approvals are separate, T1-8b)', async () => {
     const w = await makeWorld(mock.module)
     await w.person('u-1')
-    const c = await w.connect({ userId: 'u-1', scope: 'artifacts:read sharing:write' })
+    const clientId = (await w.register({ grant_types: ['authorization_code'] })).client_id
+    const c = await w.connect({ userId: 'u-1', clientId, scope: 'artifacts:read sharing:write' })
     expect(c.scope).toBe('artifacts:read sharing:write')
     expect(w.count('approvals')).toBe(0)
+  })
+
+  test('2026-12-06: sharing:write is granted only when the person ticks it; unticked scopes are not granted, read always is', async () => {
+    const w = await makeWorld(mock.module)
+    await w.person('u-1')
+    const asked = 'artifacts:read artifacts:write comments:reply sharing:write'
+    // 画面の既定（sharing:write の印なし）で許可: 送られた範囲だけ。読む権限は送らなくても付く。
+    const plain = await w.connect({ userId: 'u-1', scope: asked, scopes: ['artifacts:write', 'comments:reply'] })
+    expect(plain.scope.split(' ').sort()).toEqual(['artifacts:read', 'artifacts:write', 'comments:reply'])
+    // 人が印を付けたときだけ、sharing:write が付く。
+    const ticked = await w.connect({ userId: 'u-1', scope: asked, scopes: ['artifacts:write', 'sharing:write'] })
+    expect(ticked.scope.split(' ').sort()).toEqual(['artifacts:read', 'artifacts:write', 'sharing:write'])
   })
 })
 
@@ -604,7 +617,7 @@ describe('ledger sweep (9.11)', () => {
     setSystemTime(new Date(t0 + 2 * 86_400_000))
     await oauthLedgerSweep.run(w.env, w.context.ctx)
     expect(w.ledgerRows()).toMatchObject({ codes: 0, grants: 2 })
-    // 31日後: 取り消してから30日たった許可（とその券）が消える。使っている許可（30日の寿命の内に更新した）は…
+    // 31日後: 取り消してから30日たった許可（とその券）が消える。使っている許可（29日めに更新して延びた）は残る。
     setSystemTime(new Date(t0 + 29 * 86_400_000))
     const again = await w.refresh(inUse.clientId, refreshed.refresh_token)
     expect(again.status).toBe(200)
@@ -613,7 +626,12 @@ describe('ledger sweep (9.11)', () => {
     const ids = (w.d1.sqlite.query('SELECT id FROM oauth_grants').all() as { id: string }[]).map((r) => r.id)
     expect(ids).not.toContain(endedId)
     expect(ids).toHaveLength(1)
-    expect(w.count('oauth_refresh_tokens')).toBeGreaterThan(0) // 使用済みの更新券は、許可が消えるまで残す
+    // 使用済みの更新券は、使ってから30日で消える（SPEC v08 2g.10 の D5）: 最初の券（0日めに使用）は消え、29日めに
+    // 使った券と今の券が残る。
+    expect(w.d1.sqlite.query('SELECT generation, state FROM oauth_refresh_tokens ORDER BY generation').all()).toEqual([
+      { generation: 2, state: 'used' },
+      { generation: 3, state: 'current' },
+    ])
   })
 
   test('the sweep does nothing while WRITE_FREEZE is on, and fails loudly without D1', async () => {

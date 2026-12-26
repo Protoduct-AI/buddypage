@@ -32,8 +32,8 @@ function read(md: string) {
 }
 
 describe('決まり', () => {
-  test('版は 2。節の種類に mention と date がある', () => {
-    expect(SCHEMA_VERSION).toBe(2)
+  test('版は 4（TE-1 の 3 の後、TD-2 のファイル）。節の種類に mention と date がある', () => {
+    expect(SCHEMA_VERSION).toBe(4)
     expect(NODE_TYPES).toContain('mention')
     expect(NODE_TYPES).toContain('date')
   })

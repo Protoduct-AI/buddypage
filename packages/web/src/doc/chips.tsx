@@ -12,17 +12,21 @@ import type { ChipOptions, DocEditor } from '@app/editor/browser'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { MentionMenu, type MenuItem, dateFromQuery, dayFrom, optionId, useMentionSearch } from '@/comments/mention-menu'
 import { mentionLabel } from '@/comments/mentions'
-import { getLocale, t } from '@/i18n'
+import { t, formatDate } from '@/i18n'
+import { settleRoom } from '@/lib/room-settle'
 
 /** 名前を読み直す間（共有を外された人の名前を、開いたままの画面に長く残さない）。 */
 export const NAMES_REFRESH_MS = 60_000
 
-/** 知らせを頼むまで待つ時間（部屋に更新が届くのを待つ）と、届いていなかったときの2回目。 */
-export const MENTION_NOTIFY_DELAYS_MS = [1500, 6000] as const
+/**
+ * 届いていなかったときの2回目を頼むまでの時間（ミリ秒）。1回目は、部屋に送り切って、部屋が受け取ったと分かってから頼む
+ * （TY-1 の S4。上限 3 秒。前は固定の 1.5 秒を待っていた。まとめて送る間が長いと間に合わないことがあった）。
+ */
+export const MENTION_RETRY_MS = 6000
 
 export const formatChipDate = (date: string): string => {
   const [y, m, d] = date.split('-').map(Number)
-  return new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' }).format(new Date(y!, (m ?? 1) - 1, d ?? 1))
+  return formatDate(new Date(y!, (m ?? 1) - 1, d ?? 1), { dateStyle: 'medium' })
 }
 
 /** 名前の置き場（エディターは、描くたびにここを読む）。 */
@@ -130,16 +134,16 @@ export function DocMentionPicker({ editor, artifactId, keyHandler, fetcher = fet
 
   const notify = useCallback(
     (person: string) => {
-      for (const ms of MENTION_NOTIFY_DELAYS_MS) {
-        setTimeout(() => {
-          void fetcher(`/api/artifacts/${encodeURIComponent(artifactId)}/mentions`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ people: [person] }),
-          }).catch(() => {})
-        }, ms)
-      }
+      // サーバーは、部屋の今の中身にメンションがあるかを見てから知らせる。2回頼んでも、読んでいない知らせは1つにまとまる（routes/mentions.ts）。
+      const send = () =>
+        void fetcher(`/api/artifacts/${encodeURIComponent(artifactId)}/mentions`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ people: [person] }),
+        }).catch(() => {})
+      void settleRoom(artifactId).then(send)
+      setTimeout(send, MENTION_RETRY_MS)
     },
     [artifactId, fetcher],
   )

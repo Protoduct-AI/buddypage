@@ -8,13 +8,26 @@
 // 中の画面とは `useArtifactFrame()`（frame.tsx）で、状態（保存済み・再接続中…）、開いている人、題の変更を
 // やり取りする。この外枠は部屋につながない（部屋は中の画面が持つ）。
 import { canRole, PAGE_WIDTHS, type PageWidth, pageWidthOf } from '@app/shared'
-import { ArrowLeft, Copy, Ellipsis, FileDown, FileText, FileUp, History, MessageSquare, Printer } from 'lucide-react'
+import {
+  ALargeSmall,
+  ArrowLeft,
+  Copy,
+  Ellipsis,
+  FileDown,
+  FileText,
+  FileUp,
+  History,
+  MessageSquare,
+  Printer,
+  Star,
+} from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -28,18 +41,21 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { CommentsPanel } from '@/comments'
 import { startExport, useExportReady } from '@/doc/export'
 import { useSheetCsv } from '@/sheet/csv'
+import { startSlidesExport, useSlidesExportHtmlOnly, useSlidesExportReady } from '@/slides/export'
 import { commentStore } from '@/comments/store'
-import { getLocale, t } from '@/i18n'
+import { t } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import { kindOfPath, kindUi } from '@/lib/kinds'
 import { duplicateTarget, seedCurrentOrg } from '@/lib/current-org'
+import { FORMAT_BAR_ID, setFormatBarOpen, useFormatBarAvailable, useFormatBarOpen } from '@/lib/format-bar'
+import { useNarrowScreen } from '@/lib/narrow-screen'
 import { preferencesTicket, seedPreferences } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import { HistoryPanel } from '@/shell/history'
 import { VersionViewer } from '@/shell/history/viewer'
 import { failureReason } from '@/shell/list/api'
 import { ShareButton } from '@/shell/share'
-import { type ArtifactInfo, artifactPathOf, frameApi, type MeUser } from './api'
+import { type ArtifactInfo, artifactPathOf, frameApi, type MeUser, noteOpened } from './api'
 import {
   type ArtifactFrame,
   ArtifactFrameContext,
@@ -49,6 +65,7 @@ import {
 } from './frame'
 import { ModeControl, PeopleStack, StatusText } from './parts'
 import { shownTitle, TitleMenu } from './title-menu'
+import { tellMailLocale } from '@/lib/mail-locale'
 
 export { type ArtifactFrame, type ConnectionStatus, type PresencePerson, useArtifactFrame } from './frame'
 
@@ -102,7 +119,10 @@ export function ArtifactLayout() {
     const mine = ++seq.current
     frameApi.artifact(id).then(
       (artifact) => {
-        if (mine === seq.current) setLoad({ status: 'ready', artifact })
+        if (mine !== seq.current) return
+        setLoad({ status: 'ready', artifact })
+        // 開けたことを記録する（左のメニューの「最近使ったもの」。読み直しは api.ts の側で間引く）。
+        noteOpened(artifact.id)
       },
       (error) => {
         if (mine !== seq.current) return
@@ -139,6 +159,8 @@ export function ArtifactLayout() {
         seedPreferences(value.preferences, ticket)
         // 今の組織（TK-1b。複製の置き先に使う）。
         seedCurrentOrg(value)
+        // 画面の言語を、メールの言語としてサーバーに伝える（その人の分が変わったときだけ。失敗は黙って次に。lib/mail-locale.ts）。
+        void tellMailLocale({ me: async () => value.user?.id })
         if (live) setMe(value.user)
       },
       () => {
@@ -158,6 +180,11 @@ export function ArtifactLayout() {
   // シートの CSV（TS-6）: 書き出しは読める人（閲覧から）。取り込みは、シートの画面が直せるとき（openImport がある）だけ。
   const sheetCsv = useSheetCsv(id)
   const canSheetExport = artifact?.kind === 'sheet' && canRole(artifact.role, 'artifact.export')
+  // スライドの PDF（TQ-13）: 読める人（閲覧から。公開リンクの画面には、この帯が無い）。部屋を読み終えるまでは押せない。
+  const slidesExportReady = useSlidesExportReady(id)
+  // 全部が HTML のスライドなら、PDF に出せる物が無い（TG-5。M3〜M4 の間）。押せなくして、理由を横に出す。
+  const slidesHtmlOnly = useSlidesExportHtmlOnly(id)
+  const canSlidesExport = artifact?.kind === 'slides' && canRole(artifact.role, 'artifact.export')
 
   // 画面の題（タブの題）にも、開いているものの題を出す。
   useEffect(() => {
@@ -247,12 +274,33 @@ export function ArtifactLayout() {
     )
   }
 
-  const togglePin = () => {
-    if (!artifact) return
-    frameApi.pin(artifact.id, !artifact.pinned).then(() => {
-      toast.success(t(artifact.pinned ? 'toast.unpinned' : 'toast.pinned'))
-      reload()
-    }, fail)
+  // スター（SPEC_projects T1。前の名前はピン留め。自分だけの印）。題のメニューと、題の横の星のボタンから。
+  // 答えが来るまでは次を送らない（続けて2回押すと、付ける頼みが2回飛んで外れない）。
+  // disabled にはしない（焦点のあるボタンを disabled にすると、焦点が body へ落ちる）。
+  // 印は ref でも持つ（同じ描画のうちに2回押されても、2回目を止める）。
+  const [starBusy, setStarBusy] = useState(false)
+  const starSending = useRef(false)
+  const toggleStar = () => {
+    if (!artifact || starSending.current) return
+    const next = !artifact.starred
+    starSending.current = true
+    setStarBusy(true)
+    frameApi
+      .star(artifact.id, next)
+      .then(() => {
+        // 読み直しの答えを待たずに印を替える（その間に押しても、同じ向きを送り直さない）。
+        setLoad((prev) =>
+          prev.status === 'ready' && prev.artifact.id === artifact.id
+            ? { ...prev, artifact: { ...prev.artifact, starred: next } }
+            : prev,
+        )
+        toast.success(t(next ? 'toast.starred' : 'toast.unstarred'))
+        reload()
+      }, fail)
+      .finally(() => {
+        starSending.current = false
+        setStarBusy(false)
+      })
   }
 
   const trash = () => {
@@ -290,6 +338,15 @@ export function ArtifactLayout() {
   const canComment = role !== null && canRole(role, 'comment.read')
   const readOnly = role !== null && (!canRole(role, 'content.edit') || mode === 'view')
   const KindGlyph = kindUi(artifact?.kind ?? kind).icon
+  // 書式の道具の帯の開け閉め（2026-12-06）。中の画面が帯を出せる間（打てる間）だけボタンを出す。
+  const formatBarAvailable = useFormatBarAvailable()
+  const formatBarOpen = useFormatBarOpen()
+  // 狭い画面（640px 未満）では、「書式の道具」と「コメント」を「…」のメニューに移し、題に幅を残す（2026-12-11。
+  // iPhone の幅で題が3字しか見えなかった）。題のメニューの頭に、題の全文を出す。
+  const narrow = useNarrowScreen()
+  const formatInBar = formatBarAvailable && !narrow
+  const commentsInBar = canComment && !narrow
+  const moveToMenu = narrow && (formatBarAvailable || canComment)
 
   return (
     <ArtifactFrameContext.Provider value={frame}>
@@ -300,7 +357,7 @@ export function ArtifactLayout() {
         >
           {t('ui.skipToMain')}
         </a>
-        <header className="sticky top-0 z-30 flex h-15 flex-none items-center gap-2 bg-background px-3 sm:gap-3 sm:px-4">
+        <header className="sticky top-0 z-30 flex h-15 flex-none items-center gap-1 bg-background px-2 sm:gap-3 sm:px-4">
           <IconButton label={t('frame.back')} asChild>
             <Link to="/">
               <ArrowLeft aria-hidden="true" />
@@ -309,7 +366,7 @@ export function ArtifactLayout() {
           <span
             role="img"
             aria-label={t(kindUi(artifact?.kind ?? kind).label)}
-            className="hidden flex-none text-(--color-text-sub) sm:inline-grid"
+            className={cn('hidden flex-none sm:inline-grid', kindUi(artifact?.kind ?? kind).tone.icon)}
           >
             <KindGlyph className="size-5" strokeWidth={1.75} aria-hidden="true" />
           </span>
@@ -321,20 +378,49 @@ export function ArtifactLayout() {
                 onHistory={openHistoryFrom}
                 onMenuCloseFocus={menuCloseFocus}
                 onDuplicate={duplicate}
-                onTogglePin={togglePin}
+                onToggleStar={toggleStar}
                 onTrash={trash}
+                showFullTitle={narrow}
               />
             ) : load.status === 'loading' ? (
               <Skeleton className="h-5 w-48 rounded-(--radius-chip)" />
             ) : null}
+            {/* 星のボタン（SPEC_projects 4.4・4.5）。名前は「スター」のまま、入り切りは aria-pressed で伝える。
+                入りは塗った星、切りは線だけの星（色だけで分けない）。狭い画面では題のメニューにだけ置く。 */}
+            {artifact && !narrow && canRole(artifact.role, 'artifact.star') ? (
+              <IconButton
+                label={t('frame.star')}
+                size="icon-sm"
+                aria-pressed={artifact.starred}
+                data-testid="star-toggle"
+                aria-busy={starBusy || undefined}
+                aria-disabled={starBusy || undefined}
+                className="flex-none"
+                onClick={toggleStar}
+              >
+                <Star aria-hidden="true" fill={artifact.starred ? 'currentColor' : 'none'} />
+              </IconButton>
+            ) : null}
             {artifact ? <StatusText status={status.value} readOnly={readOnly} /> : null}
           </div>
           {artifact ? (
-            <div className="flex flex-none items-center gap-2">
+            <div className="flex flex-none items-center gap-0.5 sm:gap-2">
               <div className="max-md:hidden">
                 <PeopleStack people={people} />
               </div>
-              {canComment ? (
+              {formatInBar ? (
+                <IconButton
+                  label={t('frame.formatBar')}
+                  aria-expanded={formatBarOpen}
+                  aria-controls={formatBarOpen ? FORMAT_BAR_ID : undefined}
+                  data-testid="format-bar-toggle"
+                  className="aria-expanded:bg-accent aria-expanded:text-(--color-text)"
+                  onClick={() => setFormatBarOpen(!formatBarOpen)}
+                >
+                  <ALargeSmall aria-hidden="true" />
+                </IconButton>
+              ) : null}
+              {commentsInBar ? (
                 <Button
                   type="button"
                   variant="quiet"
@@ -358,6 +444,28 @@ export function ArtifactLayout() {
                   </IconButton>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-52 p-1.5" onCloseAutoFocus={menuCloseFocus}>
+                  {moveToMenu ? (
+                    <>
+                      {formatBarAvailable ? (
+                        <DropdownMenuCheckboxItem
+                          checked={formatBarOpen}
+                          data-testid="format-bar-toggle-menu"
+                          onSelect={() => setFormatBarOpen(!formatBarOpen)}
+                        >
+                          {t('frame.formatBar')}
+                        </DropdownMenuCheckboxItem>
+                      ) : null}
+                      {canComment ? (
+                        <DropdownMenuCheckboxItem
+                          checked={panel === 'comments'}
+                          onSelect={() => togglePanel('comments')}
+                        >
+                          {t('frame.comments')}
+                        </DropdownMenuCheckboxItem>
+                      ) : null}
+                      <DropdownMenuSeparator />
+                    </>
+                  ) : null}
                   <DropdownMenuItem onSelect={() => openHistoryFrom(moreTrigger.current)}>
                     <History aria-hidden="true" />
                     {t('frame.history')}
@@ -406,6 +514,32 @@ export function ArtifactLayout() {
                         <Printer aria-hidden="true" />
                         {t('export.pdf')}
                       </DropdownMenuItem>
+                    </>
+                  ) : null}
+                  {canSlidesExport ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel aria-hidden="true" className="text-caption text-(--color-text-muted)">
+                        {t('export.menu')}
+                      </DropdownMenuLabel>
+                      <DropdownMenuItem
+                        data-testid="slides-export-pdf"
+                        disabled={!slidesExportReady || slidesHtmlOnly}
+                        aria-describedby={slidesHtmlOnly ? 'slides-export-html-only' : undefined}
+                        onSelect={() => void startSlidesExport(artifact.id, 'pdf')}
+                      >
+                        <Printer aria-hidden="true" />
+                        {t('export.pdf')}
+                      </DropdownMenuItem>
+                      {slidesHtmlOnly ? (
+                        <p
+                          id="slides-export-html-only"
+                          data-testid="slides-export-html-only"
+                          className="max-w-64 px-2 pb-1 text-caption text-(--color-text-sub)"
+                        >
+                          {t('slides.export.htmlOnly')}
+                        </p>
+                      ) : null}
                     </>
                   ) : null}
                   {canSheetExport ? (
@@ -511,7 +645,6 @@ export function ArtifactLayout() {
                   viewerId={me?.id ?? null}
                   open
                   onClose={closePanel}
-                  locale={getLocale()}
                   artifactKind={artifact.kind}
                 />
               ) : (

@@ -1,0 +1,21 @@
+// TD-1（ファイルを上げる・読む）の workerd のテスト用。本物の R2（手元）と D1、`crypto.DigestStream`、BYOB の読み手で確かめる。
+{
+  "name": "app-td-1-fixture",
+  "main": "td-1-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "app-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../../drizzle"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "td-1-test-files" }],
+  "ratelimits": [
+    { "name": "RL_WRITE", "namespace_id": "4206", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "RL_UPLOAD", "namespace_id": "4208", "simple": { "limit": 1000, "period": 60 } }
+  ]
+}

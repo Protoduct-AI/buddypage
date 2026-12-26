@@ -2,20 +2,22 @@
 // 差し込みが無い配置（OSS 版）では、どの口も 404（定期実行も何もしない。cron/billing-sync.ts）。
 //
 // 経路:
-//   GET  /api/org/billing[?orgId=]            契約の要約（管理者。人だけ）。`canManage` は owner のときだけ true
-//   POST /api/org/billing/checkout            申し込みの画面の URL（owner。人だけ。本文 { orgId?, plan }）
-//   POST /api/org/billing/portal              請求の画面の URL（owner。人だけ。本文 { orgId? }）
+//   GET  /api/org/billing[?orgId=]            契約の要約（管理者。人だけ）。`canManage` は owner のときだけ true。
+//                                             `assigned` が true なら運営がプランを割り当てた組織（申し込みは 409 `plan_assigned`）
+//   POST /api/org/billing/checkout            申し込みの画面の URL（owner。人だけ。本文 { orgId?, plan, locale? }）
+//   POST /api/org/billing/portal              請求の画面の URL（owner。人だけ。本文 { orgId?, locale? }）
 //   POST /billing/webhook                     外からの知らせ（ログインなし。署名を差し込みの側が確かめる）
 //
 // 決まり:
 // - 申し込み・請求の画面へ送るのは、その組織の owner の人（セッション）だけ。エージェント（API キー・OAuth）は通さない
 //   （`org.settings.manage` は人だけの操作。その上で owner を見る）。
-// - 要求から受け取るのは、組織の ID とプランの名前だけ。外の ID・帰り道の URL は受け取らない（本文に余分な項目が
-//   あれば 422 で断る。すり替えの道を作らない）。
+// - 要求から受け取るのは、組織の ID とプランの名前と画面の言語だけ。外の ID・帰り道の URL は受け取らない（本文に
+//   余分な項目があれば 422 で断る。すり替えの道を作らない）。言語は一覧の 10 個のどれかだけを渡す（知らない言語は
+//   渡さない＝外の画面がブラウザーの言語で出す。文字列でないものは 422。SPEC_i18n_v01 の A9）。
 // - 差し込みの答えの URL は、https のものだけを返す（ほかは 503）。
 // - 知らせの口は、本文を 256 KiB まで読む。答えは差し込みが決めた 200・400・500・503 だけ（本文に理由を入れない）。
 
-import { API_STATUS, apiError } from '@app/shared'
+import { API_STATUS, apiError, isLocale } from '@app/shared'
 import { sql } from 'drizzle-orm'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { type Context, Hono } from 'hono'
@@ -67,6 +69,11 @@ const REFUSALS: Record<
     message: 'This organization already has a subscription.',
     fix: 'Open the billing page to change or cancel it.',
   },
+  plan_assigned: {
+    status: 409,
+    message: 'The plan of this organization was assigned by the operator; there is nothing to pay.',
+    fix: 'Do not subscribe. To change the plan, ask the operator.',
+  },
   no_account: {
     status: 404,
     message: 'There is no billing account for this organization yet.',
@@ -105,6 +112,7 @@ export function cleanSummary(raw: unknown): BillingSummary | null {
     periodEnd,
     hasAccount: raw.hasAccount === true,
     plans: plans.slice(0, 8),
+    assigned: raw.assigned === true,
   }
 }
 
@@ -123,7 +131,11 @@ async function readBody(c: Ctx, allowed: readonly string[]): Promise<Record<stri
 
 const badBody = (c: Ctx) =>
   c.json(
-    apiError('invalid_body', 'The request body is not what this address expects.', 'Send only { orgId?, plan }.'),
+    apiError(
+      'invalid_body',
+      'The request body is not what this address expects.',
+      'Send only { orgId?, plan, locale? }.',
+    ),
     API_STATUS.unprocessable,
   )
 
@@ -181,9 +193,11 @@ export function createBillingRoutes(deps: BillingRouteDeps = DEPS): Hono<AppEnv>
   const redirect = (kind: 'checkout' | 'portal') => async (c: Ctx) => {
     const slot = deps.slot()
     if (!slot) return notFound(c)
-    const body = await readBody(c, kind === 'checkout' ? ['orgId', 'plan'] : ['orgId'])
+    const body = await readBody(c, kind === 'checkout' ? ['orgId', 'plan', 'locale'] : ['orgId', 'locale'])
     if (body === null) return badBody(c)
     if (body.orgId !== undefined && typeof body.orgId !== 'string') return badBody(c)
+    if (body.locale !== undefined && str(body.locale, 16) === null) return badBody(c)
+    const locale = isLocale(body.locale) ? body.locale : undefined
     const g = await gate(c, body.orgId as string | undefined)
     if ('res' in g) return g.res
     if (!g.owner) return ownerOnly(c)
@@ -199,10 +213,17 @@ export function createBillingRoutes(deps: BillingRouteDeps = DEPS): Hono<AppEnv>
           orgId: g.orgId,
           plan,
           seats: await countSeats(db, g.orgId),
+          ...(locale ? { locale } : {}),
           now: deps.now(),
         })
       } else {
-        answer = await slot.portal({ env: c.env as never, db, orgId: g.orgId, now: deps.now() })
+        answer = await slot.portal({
+          env: c.env as never,
+          db,
+          orgId: g.orgId,
+          ...(locale ? { locale } : {}),
+          now: deps.now(),
+        })
       }
     } catch (err) {
       console.error(`billing ${kind} failed:`, err instanceof Error ? err.name : typeof err)

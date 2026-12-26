@@ -353,6 +353,9 @@ export function makeR2(recorder?: Recorder) {
   const store = new Map<string, { body: Uint8Array; httpMetadata?: { contentType?: string }; httpEtag: string }>()
   const versions = new Map<string, number>() // survives delete → an etag is never reused
   const ops = { full: 0, ranged: 0, head: 0, onlyIf: 0 }
+  // 分けて上げる（TD-1）。部品の決まりは本物の R2 と同じ（最後を除いて同じ大きさで 5 MiB 以上、最後はそれ以下）。
+  const multipart = { created: 0, completed: 0, aborted: 0, open: 0 }
+  let multipartSeq = 0
   const meta = (key: string, v: { body: Uint8Array; httpMetadata?: { contentType?: string }; httpEtag: string }) => ({
     key,
     size: v.body.length,
@@ -419,8 +422,63 @@ export function makeR2(recorder?: Recorder) {
         delimitedPrefixes: [],
       })
     },
+    createMultipartUpload: async (key: string, options?: { httpMetadata?: { contentType?: string } }) => {
+      const uploadId = `mpu-${++multipartSeq}`
+      const parts = new Map<number, Uint8Array>()
+      let state: 'open' | 'done' | 'aborted' = 'open'
+      multipart.created++
+      multipart.open++
+      recorder?.record('r2:mpu-create')
+      const close = (to: 'done' | 'aborted') => {
+        if (state === 'open') multipart.open--
+        state = to
+      }
+      return {
+        key,
+        uploadId,
+        uploadPart: async (n: number, value: string | ReadableStream | ArrayBuffer | ArrayBufferView) => {
+          if (state !== 'open') throw new Error('The multipart upload is not open. (10024)')
+          const body = await toBytes(value)
+          parts.set(n, body)
+          return { partNumber: n, etag: `"part-${uploadId}-${n}"` }
+        },
+        abort: async () => {
+          if (state === 'open') multipart.aborted++
+          parts.clear()
+          close('aborted')
+        },
+        complete: async (uploaded: { partNumber: number; etag: string }[]) => {
+          if (state !== 'open') throw new Error('The multipart upload is not open. (10024)')
+          const sizes = uploaded.map((u) => parts.get(u.partNumber)?.length ?? -1)
+          if (sizes.some((n) => n < 0)) throw new Error('There was a problem with the multipart upload. (10025)')
+          const first = sizes[0] ?? 0
+          const middleOk = sizes.slice(0, -1).every((n) => n === first && n >= 5 * 1024 * 1024)
+          if (!middleOk || (sizes.at(-1) ?? 0) > first) {
+            throw new Error('There was a problem with the multipart upload. (10048)')
+          }
+          const total = sizes.reduce((a, b) => a + b, 0)
+          const body = new Uint8Array(total)
+          let at = 0
+          for (const u of uploaded) {
+            const part = parts.get(u.partNumber) as Uint8Array
+            body.set(part, at)
+            at += part.length
+          }
+          const version = (versions.get(key) ?? 0) + 1
+          versions.set(key, version)
+          // 本物と同じく、分けて上げた中身の etag は中身のハッシュではない（`<何か>-<部品の数>`）。
+          const v = { body, httpMetadata: options?.httpMetadata, httpEtag: `"mpu${version}-${uploaded.length}"` }
+          store.set(key, v)
+          multipart.completed++
+          close('done')
+          recorder?.record('r2:mpu-complete')
+          return meta(key, v)
+        },
+      }
+    },
     store,
     ops: () => ({ ...ops }),
+    multipart: () => ({ ...multipart }),
     gets: () => ops.full + ops.ranged + ops.onlyIf,
   }
 }

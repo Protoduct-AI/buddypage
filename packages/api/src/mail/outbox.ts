@@ -5,7 +5,9 @@
 // - `none`・使えない設定のときは、何も入れずに「メールは無い」と答える（呼ぶ側は、リンクのコピーやアプリの中の
 //   知らせで続ける。6.1「none でも、全部の機能が成り立つ」）。
 // - **送りすぎない**（仮の値。`MAIL_LIMITS`）: 1人が 24 時間に入れられる招待は 20、1つの組織は 200、1つの住所が受け取る
-//   招待は 3。1人の受け取る通知は 24 時間に 50。数えるのと入れるのは、**1つの文**（D1 の1文は1つの取引）。同時に2つ入れても越えない。
+//   招待は 3。1人の受け取る通知は 24 時間に 50。配置の設定 `MAIL_CAPS` があれば（TU-3）、招待メールの全体の数
+//   （`invitesPerDay`）と、登録から `newAccountDays` 日の人の文書などへの招待（`invite.artifact`）の数も見る（組織への招待は
+//   今の 20 のまま）。越えた分は `refused`（`limit_global`・`limit_actor`）で、招待そのものはできていてリンクで渡せる。数えるのと入れるのは、**1つの文**（D1 の1文は1つの取引）。同時に2つ入れても越えない。
 // - 同じ `dedupeKey` は1つだけ（2回目は `duplicate`）。
 // - 止めた宛先（止めるリンク・「届かない」と覚えたもの）には入れない（`blocked`）。
 // - 自分あてには入れない（`self`）。
@@ -18,7 +20,8 @@ import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import { sha256Hex } from '../db/hash'
 import { mailBlocks, mailState, users } from '../db/schema'
 import { type MailEnv, isEmailShape, readMailConfig } from './config'
-import { MAIL_TEMPLATES, type MailLocale, type MailTemplate } from './templates'
+import { type MailLocale, legacyLocaleColumn, mailLocaleOf } from './locale'
+import { MAIL_TEMPLATES, type MailTemplate } from './templates'
 
 export const MAIL_LIMITS = {
   /** 1人が 24 時間に入れられる招待（仮）。 */
@@ -74,7 +77,10 @@ export type EnqueueResult =
   | { status: 'duplicate' }
   /** メールが無い配置（none）か、使えない設定。 */
   | { status: 'off'; mode: 'none' | 'unavailable' }
-  | { status: 'refused'; reason: 'limit_actor' | 'limit_org' | 'limit_recipient' | 'blocked' | 'self' | 'no_email' }
+  | {
+      status: 'refused'
+      reason: 'limit_actor' | 'limit_org' | 'limit_recipient' | 'limit_global' | 'blocked' | 'self' | 'no_email'
+    }
 
 /** 開く道の形。当方の中の道だけ（`//…`・`/\…`・制御文字・空白は断る）。 */
 export function isMailLinkPath(path: string): boolean {
@@ -172,22 +178,39 @@ export async function enqueueMail(db: DrizzleD1Database, env: MailEnv, input: En
   const priority = purpose === 'invite' ? 0 : 1
   const since = input.now - DAY_MS
   const check = input.check
+  // 言語は2つの列に（古い列は前の版のコードが読む ja・en。正は locale_v2。drizzle/0017_mail_locale.sql）。
+  const locale = mailLocaleOf(input.locale, 'enqueue')
   const checkAction = 'artifactAction' in check ? check.artifactAction : check.orgAction
   const nextAttemptAt = Math.max(input.now, input.notBefore ?? input.now)
+
+  // 配置の上限（TU-3。`MAIL_CAPS`）。全体の数と、登録したての人の文書などへの招待の数。
+  const caps = config.config.caps
+  const globalCount = sql`(SELECT count(*) FROM "mail_outbox" WHERE "purpose" = 'invite' AND "created_at" > ${since})`
+  const newAccount =
+    caps?.newAccount && (input.template === 'invite.artifact' || input.template === 'invite.project')
+      ? caps.newAccount
+      : null
+  const isNewActor = newAccount
+    ? sql`EXISTS (SELECT 1 FROM "users" WHERE "id" = ${input.actorUserId} AND "created_at" > ${input.now - newAccount.days * DAY_MS})`
+    : sql`0`
+  const actorArtifactCount = sql`(SELECT count(*) FROM "mail_outbox" WHERE "actor_user_id" = ${input.actorUserId} AND "purpose" = 'invite' AND "template" IN ('invite.artifact', 'invite.project') AND "created_at" > ${since})`
+  const capsGuard = sql`${caps?.invitesPerDay ? sql`AND ${globalCount} < ${caps.invitesPerDay}` : sql``}
+    ${newAccount ? sql`AND (NOT ${isNewActor} OR ${actorArtifactCount} < ${newAccount.invitesPerDay})` : sql``}`
 
   // 数の上限を、入れる文の条件にする（数えるのと入れるのが、1つの取引）。
   const guard =
     spec.kind === 'invite'
       ? sql`(SELECT count(*) FROM "mail_outbox" WHERE "actor_user_id" = ${input.actorUserId} AND "purpose" = 'invite' AND "created_at" > ${since}) < ${MAIL_LIMITS.invitesPerActorPerDay}
           AND (SELECT count(*) FROM "mail_outbox" WHERE "org_id" = ${input.orgId} AND "purpose" = 'invite' AND "created_at" > ${since}) < ${MAIL_LIMITS.invitesPerOrgPerDay}
-          AND (SELECT count(*) FROM "mail_outbox" WHERE "recipient_email_hash" = ${hash} AND "purpose" = 'invite' AND "created_at" > ${since}) < ${MAIL_LIMITS.invitesPerRecipientPerDay}`
+          AND (SELECT count(*) FROM "mail_outbox" WHERE "recipient_email_hash" = ${hash} AND "purpose" = 'invite' AND "created_at" > ${since}) < ${MAIL_LIMITS.invitesPerRecipientPerDay}
+          ${capsGuard}`
       : sql`(SELECT count(*) FROM "mail_outbox" WHERE "recipient_user_id" = ${recipientUserId} AND "purpose" = 'notify' AND "created_at" > ${since}) < ${MAIL_LIMITS.noticesPerRecipientPerDay}`
 
   const inserted = await db.all<{ id: string }>(sql`
-    INSERT INTO "mail_outbox" ("id", "org_id", "purpose", "template", "category", "locale", "recipient_user_id",
+    INSERT INTO "mail_outbox" ("id", "org_id", "purpose", "template", "category", "locale", "locale_v2", "recipient_user_id",
       "recipient_email", "recipient_email_hash", "actor_user_id", "artifact_id", "check_user_id", "check_action",
       "link_path", "dedupe_key", "priority", "status", "attempts", "next_attempt_at", "created_at")
-    SELECT ${id}, ${input.orgId}, ${purpose}, ${input.template}, ${spec.category}, ${input.locale}, ${recipientUserId},
+    SELECT ${id}, ${input.orgId}, ${purpose}, ${input.template}, ${spec.category}, ${legacyLocaleColumn(locale)}, ${locale}, ${recipientUserId},
       ${recipientEmail}, ${hash}, ${input.actorUserId}, ${input.artifactId ?? null}, ${check.userId}, ${checkAction},
       ${input.linkPath}, ${input.dedupeKey}, ${priority}, 'pending', 0, ${nextAttemptAt}, ${input.now}
     WHERE ${guard}
@@ -200,20 +223,24 @@ export async function enqueueMail(db: DrizzleD1Database, env: MailEnv, input: En
     )
     if ((dup[0]?.n ?? 0) > 0) return { status: 'duplicate' }
     if (spec.kind === 'notify') return { status: 'refused', reason: 'limit_recipient' }
-    const counted = await db.all<{ actor: number; org: number }>(
+    const counted = await db.all<{ actor: number; org: number; global: number; isNew: number; actorArtifact: number }>(
       sql`SELECT
         (SELECT count(*) FROM "mail_outbox" WHERE "actor_user_id" = ${input.actorUserId} AND "purpose" = 'invite' AND "created_at" > ${since}) AS actor,
-        (SELECT count(*) FROM "mail_outbox" WHERE "org_id" = ${input.orgId} AND "purpose" = 'invite' AND "created_at" > ${since}) AS org`,
+        (SELECT count(*) FROM "mail_outbox" WHERE "org_id" = ${input.orgId} AND "purpose" = 'invite' AND "created_at" > ${since}) AS org,
+        ${globalCount} AS global, ${isNewActor} AS isNew, ${actorArtifactCount} AS actorArtifact`,
     )
-    const c = counted[0] ?? { actor: 0, org: 0 }
+    const c = counted[0] ?? { actor: 0, org: 0, global: 0, isNew: 0, actorArtifact: 0 }
     return {
       status: 'refused',
       reason:
-        c.actor >= MAIL_LIMITS.invitesPerActorPerDay
+        c.actor >= MAIL_LIMITS.invitesPerActorPerDay ||
+        (newAccount !== null && Number(c.isNew) === 1 && c.actorArtifact >= newAccount.invitesPerDay)
           ? 'limit_actor'
           : c.org >= MAIL_LIMITS.invitesPerOrgPerDay
             ? 'limit_org'
-            : 'limit_recipient',
+            : caps?.invitesPerDay && c.global >= caps.invitesPerDay
+              ? 'limit_global'
+              : 'limit_recipient',
     }
   }
 

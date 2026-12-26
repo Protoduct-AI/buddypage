@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { parseMarkdown, textOf } from '@app/editor'
 import { SLIDES_RULES_TARGET } from '@app/shared'
-import { deleteSlide, readSlides, readSlotNodes, setLayout, setSlotNodes } from '@app/slides'
+import { deleteSlide, NOTES_SLOT, readSlides, readSlotNodes, setLayout, setSlotNodes } from '@app/slides'
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import * as Y from 'yjs'
 import { setLocale } from '@/i18n'
@@ -11,7 +11,7 @@ import { fakeRooms, settle } from '@/doc/testing'
 import { frameServer, info, unnamedButtons, withRole } from '@/shell/topbar/testing'
 import { imageProblemText } from '@/doc/images'
 import { slideImageProblemText } from './image-slot'
-import { frames, renderSlides, seedDeck, slotEditor } from './testing'
+import { frames, renderSlides, seedDeck, slotEditor, slotEditors } from './testing'
 
 beforeEach(() => setLocale('ja'))
 afterEach(() => cleanup())
@@ -238,6 +238,52 @@ describe('slides screen', () => {
     await key(rail(), 'd', { ctrlKey: true })
     expect(titles(room.doc)).toEqual(['表紙の題', '二枚め', '三枚め'])
     expect(screen.getByText('読むだけで開いています。')).toBeTruthy()
+  })
+
+  test('speaker notes (TQ-12): a field under the slide that writes to the notes tab, with a hint and the characters left', async () => {
+    const { room, ids } = await open()
+    const notes = screen.getByRole('textbox', { name: '1 枚めの発表者ノート' })
+    // 開いただけでは、空のノートの欄に何も書かない（書くと、開くたびに書きかけができ、版が増える）。
+    expect(readSlotNodes(room.doc, ids[0]!, NOTES_SLOT)).toEqual([])
+    expect(screen.getByRole('heading', { name: '発表者ノート', level: 2 })).toBeTruthy()
+    const hint = document.getElementById(notes.getAttribute('aria-describedby') ?? '')
+    expect(hint?.textContent).toBe('ノートは、このデッキを開ける人に見えます。発表の画面と公開リンクには出ません。')
+    const ed = slotEditors.get(`${ids[0]}:notes`)
+    expect(ed).toBeTruthy()
+    await act(async () => {
+      ed!.run({ type: 'insertText', text: '話すこと' })
+    })
+    await frames()
+    expect(readSlotNodes(room.doc, ids[0]!, NOTES_SLOT).map(textOf).join('')).toBe('話すこと')
+    // 打った段落には ID が付く（ふつうの道）。
+    expect(readSlotNodes(room.doc, ids[0]!, NOTES_SLOT)[0]?.attrs?.id).toEqual(expect.any(String))
+    // ほかの欄（題・副題）は変わらない。
+    expect(titles(room.doc)[0]).toBe('表紙の題')
+    expect(screen.queryByTestId('slides-notes-chars-left')).toBeNull()
+    await act(async () => {
+      setSlotNodes(room.doc, ids[0]!, NOTES_SLOT, [
+        { type: 'paragraph', content: [{ type: 'text', text: 'あ'.repeat(4600) }] },
+      ])
+    })
+    await frames()
+    expect(screen.getByTestId('slides-notes-chars-left').textContent).toBe('発表者ノート: 残り 400 字（5000 字まで）')
+    // 次のスライドへ移ると、そのスライドのノート（空）。
+    await key(rail(), 'ArrowDown')
+    expect(screen.getByRole('textbox', { name: '2 枚めの発表者ノート' }).textContent).toBe('')
+  })
+
+  test('a viewer reads the notes but cannot type; an empty note says so (TQ-12)', async () => {
+    const { room, ids } = await open('viewer')
+    expect(screen.getByTestId('slides-notes-empty').textContent).toBe('このスライドのノートはありません。')
+    await act(async () => {
+      setSlotNodes(room.doc, ids[0]!, NOTES_SLOT, [
+        { type: 'paragraph', content: [{ type: 'text', text: '読むノート' }] },
+      ])
+    })
+    await frames()
+    const notes = screen.getByRole('textbox', { name: '1 枚めの発表者ノート' })
+    expect(notes.textContent).toContain('読むノート')
+    expect(notes.getAttribute('aria-readonly')).toBe('true')
   })
 
   test('an empty deck offers to add the first slide', async () => {

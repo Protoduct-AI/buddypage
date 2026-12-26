@@ -2,21 +2,30 @@
 // 部屋は偽の実行環境（room/testing.ts）、D1 は bun:sqlite、R2 は偽物（board-versions.test.ts と同じ）。
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { type DocNode, docModel } from '@app/editor'
-import { SLIDES_RULES } from '@app/shared'
+import { SLIDES_RULES, SLIDES_RULES_TARGET } from '@app/shared'
+import type { RoomTuning } from '../room/room'
+import { HTML_TUNING } from '../test/html-gate'
 import {
   addSlide,
   createDeck,
   deleteSlide,
   filledSlots,
   moveSlide,
+  readAllSlides,
   readSlides,
+  readSlideHtml,
+  readTheme,
   readSlotNodes,
+  setChapter,
   setLayout,
+  setSlideHtml,
   setSlotNodes,
   slideKey,
   slidesKv,
   slotRoot,
   slotRootName,
+  writeTheme,
+  DEFAULT_THEME,
 } from '@app/slides'
 import { asc, eq } from 'drizzle-orm'
 import * as Y from 'yjs'
@@ -50,7 +59,7 @@ const restoreTo = (userId: string, n: number) => ({
 
 const para = (text: string): DocNode => ({ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] })
 
-async function setup() {
+async function setup(tuning: Partial<RoomTuning> = {}) {
   const db = makeDb()
   const cast = await seedCast(db, { now: NOW })
   const id = await seedArtifact(db, { orgId: cast.orgId, ownerId: cast.owner, kind: 'slides' })
@@ -66,7 +75,7 @@ async function setup() {
       }
     })
   const open = (artifactId: string) => {
-    const h = makeRoomHarness(Room, { artifactId, db })
+    const h = makeRoomHarness(Room, { artifactId, db, tuning })
     h.control.now = NOW
     track(h)
     return h
@@ -108,6 +117,8 @@ function picture(doc: Y.Doc) {
     slots: Object.fromEntries(
       filledSlots(doc, s.id).map((slot) => [slot, JSON.stringify(readSlotNodes(doc, s.id, slot))]),
     ),
+    notes: JSON.stringify(readSlotNodes(doc, s.id, 'notes')),
+    chapter: s.chapter ?? null,
   }))
 }
 
@@ -121,9 +132,15 @@ describe('slide versions', () => {
       { layout: 'two_column', slots: { title: [para('Two')], body: [para('L')], body2: [para('R')] } },
       { layout: 'content', slots: { title: [para('Three')], body: [para('x')] } },
     ])
+    // TQ-10: ノートと章も版に入る。
+    setSlotNodes(a.doc, ids[1]!, 'notes', [para('v1 notes')])
+    setChapter(a.doc, ids[1]!, 'Part v1')
     await s.harness.settle()
     expect(await ask(s.harness, s.id, manual(s.owner))).toMatchObject({ ok: true, versionNo: 1 })
     const v1 = picture(s.harness.room.document)
+    setSlotNodes(b.doc, ids[1]!, 'notes', [para('later notes')])
+    setChapter(b.doc, ids[1]!, null)
+    setChapter(b.doc, ids[0]!, 'Later')
     // 版1の後: 足す、消す、動かす、型を替える（隠れる）、欄を直す（隠れた欄も）。
     const added = addSlide(b.doc, { layout: 'section', slots: { title: [para('New')] } })
     deleteSlide(a.doc, ids[2]!)
@@ -140,7 +157,7 @@ describe('slide versions', () => {
   test('a version stores the deck with the slides rules version in its format', async () => {
     const { db, id, r2, v1 } = await history()
     const [row] = await rowsOf(db, id)
-    expect(row).toMatchObject({ versionNo: 1, contentFormat: snapshotContentFormat(SLIDES_RULES.deck) })
+    expect(row).toMatchObject({ versionNo: 1, contentFormat: snapshotContentFormat(SLIDES_RULES_TARGET) })
     expect(picture(await docOf(r2, row!.storageKey))).toEqual(v1)
   })
 
@@ -266,5 +283,53 @@ describe('units', () => {
     setLayout(doc, s2!, 'content') // 隠れる
     deleteSlide(doc, s3!)
     expect(slideImageRefs(doc).sort()).toEqual(['a'.repeat(32), 'b'.repeat(32)])
+  })
+})
+
+// C3（v02 0b）: 版・戻す・複製を確かめる。上の「slide versions」は本番の設定（M3 から版 4）の型のデッキ。下は HTML のスライドも
+// 入れた版 4 の部屋。
+/** HTML のスライドも入れた見える形（`readSlides` は型のスライドだけ）。 */
+function picture4(doc: Y.Doc) {
+  return readAllSlides(doc).map((s) => ({
+    id: s.id,
+    layout: s.layout,
+    html: s.layout === 'html' ? readSlideHtml(doc, s.id) : null,
+    notes: JSON.stringify(readSlotNodes(doc, s.id, 'notes')),
+    chapter: s.chapter ?? null,
+  }))
+}
+
+describe('C3: versions, restore and duplicate at rules version 4 (HTML slides with notes and chapters)', () => {
+  test('a version-4 room stores its format; restoring brings back the source, notes, chapter and theme; a copy starts from them', async () => {
+    const s = await setup(HTML_TUNING)
+    const a = await s.harness.connect(s.owner, { kind: 'slides' })
+    const ids = createDeck(a.doc, [
+      { layout: 'content', slots: { title: [para('One')] } },
+      { layout: 'html', html: '<h1>v1</h1>', notes: [para('v1 notes')], chapter: 'Part v1' },
+    ])
+    writeTheme(a.doc, { ...DEFAULT_THEME, space: 'roomy' }, ['space'])
+    await s.harness.settle()
+    expect(a.rejections()).toEqual([])
+    expect(await ask(s.harness, s.id, manual(s.owner))).toMatchObject({ ok: true, versionNo: 1 })
+    const [row] = await rowsOf(s.db, s.id)
+    expect(row).toMatchObject({ contentFormat: snapshotContentFormat(SLIDES_RULES.html) })
+    const v1 = picture4(s.harness.room.document)
+    expect(v1[1]).toMatchObject({ layout: 'html', chapter: 'Part v1' })
+    setSlideHtml(a.doc, ids[1]!, '<h1>v2</h1>')
+    setSlotNodes(a.doc, ids[1]!, 'notes', [para('v2 notes')])
+    setChapter(a.doc, ids[1]!, null)
+    writeTheme(a.doc, DEFAULT_THEME, ['space'])
+    await s.harness.settle()
+    expect(a.rejections()).toEqual([])
+    expect(await ask(s.harness, s.id, restoreTo(s.owner, 1))).toMatchObject({ ok: true })
+    for (const doc of [s.harness.room.document, a.doc]) {
+      expect(picture4(doc)).toEqual(v1)
+      expect(readSlideHtml(doc, ids[1]!)).toBe('<h1>v1</h1>')
+      expect(readTheme(doc).space).toBe('roomy')
+    }
+    const fresh = new Y.Doc()
+    Y.applyUpdate(fresh, slidesFreshStartUpdate(Y.encodeStateAsUpdate(s.harness.room.document))!)
+    expect(picture4(fresh)).toEqual(v1)
+    expect(readSlideHtml(fresh, ids[1]!)).toBe('<h1>v1</h1>')
   })
 })

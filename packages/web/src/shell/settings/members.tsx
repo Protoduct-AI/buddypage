@@ -1,4 +1,6 @@
 // 組織: 外部共有のオンオフ（C10）と、メンバー（T1-10 の /api/org、/api/org/members）。
+// 設定のタブ（R1）: 組織の節は OrgPanel がタブごとに出す（組織の決まり・メンバー・使用量・記録）。外部共有の面（SharingRow）は
+// 組織の決まりの「共有」の小見出しに入る。
 //
 // - ゲスト（と組織に居ない人）には、この区切りを出さない（サーバーが /api/org を断る。メンバーの一覧も見えない）。
 // - メールは、管理者にだけ、名前の下に添えて出す（SPEC 6.1 の例外 (1)）。名前の無い人は「利用者」。
@@ -26,7 +28,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
-import { t } from '@/i18n'
+import { t, formatDate } from '@/i18n'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { displayName, failureText, type Member, type OrgInfo, type RemovedMember, settingsApi } from './api'
@@ -37,45 +39,85 @@ import { AdminSection } from './admin'
 import { TeamOrgSection } from './team-org'
 import { useCurrentOrg } from '@/lib/current-org'
 import { AuditSection } from './audit'
-import { UsageSection } from './usage'
+import { UsageSection, type UsageLoad } from './usage'
 import { MembershipSection } from './membership'
 
 const ROLES: OrgRole[] = ['owner', 'admin', 'member', 'guest']
 const roleLabel = (role: OrgRole) => t(`settings.members.role.${role}`)
 
-/** 組織の区切り（外部共有とメンバー）。ゲストや組織の無い人には、何も出さない。 */
-export function OrgSection() {
+/** 組織の情報（`GET /api/org`）。設定の画面が1回だけ読み、タブを決めるのにも使う（R1）。 */
+export function useOrgInfo() {
   // 今の組織（TK-1b）。切り替えると、外枠が設定の画面を作り直す（読み直す）。
   const orgId = useCurrentOrg().currentOrgId
   const load = useCallback(() => settingsApi.org(orgId), [orgId])
-  const { state, setState, reload } = useLoad(load)
-  // 持ち主を渡した後（TK-1d）: 役割が変わるので、組織とメンバーの一覧を読み直す（下の区切りを作り直す）。
-  const [generation, setGeneration] = useState(0)
+  return useLoad(load)
+}
+export type OrgLoad = ReturnType<typeof useOrgInfo>
+
+/** 組織の設定を見られない人（ゲスト、組織に居ない人）か。そういう人には、組織の節を1つも出さない。 */
+export function orgRefused(state: OrgLoad['state']): boolean {
+  if (state.status !== 'error') return false
+  const status = state.error instanceof ApiError ? state.error.status : 0
+  return status === 403 || status === 404 || status === 401
+}
+
+/**
+ * 組織の節（前の OrgSection の中身）を、タブごとに出す（R1）。節の中身と、出す条件は前のまま。
+ * - rules: 組織の名前（チーム）、組織の決まり（外部共有を「共有」の小見出しに入れた）
+ * - members: 招く、メンバー（と外した人）、自分の所属
+ * - usage: 使用量（と、プランと支払い）
+ * - audit: 監査の記録
+ */
+export function OrgPanel({
+  org,
+  tab,
+  generation,
+  onMembershipChanged,
+  usage,
+}: {
+  org: OrgLoad
+  /** 使用量（画面が読んだもの）。 */
+  usage?: UsageLoad
+  tab: 'rules' | 'members' | 'usage' | 'audit'
+  /** 持ち主を渡した後（TK-1d）: 役割が変わるので、メンバーの一覧を作り直す。 */
+  generation: number
+  onMembershipChanged: () => void
+}) {
+  const { state, setState, reload } = org
   if (state.status === 'loading') return <Loading label={t('settings.loading')} />
   if (state.status === 'error') {
-    const status = state.error instanceof ApiError ? state.error.status : 0
-    // 組織の設定を見られない人（ゲスト、組織に居ない人）には、区切りそのものを出さない。
-    if (status === 403 || status === 404 || status === 401) return null
+    // 組織の設定を見られない人には、区切りそのものを出さない。
+    if (orgRefused(state)) return null
     return <Failed text={t('settings.members.error')} onRetry={() => reload()} />
   }
   const info = state.data
   const changed = (next: Pick<OrgInfo, 'org' | 'settings'>) => setState({ status: 'ready', data: { ...info, ...next } })
+  if (tab === 'rules') {
+    return (
+      <>
+        {/* チームの組織の名前を変える・空の組織を消す（TK-1b。TK-1a の経路。チームの組織の管理者だけ）。 */}
+        {info.org.kind === 'team' && info.canManage ? (
+          <TeamOrgSection
+            info={info}
+            onRenamed={(name) => changed({ org: { ...info.org, name }, settings: info.settings })}
+          />
+        ) : null}
+        {/* 外部共有は、組織の決まりの「共有」の小見出しの中（R1）。決まりが読めないときだけ、前の形の区切りで出す。 */}
+        {info.settings ? (
+          <AdminSection info={info} onChanged={changed} sharing={<SharingRow info={info} onChanged={changed} />} />
+        ) : (
+          <SharingSection info={info} onChanged={changed} />
+        )}
+      </>
+    )
+  }
+  if (tab === 'usage') return <UsageSection orgId={info.org.id} usage={usage} />
+  if (tab === 'audit') return info.canManage ? <AuditSection orgId={info.org.id} /> : null
   // 招く（TM-2）: 管理者。組織の決まりで「メンバーも」なら、メンバーも（TC-3。メンバーは member としてだけ）。
   // 個人の場所には招けない。人（画面でログインした人）だけ。
   const canInvite = info.canManage || (info.role === 'member' && info.settings?.invitePolicy === 'members')
   return (
     <>
-      {/* チームの組織の名前を変える・空の組織を消す（TK-1b。TK-1a の経路。チームの組織の管理者だけ）。 */}
-      {info.org.kind === 'team' && info.canManage ? (
-        <TeamOrgSection
-          info={info}
-          onRenamed={(name) => changed({ org: { ...info.org, name }, settings: info.settings })}
-        />
-      ) : null}
-      <SharingSection info={info} onChanged={changed} />
-      {info.settings ? <AdminSection info={info} onChanged={changed} /> : null}
-      {/* 使用量（TK-2）: メンバー以上。上限なし（OSS の既定）のときは出さない。 */}
-      <UsageSection orgId={info.org.id} />
       {canInvite && info.org.kind !== 'personal' ? (
         <InviteSection orgId={info.org.id} adminRoles={info.canManage} />
       ) : null}
@@ -86,17 +128,16 @@ export function OrgSection() {
           info={info}
           onChanged={() => {
             reload(true)
-            setGeneration((n) => n + 1)
+            onMembershipChanged()
           }}
         />
       ) : null}
-      {/* 監査の記録（TC-3）: 管理者だけ。 */}
-      {info.canManage ? <AuditSection orgId={info.org.id} /> : null}
     </>
   )
 }
 
-function SharingSection({
+/** 外部共有のオンオフの面（C10）。中身は前の「組織」の区切りのまま。 */
+export function SharingRow({
   info,
   onChanged,
 }: {
@@ -122,53 +163,69 @@ function SharingSection({
     )
   }
   return (
-    <Section id="settings-org" title={t('settings.org.title')}>
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-(--radius-card) bg-(--color-list-bg) px-6 py-5">
-        <div className="min-w-0 max-w-180">
-          <p className="mb-1 text-small text-(--color-text-sub)">{info.org.name}</p>
-          <h3 id={`${ids}-label`} className="mb-1 font-semibold">
-            {t('settings.org.sharing')}
-          </h3>
-          <p id={`${ids}-help`} className="text-small text-(--color-text-sub)">
-            {t('settings.org.sharingHelp')}
-          </p>
-          {info.canManage ? null : (
-            <p className="mt-1 text-small text-(--color-text-sub)">{t('settings.org.sharingAdminOnly')}</p>
-          )}
-        </div>
-        {info.canManage ? (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={on}
-            aria-labelledby={`${ids}-label`}
-            aria-describedby={`${ids}-help`}
-            aria-busy={busy || undefined}
-            disabled={busy}
-            onClick={toggle}
-            className="inline-flex min-h-11 items-center gap-3 rounded-(--radius-full) px-2 outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-(--color-focus) disabled:opacity-50"
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                'relative inline-flex h-7 w-12 shrink-0 items-center rounded-(--radius-full) p-1 transition-colors',
-                on ? 'bg-(--color-ai)' : 'bg-(--color-bg-pressed)',
-              )}
-            >
-              <span
-                className={cn(
-                  'size-5 rounded-(--radius-full) bg-(--color-bg-paper) transition-transform',
-                  on ? 'translate-x-5' : 'translate-x-0',
-                )}
-              />
-            </span>
-            {/* 色だけで伝えない: オン・オフを文字でも出す。 */}
-            <span className="font-semibold">{on ? t('settings.org.sharingOn') : t('settings.org.sharingOff')}</span>
-          </button>
-        ) : (
-          <Chip tone={on ? 'ok' : 'off'}>{on ? t('settings.org.sharingOn') : t('settings.org.sharingOff')}</Chip>
+    <div
+      data-slot="settings-org-sharing"
+      className="flex flex-wrap items-center justify-between gap-4 rounded-(--radius-card) bg-(--color-list-bg) px-6 py-5"
+    >
+      <div className="min-w-0 max-w-180">
+        <p className="mb-1 text-small text-(--color-text-sub)">{info.org.name}</p>
+        <h3 id={`${ids}-label`} className="mb-1 font-semibold">
+          {t('settings.org.sharing')}
+        </h3>
+        <p id={`${ids}-help`} className="text-small text-(--color-text-sub)">
+          {t('settings.org.sharingHelp')}
+        </p>
+        {info.canManage ? null : (
+          <p className="mt-1 text-small text-(--color-text-sub)">{t('settings.org.sharingAdminOnly')}</p>
         )}
       </div>
+      {info.canManage ? (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-labelledby={`${ids}-label`}
+          aria-describedby={`${ids}-help`}
+          aria-busy={busy || undefined}
+          disabled={busy}
+          onClick={toggle}
+          className="inline-flex min-h-11 items-center gap-3 rounded-(--radius-full) px-2 outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-(--color-focus) disabled:opacity-50"
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              'relative inline-flex h-7 w-12 shrink-0 items-center rounded-(--radius-full) p-1 transition-colors',
+              on ? 'bg-(--color-ai)' : 'bg-(--color-bg-pressed)',
+            )}
+          >
+            <span
+              className={cn(
+                'size-5 rounded-(--radius-full) bg-(--color-bg-paper) transition-transform',
+                on ? 'translate-x-5' : 'translate-x-0',
+              )}
+            />
+          </span>
+          {/* 色だけで伝えない: オン・オフを文字でも出す。 */}
+          <span className="font-semibold">{on ? t('settings.org.sharingOn') : t('settings.org.sharingOff')}</span>
+        </button>
+      ) : (
+        <Chip tone={on ? 'ok' : 'off'}>{on ? t('settings.org.sharingOn') : t('settings.org.sharingOff')}</Chip>
+      )}
+    </div>
+  )
+}
+
+/** 外部共有だけの区切り（組織の決まりが読めないとき）。前の「組織」の区切りと同じ形。 */
+function SharingSection({
+  info,
+  onChanged,
+}: {
+  info: OrgInfo
+  onChanged: (next: Pick<OrgInfo, 'org' | 'settings'>) => void
+}) {
+  return (
+    <Section id="settings-org" title={t('settings.org.title')}>
+      <SharingRow info={info} onChanged={onChanged} />
     </Section>
   )
 }
@@ -358,12 +415,7 @@ function RemovedPeople({
       },
     )
   }
-  const day = (iso: string) =>
-    new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    }).format(new Date(iso))
+  const day = (iso: string) => formatDate(iso, { year: 'numeric', month: 'short', day: 'numeric' })
   return (
     <section aria-labelledby={`${ids}-removed`} className="mt-8 grid gap-3" data-slot="removed-members">
       <div>
@@ -577,8 +629,9 @@ function MoveOutDialog({
                     />
                     <span className="min-w-0">
                       <span className="block truncate">
-                        {displayName(m.name)}
-                        {m.isMe ? `（${t('settings.members.you')}）` : ''}
+                        {m.isMe
+                          ? t('ui.withNote', { text: displayName(m.name), note: t('settings.members.you') })
+                          : displayName(m.name)}
                       </span>
                       {m.email ? (
                         <span className="block truncate text-caption text-(--color-text-sub)">{m.email}</span>

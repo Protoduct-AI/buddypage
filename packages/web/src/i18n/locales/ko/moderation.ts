@@ -1,0 +1,41 @@
+import type { moderationJa } from '../ja/moderation'
+
+export const moderationKo: Partial<Record<keyof typeof moderationJa, string>> = {
+  'moderation.report': '신고',
+  'moderation.reportTitle': '이 공개 페이지 신고',
+  'moderation.reportLead':
+    '서비스 운영자에게 알립니다. 로그인할 필요는 없습니다. 신고만으로 페이지가 중지되지는 않으며, 먼저 운영자가 확인합니다.',
+  'moderation.reason': '사유',
+  'moderation.note': '메모(선택, 최대 1000자)',
+  'moderation.noteHelp': '이름이나 연락처를 적지 마세요. 운영자는 답변하지 않습니다.',
+  'moderation.send': '보내기',
+  'moderation.sending': '보내는 중',
+  'moderation.cancel': '취소',
+  'moderation.sent': '감사합니다. 신고를 접수했습니다.',
+  'moderation.limited': '짧은 시간에 신고가 너무 많았습니다. 나중에 다시 시도해 주세요.',
+  'moderation.failed': '보낼 수 없습니다. 잠시 후 다시 시도해 주세요.',
+  'moderation.chooseReason': '사유를 선택하세요.',
+  'moderation.reason.spam': '스팸 또는 광고',
+  'moderation.reason.phishing': '피싱 또는 사칭',
+  'moderation.reason.malware': '악성 코드',
+  'moderation.reason.sexual': '성적인 콘텐츠',
+  'moderation.reason.violence': '폭력 또는 위험',
+  'moderation.reason.harassment': '괴롭힘',
+  'moderation.reason.illegal': '불법 콘텐츠',
+  'moderation.reason.copyright': '저작권 침해',
+  'moderation.reason.other': '기타',
+  'moderation.heldTitle': '이 페이지는 중지되었습니다',
+  'moderation.heldBody': '서비스 운영자가 이 링크를 중지했습니다. 공유한 사람에게 문의하세요.',
+  'moderation.review':
+    '운영자 검토용으로 열었습니다. 이 보기에서는 중지가 무시됩니다. 이 페이지를 누구에게도 전달하지 마세요.',
+  'moderation.sharingHeld':
+    '서비스 운영자가 이 항목의 공유와 공개 링크를 중지했습니다(사유: {reason}). 열기와 내보내기는 계속 할 수 있습니다.',
+  'moderation.linkHeld': '운영자가 중지함(사유: {reason})',
+  'moderation.appeal': '이의 제기',
+  'moderation.appealSupport': '이의를 제기하려면 지원팀에 문의하세요.',
+  'moderation.suspendedTitle': '서비스 운영자가 이 계정을 정지했습니다',
+  'moderation.suspendedBody': '사유: {reason}. 지금은 이 계정으로 사용하거나 내용을 읽을 수 없습니다.',
+  'moderation.signOut': '로그아웃',
+  'share.error.sharing_held': '서비스 운영자가 이 항목의 공유와 공개 링크를 중지했습니다',
+  'share.error.moderation_unavailable': '지금은 확인할 수 없습니다. 잠시 후 다시 시도해 주세요',
+}

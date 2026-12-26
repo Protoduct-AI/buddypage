@@ -1,5 +1,6 @@
 // 版の API（T1-7a。packages/api/src/routes/versions.ts）。形は、画面が使う所だけ。
 import { request } from '@/shell/topbar/api'
+import { settleRoom } from '@/lib/room-settle'
 
 export type VersionTrigger = 'auto' | 'manual' | 'share' | 'agent_done' | 'restore'
 
@@ -50,6 +51,9 @@ export interface BoardVersionContent {
 export interface SlidesVersionContent {
   type: 'slides'
   slides: unknown[]
+  /** デッキのテーマ（変えた所だけ）と共通の CSS（HTML のスライドの見た目。TJ-12 で版の画面にも渡す）。 */
+  theme?: unknown
+  css?: unknown
   skipped: number
 }
 
@@ -95,11 +99,16 @@ export const historyApi = {
     request<VersionPage>(`/api/artifacts/${id(artifactId)}/versions?limit=50${before ? `&before=${before}` : ''}`),
   view: (artifactId: string, versionNo: number) =>
     request<VersionDetail>(`/api/artifacts/${id(artifactId)}/versions/${versionNo}`),
-  save: (artifactId: string) =>
-    request<VersionItem>(`/api/artifacts/${id(artifactId)}/versions`, { method: 'POST', body: {} }),
-  restore: (artifactId: string, versionNo: number) =>
-    request<RestoredVersion>(`/api/artifacts/${id(artifactId)}/versions/${versionNo}/restore`, {
+  // TY-1 の S4: 部屋の今の中身を写す・今の中身から戻す。送り切って、部屋が受け取るのを待ってから（上限 3 秒）。
+  save: async (artifactId: string) => {
+    await settleRoom(artifactId)
+    return request<VersionItem>(`/api/artifacts/${id(artifactId)}/versions`, { method: 'POST', body: {} })
+  },
+  restore: async (artifactId: string, versionNo: number) => {
+    await settleRoom(artifactId)
+    return request<RestoredVersion>(`/api/artifacts/${id(artifactId)}/versions/${versionNo}/restore`, {
       method: 'POST',
       body: {},
-    }),
+    })
+  },
 }

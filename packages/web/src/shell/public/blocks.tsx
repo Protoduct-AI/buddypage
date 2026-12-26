@@ -7,7 +7,15 @@
 // - リンクの属性は、サーバーの値を使わず、href と title から linkRenderAttrs で作り直す。危ない URL は href なし。
 // - 画像（T2a-7）: リンクが指す版の添付だけを <img> で描く（URL は画面が添付の ID から作る。サーバーの木の値の URL は
 //   使わない）。読めなければ代替の文字を出す。URL を作れない（印が無い）ときは、代替の文字だけ。
-import { checkAttribute, diagramKind, isNodeType, linkRenderAttrs, MAX_DEPTH } from '@app/editor'
+import {
+  checkAttribute,
+  diagramKind,
+  galleryColumns,
+  isCalloutKind,
+  isNodeType,
+  linkRenderAttrs,
+  MAX_DEPTH,
+} from '@app/editor'
 import { createContext, type ReactNode, useContext, useState } from 'react'
 import { formatChipDate } from '@/doc/chips'
 import { DiagramBlock } from '@/doc/diagram/block'
@@ -124,6 +132,32 @@ function draw(node: PublicNode, depth: number, key: number): ReactNode {
     }
     case 'blockquote':
       return <blockquote key={key}>{inner()}</blockquote>
+    case 'callout': {
+      // 囲み（TE-4）: 種類の名前は見る人の言語で（文書には入れない）。絵は飾り。種類は名前と線でも分かる（印刷）。
+      const raw = attr(node, 'kind')
+      const kind = isCalloutKind(raw) ? raw : 'note'
+      return (
+        <div key={key} className="doc-callout" data-callout={kind} role="note">
+          <div className="doc-callout-head">
+            <span className="doc-callout-icon" aria-hidden="true" />
+            <span className="doc-callout-name">{t(`doc.callout.${kind}`)}</span>
+          </div>
+          <div className="doc-callout-body">{inner()}</div>
+        </div>
+      )
+    }
+    case 'gallery': {
+      // 画像の横並び（TE-4）: 空は描かず、1枚はふつうの画像（サーバーの木も、そう直して返す）。
+      const images = (Array.isArray(node.content) ? node.content : []).filter((c) => isRecord(c) && c.type === 'image')
+      if (images.length === 0) return null
+      if (images.length === 1) return draw(images[0]!, depth, key)
+      const cols = galleryColumns(attr(node, 'columns') ?? null, images.length)
+      return (
+        <div key={key} className="doc-gallery" data-gallery="" data-cols={String(cols)}>
+          {images.map((c, i) => draw(c, depth + 1, i))}
+        </div>
+      )
+    }
     case 'codeBlock': {
       // 図とグラフ（T2b-12）: 言語が mermaid・chart の塊は、絵にして描く（文は「文を見る」で開ける）。
       const kind = diagramKind(attr(node, 'language'))
@@ -151,10 +185,21 @@ function draw(node: PublicNode, depth: number, key: number): ReactNode {
       )
     }
     case 'table':
+      // 編集の欄と同じ形の箱（2026-12-06）。狭い画面では、列が最小の幅を持ち、箱の中で横にスクロールする
+      // （doc/editor.css の .tableWrapper）。箱はキーボードの焦点を取れる場所にし、矢印で動かせるようにする。
       return (
-        <table key={key}>
-          <tbody>{inner()}</tbody>
-        </table>
+        <section
+          key={key}
+          className="tableWrapper outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-(--color-focus)"
+          aria-label={t('toolbar.table')}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: 横にスクロールする箱を、キーボードでも動かせるようにする
+          tabIndex={0}
+          data-testid="public-table-scroll"
+        >
+          <table>
+            <tbody>{inner()}</tbody>
+          </table>
+        </section>
       )
     case 'tableRow':
       return <tr key={key}>{inner()}</tr>
@@ -176,11 +221,13 @@ function draw(node: PublicNode, depth: number, key: number): ReactNode {
     case 'image': {
       const alt = attr(node, 'alt')
       const attachment = attr(node, 'attachment')
+      const caption = attr(node, 'caption')
       return (
         <PublicImage
           key={key}
           attachment={typeof attachment === 'string' ? attachment : null}
           alt={typeof alt === 'string' ? alt : ''}
+          caption={typeof caption === 'string' && caption !== '' ? caption : null}
         />
       )
     }
@@ -194,7 +241,7 @@ const ImageSource = createContext<((attachment: string) => string | null) | null
 /** 画像が読めなかったときに呼ぶ（公開リンクの画面: 署名の道の期限切れかもしれないので、答えを静かに取り直す。T2b-8）。 */
 const ImageFailed = createContext<(() => void) | null>(null)
 
-function PublicImage({ attachment, alt }: { attachment: string | null; alt: string }) {
+function PublicImage({ attachment, alt, caption }: { attachment: string | null; alt: string; caption: string | null }) {
   const source = useContext(ImageSource)
   const failed = useContext(ImageFailed)
   // 壊れた道を覚える（道が新しくなれば、もう一度描く。スライドの picture.tsx と同じ）。
@@ -203,9 +250,10 @@ function PublicImage({ attachment, alt }: { attachment: string | null; alt: stri
   const label = t('public.image', { alt: alt.trim() ? alt : t('public.imageNoAlt') })
   if (!src || broken === src) {
     return (
-      <p className="text-muted-foreground" data-slot="public-image-alt">
-        {label}
-      </p>
+      <figure className="doc-image" data-slot="public-image-alt">
+        <p className="text-muted-foreground">{label}</p>
+        {caption !== null && <figcaption className="doc-image-caption">{caption}</figcaption>}
+      </figure>
     )
   }
   return (
@@ -221,6 +269,7 @@ function PublicImage({ attachment, alt }: { attachment: string | null; alt: stri
           failed?.()
         }}
       />
+      {caption !== null && <figcaption className="doc-image-caption">{caption}</figcaption>}
     </figure>
   )
 }

@@ -1,6 +1,7 @@
 // 共有の API（T1-6a。packages/api/src/routes/shares.ts）。形は、画面が使う所だけ。
 import type { ShareRole } from '@app/shared'
 import { request } from '@/shell/topbar/api'
+import { settleRoom } from '@/lib/room-settle'
 
 /** 共有の1行（`ShareView`）。`email` は持ち主向けの一覧にだけ入る（SPEC 6.1 の例外。API が返すようになったら出る）。 */
 export interface ShareItem {
@@ -68,10 +69,13 @@ export const shareApi = {
     subject: SubjectInput,
     fields: { role?: ShareRole; version?: VersionChoice; expiresAt?: string | null } = {},
   ) =>
-    request<ShareChange>(`/api/artifacts/${id(artifactId)}/shares`, {
-      method: 'POST',
-      body: { metaRev, subject, ...fields },
-    }),
+    // TY-1 の S4: 公開リンクは、作った時の中身を写すことがある。送り切って、部屋が受け取るのを待ってから（上限 3 秒）。
+    settleRoom(artifactId).then(() =>
+      request<ShareChange>(`/api/artifacts/${id(artifactId)}/shares`, {
+        method: 'POST',
+        body: { metaRev, subject, ...fields },
+      }),
+    ),
   change: (
     shareId: string,
     metaRev: number,

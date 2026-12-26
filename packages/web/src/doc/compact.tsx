@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { ApiError, api } from '@/lib/api'
+import { settleRoom } from '@/lib/room-settle'
 
 export function CompactButton({
   artifactId,
@@ -18,19 +19,28 @@ export function CompactButton({
   const [busy, setBusy] = useState(false)
   const run = () => {
     setBusy(true)
-    api.post(`/api/artifacts/${encodeURIComponent(artifactId)}/compact`).then(
-      () => {
-        setBusy(false)
-        toast.success(t('compact.done'))
-      },
-      (error: unknown) => {
-        setBusy(false)
-        const code = error instanceof ApiError ? error.message : ''
-        toast.error(
-          t(code === 'compact_too_soon' ? 'compact.tooSoon' : code === 'compact_nothing' ? 'compact.nothing' : 'compact.failed'),
-        )
-      },
-    )
+    // TY-1 の S4: 今の中身だけを写す。送り切って、部屋が受け取るのを待ってから（上限 3 秒）。
+    settleRoom(artifactId)
+      .then(() => api.post(`/api/artifacts/${encodeURIComponent(artifactId)}/compact`))
+      .then(
+        () => {
+          setBusy(false)
+          toast.success(t('compact.done'))
+        },
+        (error: unknown) => {
+          setBusy(false)
+          const code = error instanceof ApiError ? error.message : ''
+          toast.error(
+            t(
+              code === 'compact_too_soon'
+                ? 'compact.tooSoon'
+                : code === 'compact_nothing'
+                  ? 'compact.nothing'
+                  : 'compact.failed',
+            ),
+          )
+        },
+      )
   }
   return (
     <Button

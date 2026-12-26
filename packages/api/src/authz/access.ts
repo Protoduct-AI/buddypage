@@ -17,6 +17,9 @@
 //   - ごみ箱の中のものは、持ち主が「戻す・完全に消す」だけ。ほかは、だれも何もできない。
 //   - 無効にした利用者、取り消した・期限の切れた鍵や許可は、何もできない。
 //   - API キーと OAuth（エージェント）は、「発行した人の権限」と「範囲（scopes）」の重なる範囲だけ。
+//   - **共有のプロジェクトの役割**（SPEC_projects v07 の5章）: 項目のフォルダの `project_id` が、`shared_at` が入っていて
+//     `paused_at` が空のプロジェクトを指しているときだけ、メンバーの役割（`manager` は `editor`）と「組織の全員」の役割
+//     （ゲストには当てない）を数える。持ち主と、1件ずつの共有は、プロジェクトと関わりなく効く。
 //   - **権限の無いものの存在を漏らさない。** 役割が無い人には、無い文書と同じ答え（404）を返す。
 //     403 は、役割がある人が、役割・範囲・道の決まりで断られたときだけ。
 
@@ -29,7 +32,11 @@ import {
   ORG_ACTION_RULES,
   type OrgAction,
   type OrgRole,
+  PROJECT_ACTION_RULES,
+  type ProjectAction,
+  type ProjectRole,
   type Scope,
+  type ShareRole,
   type ViaRule,
   canOrgRole,
   canRole,
@@ -38,8 +45,12 @@ import {
   isOrgAdmin,
   isOrgMember,
   isOrgRole,
+  isProjectRole,
   isShareRole,
+  projectRoleAtLeast,
+  projectRoleToShareRole,
   scopeSatisfied,
+  strongerProjectRole,
   strongerRole,
 } from '@app/shared'
 import type { ApiKeyPerson, OAuthPerson, Person } from '../types'
@@ -84,6 +95,34 @@ export interface ArtifactFact {
   readonly deletedAt: number | null
   readonly metaRev: number
   readonly currentVersion: number
+  /** 置き場のフォルダ（直下は null）。言わなければ（古いテストの材料）null。プロジェクトの役割は、ここからたどる。 */
+  readonly folderId?: string | null
+}
+
+/** フォルダ（項目の置き場と、判定するフォルダ。プロジェクトのいちばん上のフォルダも入る）。 */
+export interface FolderFact {
+  readonly id: string
+  readonly orgId: string
+  readonly parentId: string | null
+  /** いちばん上の先祖のフォルダの ID（写し。空 = プロジェクトの役割なし）。 */
+  readonly projectId: string | null
+}
+
+/** プロジェクトの設定（`projects` の行。行が無いプロジェクトは、整理だけ）。 */
+export interface ProjectFact {
+  readonly folderId: string
+  readonly sharedAt: number | null
+  readonly pausedAt: number | null
+  readonly orgRole: string | null
+  /** 今も組織に居る、外されていない管理の人が居るか（`project.manager.appoint` の判定）。 */
+  readonly hasManager: boolean
+}
+
+export interface ProjectMemberFact {
+  readonly projectId: string
+  readonly userId: string
+  readonly role: string
+  readonly removedAt: number | null
 }
 
 export interface MembershipFact {
@@ -124,6 +163,9 @@ export interface AccessFactRows {
   readonly memberships?: readonly MembershipFact[]
   readonly shares?: readonly ShareFact[]
   readonly credentials?: readonly CredentialFact[]
+  readonly folders?: readonly FolderFact[]
+  readonly projects?: readonly ProjectFact[]
+  readonly projectMembers?: readonly ProjectMemberFact[]
 }
 
 /** 判定が読む材料。`buildFacts` で作る。 */
@@ -136,6 +178,11 @@ export interface AccessFacts {
   /** キーは文書・ボードの ID。 */
   readonly shares: ReadonlyMap<string, readonly ShareFact[]>
   readonly credentials: ReadonlyMap<string, CredentialFact>
+  readonly folders: ReadonlyMap<string, FolderFact>
+  /** キーはプロジェクト（いちばん上のフォルダ）の ID。 */
+  readonly projects: ReadonlyMap<string, ProjectFact>
+  /** キーは `membershipKey(projectId, userId)`。 */
+  readonly projectMembers: ReadonlyMap<string, ProjectMemberFact>
 }
 
 const membershipKey = (orgId: string, userId: string) => `${orgId}\u0000${userId}`
@@ -155,6 +202,9 @@ export function buildFacts(rows: AccessFactRows): AccessFacts {
     memberships: new Map((rows.memberships ?? []).map((m) => [membershipKey(m.orgId, m.userId), m])),
     shares,
     credentials: new Map((rows.credentials ?? []).map((c) => [c.id, c])),
+    folders: new Map((rows.folders ?? []).map((f) => [f.id, f])),
+    projects: new Map((rows.projects ?? []).map((p) => [p.folderId, p])),
+    projectMembers: new Map((rows.projectMembers ?? []).map((m) => [membershipKey(m.projectId, m.userId), m])),
   }
 }
 
@@ -194,6 +244,7 @@ export type DenyDetail =
   | 'credential_expired'
   | 'credential_unreadable'
   | 'artifact_missing'
+  | 'folder_missing'
   | 'org_missing'
   | 'grant_other_org'
   | 'not_member'
@@ -208,6 +259,12 @@ export type DenyDetail =
   | 'agent_not_allowed'
   /** 組織の設定で、エージェントが切ってある（TC-3）。 */
   | 'agents_disabled'
+  /** 共有のプロジェクトにしかない操作を、整理だけのプロジェクトに頼んだ。 */
+  | 'project_not_shared'
+  /** ゲストにはできないプロジェクトの操作（作る、メンバーの一覧、管理）。 */
+  | 'guest_not_allowed'
+  /** 管理の人が居るプロジェクトに、管理の人を決めようとした。 */
+  | 'project_has_manager'
 
 /** 人の承認が要る理由（承認の中身は T1-8b）。 */
 export type ApprovalReason =
@@ -413,6 +470,7 @@ export function effectiveRole(
   let role: ArtifactRole | null = null
   // いちばん強い役割をくれる共有のうち、いちばん長く効くものの期限。期限なしが1つでもあれば null。
   let expiresAt: number | null = null
+  const fromProject = projectItemRole(facts, artifact, userId, member)
   for (const share of facts.shares.get(artifact.id) ?? []) {
     if (!isLive(share, now)) continue
     // 固定の版を選べるのは、公開リンクだけ（SPEC 5.2）。利用者・組織あての共有に入っていても、役割にしない。
@@ -430,7 +488,52 @@ export function effectiveRole(
       expiresAt = share.expiresAt === null ? null : Math.max(expiresAt, share.expiresAt)
     }
   }
+  // プロジェクトの役割には期限が無い。共有と同じか強ければ、期限なし。弱ければ、共有の期限が過ぎた後に残る（聞き直す）。
+  if (fromProject !== null && strongerRole<ArtifactRole>(role, fromProject) === fromProject) {
+    return { role: fromProject, orgRole, expiresAt: null }
+  }
   return { role, orgRole, expiresAt }
+}
+
+/**
+ * フォルダが入っている、共有のプロジェクトの設定（止まっていても返す）。整理だけ・無い・組織が違うときは null。
+ * 組織は、置き場のフォルダと、`project_id` が指すいちばん上のフォルダの両方で見る（壊れた写しが、ほかの組織の
+ * プロジェクトを指していても、役割を渡さない。一覧の SQL の `projectRankSql` も同じ）。
+ */
+function sharedProjectOf(facts: AccessFacts, folderId: string | null | undefined, orgId: string): ProjectFact | null {
+  if (folderId === null || folderId === undefined) return null
+  const folder = facts.folders.get(folderId)
+  if (!folder || folder.orgId !== orgId || folder.projectId === null) return null
+  if (facts.folders.get(folder.projectId)?.orgId !== orgId) return null
+  const project = facts.projects.get(folder.projectId)
+  return project && project.sharedAt !== null ? project : null
+}
+
+/**
+ * 共有のプロジェクトでの、その人の役割（メンバーの役割と、「組織の全員」の役割の強いほう）。止まっているかは見ない。
+ * 「組織の全員」はメンバー以上だけ（ゲストには当てない）。外したメンバー・知らない言葉は数えない。
+ */
+function projectRoleIn(facts: AccessFacts, project: ProjectFact, userId: string, member: boolean): ProjectRole | null {
+  const row = facts.projectMembers.get(membershipKey(project.folderId, userId))
+  const own = row && row.removedAt === null && isProjectRole(row.role) ? row.role : null
+  const everyone = member && isShareRole(project.orgRole) ? project.orgRole : null
+  return strongerProjectRole(own, everyone)
+}
+
+/**
+ * 中の項目に対する、プロジェクトからの役割（`manager` は `editor`）。**`shared_at` が入っていて、`paused_at` が空の
+ * プロジェクトだけ**（SPEC_projects 5章・5.5）。一覧の SQL（./resolve.ts の `projectRankSql`）と同じ決まり。
+ */
+function projectItemRole(
+  facts: AccessFacts,
+  artifact: ArtifactFact,
+  userId: string,
+  member: boolean,
+): ShareRole | null {
+  const project = sharedProjectOf(facts, artifact.folderId, artifact.orgId)
+  if (project === null || project.pausedAt !== null) return null
+  const role = projectRoleIn(facts, project, userId, member)
+  return role === null ? null : projectRoleToShareRole(role)
 }
 
 /**
@@ -544,6 +647,133 @@ export function decideOrg(
     publiclyShared: false,
     approval: 'share_widen',
   })
+}
+
+// ---------------------------------------------------------------------------------------------
+// フォルダ（プロジェクトと、その中のフォルダ）に対する判定（SPEC_projects v07 の 5.3・5.5・9.1）
+// ---------------------------------------------------------------------------------------------
+
+/** フォルダの判定が、答えに添えるもの（存在を漏らさない 404 のときは、全部 null）。 */
+export interface FolderGrant {
+  /** そのフォルダが入っているプロジェクト（いちばん上のフォルダ）の ID。 */
+  readonly projectId: string | null
+  /** `organize`（整理だけ）、`shared`（共有）、`paused`（共有が止まっている）。 */
+  readonly projectState: 'organize' | 'shared' | 'paused' | null
+  /** 共有のプロジェクトでの役割（メンバーの役割と「組織の全員」の役割の強いほう）。整理だけのときは null。 */
+  readonly projectRole: ProjectRole | null
+}
+
+export type FolderDecision =
+  | (AccessDecision & FolderGrant)
+  /**
+   * 役割も道も足りているが、共有が止まっている間はできない操作（SPEC 5.5。口は 409 `project_paused` を返す）。
+   * 断る文書を返す口（T3）が、この答えを 409 にする。
+   */
+  | ({ readonly ok: false; readonly outcome: 'project_paused'; readonly status: 409 } & Granted & FolderGrant)
+
+const NO_PROJECT: FolderGrant = { projectId: null, projectState: null, projectRole: null }
+
+/**
+ * 「この人は、このフォルダ（プロジェクトそのもの、またはその中のフォルダ）に、これをしてよいか」。
+ *
+ * - 整理だけのプロジェクト: 組織のメンバーならだれでも（今のフォルダと同じ。`organize` の道の決まりがある操作だけ）。
+ *   API キーと OAuth からも、今の `folder.manage` と同じ答え（成功の条件 24）。ゲストは見えない（404）。
+ * - 共有のプロジェクト: プロジェクトの役割で決まる。役割が無い人には、無いフォルダと同じ答え（404。メンバーでない組織の
+ *   管理者も同じ）。ただし `project.manager.appoint` は、組織の管理者（メンバーでも、メンバーでなくても）が、管理の人の
+ *   居ないプロジェクトにだけできる。形を変える操作（名前と説明、中のフォルダ、消す）は、API キーと OAuth からは
+ *   403 `session_required`（止まっている間も）。
+ * - 共有が止まっている: 役割は今までどおり数える（名前は見える）が、`paused: false` の操作は `project_paused`。
+ * - 外部共有がオフの間のゲストには、どのフォルダも無いのと同じ答え。
+ * - `project_id` が空のフォルダ（移行の後に、口がまだ書いていないもの）は、いちばん上なら自分がプロジェクト、そうでなければ
+ *   整理だけとして扱う（今のフォルダと同じ。プロジェクトの役割は、どちらにしても与えない）。
+ */
+export function decideFolder(
+  facts: AccessFacts,
+  principal: Principal,
+  folderId: string,
+  action: ProjectAction,
+  now: number,
+): FolderDecision {
+  const hide = (detail: DenyDetail): FolderDecision => ({ ...notFound(detail), ...NO_PROJECT })
+  const who = checkPrincipal(facts, principal, now)
+  if (!who.ok) return { ...who.decision, ...NO_PROJECT }
+  const folder = facts.folders.get(folderId)
+  if (!folder) return hide('folder_missing')
+  if (who.boundOrgId !== null && who.boundOrgId !== folder.orgId) return hide('grant_other_org')
+
+  const orgRole = activeOrgRole(facts, folder.orgId, who.userId)
+  if (orgRole === null) return hide('not_member')
+  const member = isOrgMember(orgRole)
+  if (!member && !facts.orgs.get(folder.orgId)?.externalSharingEnabled) return hide('external_sharing_off')
+
+  const rule = PROJECT_ACTION_RULES[action]
+  const projectId = folder.projectId ?? (folder.parentId === null ? folder.id : null)
+  // いちばん上のフォルダが同じ組織に無ければ、プロジェクトは無いものとして扱う（整理だけ。`sharedProjectOf` と同じ）。
+  const row =
+    projectId === null || facts.folders.get(projectId)?.orgId !== folder.orgId
+      ? undefined
+      : facts.projects.get(projectId)
+  const project = row !== undefined && row.sharedAt !== null ? row : null
+  const granted: Granted = { role: null, orgRole, expiresAt: null }
+  const via = (extra: FolderGrant): FolderDecision => {
+    if (agentsOff(facts, principal, folder.orgId))
+      return { ...deny('agents_disabled', 'agents_disabled', granted), ...extra }
+    // 道の決まりは、プロジェクトの形で選ぶ（SPEC_projects v07 の 5.3 の道の表）。整理だけなら `organize`（今のフォルダと同じ）、
+    // 共有のプロジェクトなら（止まっている間も）上に持つ決まり（形を変える操作は人だけ。API キーと OAuth は 403 `session_required`）。
+    const viaRule = extra.projectState === 'organize' ? rule.organize : rule
+    if (viaRule === null) return { ...deny('role_insufficient', 'project_not_shared', granted), ...extra }
+    const decision = applyViaRules({
+      rule: viaRule,
+      principal,
+      scopes: who.scopes,
+      granted,
+      publiclyShared: false,
+      approval: 'share_widen',
+    })
+    if (decision.ok && extra.projectState === 'paused' && !rule.paused) {
+      return { ok: false, outcome: 'project_paused', status: 409, ...granted, ...extra }
+    }
+    return { ...decision, ...extra }
+  }
+
+  // 整理だけ（プロジェクトの行が無い、`shared_at` が空、`project_id` が空）。
+  if (project === null) {
+    // ゲストは、整理だけのプロジェクトを見られない（あることも言わない）。
+    if (!member) return hide('no_role')
+    const extra: FolderGrant = { projectId, projectState: 'organize', projectRole: null }
+    // `organize` が空の操作は、共有のプロジェクトにしか無い操作。
+    if (rule.organize === null) return { ...deny('role_insufficient', 'project_not_shared', granted), ...extra }
+    return via(extra)
+  }
+
+  const projectRole = projectRoleIn(facts, project, who.userId, member)
+  const extra: FolderGrant = {
+    projectId: project.folderId,
+    projectState: project.pausedAt === null ? 'shared' : 'paused',
+    projectRole,
+  }
+  if (rule.minProjectRole === null) {
+    // 管理の人を決める: 組織の管理者だけ。そのプロジェクトのメンバーでも、メンバーでなくてもよい（SPEC_projects v07 の 9.1。
+    // 編集の役割で入っている組織の owner も決められる）。だれを決められるか（相手の決まり）は、決める口が見る（T3b）。
+    if (!isOrgAdmin(orgRole)) {
+      return projectRole === null
+        ? hide('no_role')
+        : { ...deny('role_insufficient', 'role_insufficient', granted), ...extra }
+    }
+    // 管理の人が居るなら、決められない。メンバーでない管理者には、中が見えないまま（無いのと同じ答え）。
+    if (project.hasManager)
+      return projectRole === null
+        ? hide('project_has_manager')
+        : { ...deny('role_insufficient', 'project_has_manager', granted), ...extra }
+    return via(extra)
+  }
+  // 役割が無い人には、無いフォルダと同じ答え（メンバーでない組織の管理者も）。
+  if (projectRole === null) return hide('no_role')
+  if (!member && !rule.guest) return { ...deny('role_insufficient', 'guest_not_allowed', granted), ...extra }
+  if (!projectRoleAtLeast(projectRole, rule.minProjectRole)) {
+    return { ...deny('role_insufficient', 'role_insufficient', granted), ...extra }
+  }
+  return via(extra)
 }
 
 /** 持ち主を移せないと分かったときの理由（操作そのものは、してよい人）。API は 422 で返す。 */

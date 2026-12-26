@@ -1,0 +1,41 @@
+import type { moderationJa } from '../ja/moderation'
+
+export const moderationPtBr: Partial<Record<keyof typeof moderationJa, string>> = {
+  'moderation.report': 'Denunciar',
+  'moderation.reportTitle': 'Denunciar esta página pública',
+  'moderation.reportLead':
+    'Isto avisa o operador do serviço. Você não precisa entrar. Uma denúncia não interrompe a página por si só; o operador a verifica primeiro.',
+  'moderation.reason': 'Motivo',
+  'moderation.note': 'Observação (opcional, até 1000 caracteres)',
+  'moderation.noteHelp': 'Não inclua seu nome nem seus dados de contato. O operador não responderá.',
+  'moderation.send': 'Enviar',
+  'moderation.sending': 'Enviando',
+  'moderation.cancel': 'Cancelar',
+  'moderation.sent': 'Obrigado. Recebemos sua denúncia.',
+  'moderation.limited': 'Denúncias demais em pouco tempo. Tente novamente mais tarde.',
+  'moderation.failed': 'Não foi possível enviar. Tente novamente em instantes.',
+  'moderation.chooseReason': 'Escolha um motivo.',
+  'moderation.reason.spam': 'Spam ou publicidade',
+  'moderation.reason.phishing': 'Phishing ou falsificação de identidade',
+  'moderation.reason.malware': 'Código malicioso',
+  'moderation.reason.sexual': 'Conteúdo sexual',
+  'moderation.reason.violence': 'Violência ou perigo',
+  'moderation.reason.harassment': 'Assédio',
+  'moderation.reason.illegal': 'Conteúdo ilegal',
+  'moderation.reason.copyright': 'Violação de direitos autorais',
+  'moderation.reason.other': 'Outro',
+  'moderation.heldTitle': 'Esta página está suspensa',
+  'moderation.heldBody': 'O operador do serviço suspendeu este link. Pergunte à pessoa que o compartilhou.',
+  'moderation.review':
+    'Aberto para revisão do operador. As suspensões são ignoradas nesta visualização. Não passe esta página a ninguém.',
+  'moderation.sharingHeld':
+    'O operador do serviço suspendeu o compartilhamento e os links públicos deste item (motivo: {reason}). Você ainda pode abri-lo e exportá-lo.',
+  'moderation.linkHeld': 'Suspenso pelo operador (motivo: {reason})',
+  'moderation.appeal': 'Recorrer',
+  'moderation.appealSupport': 'Para recorrer, entre em contato com o suporte.',
+  'moderation.suspendedTitle': 'O operador do serviço suspendeu esta conta',
+  'moderation.suspendedBody': 'Motivo: {reason}. No momento, você não pode usar esta conta nem ler o conteúdo dela.',
+  'moderation.signOut': 'Sair',
+  'share.error.sharing_held': 'O operador do serviço suspendeu o compartilhamento e os links públicos deste item',
+  'share.error.moderation_unavailable': 'Não foi possível verificar isto agora. Tente novamente em instantes',
+}

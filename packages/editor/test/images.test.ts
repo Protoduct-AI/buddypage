@@ -66,12 +66,15 @@ describe('insertImage', () => {
     expect(t.ed.content().at(-1)?.content?.[0]?.text).toBe('続き')
   })
 
-  test('on an empty paragraph the image takes its place; inside a table cell it goes after the table', () => {
+  test('on an empty paragraph the image takes its place; inside a table cell it stays in the cell (TE-3)', () => {
     const t = open('前の段落\n\n| a | b |\n| --- | --- |\n| c | d |', { images })
     t.pm.commands.setTextSelection(t.pm.state.doc.content.size - 3)
     expect(t.ed.isActive({ type: 'table' })).toBe(true)
     expect(t.ed.run({ type: 'insertImage', attachment: A })).toBe(true)
-    expect(t.ed.content().map((n) => n.type)).toEqual(['paragraph', 'table', 'image', 'paragraph'])
+    // 表の後ろではなく、カーソルのあるセルの中（字のある段落の後ろ）に入る。
+    expect(t.ed.content().map((n) => n.type)).toEqual(['paragraph', 'table'])
+    const lastCell = t.ed.content()[1]?.content?.at(-1)?.content?.at(-1)
+    expect(lastCell?.content?.map((n) => n.type)).toEqual(['paragraph', 'image', 'paragraph'])
     const u = open('段落', { images })
     u.pm.commands.setTextSelection(u.pm.state.doc.content.size)
     u.pm.commands.splitBlock()
@@ -107,6 +110,113 @@ describe('insertImage', () => {
   })
 })
 
+/** 段落の字と画像の代替の文字を、並びどおりに（画像は [代替の文字]）。 */
+const order = (ed: { content(): import('../src/types').DocNode[] }) =>
+  ed
+    .content()
+    .map((n) => (n.type === 'image' ? `[${n.attrs?.alt}]` : (n.content ?? []).map((c) => c.text ?? '').join('')))
+    .join('|')
+const ID = (i: number) => String(i).repeat(32).slice(0, 32)
+
+// 2026-12-06 の不具合: 何枚かまとめて選ぶと、カーソルの所に順番どおりに入らず、1枚おきの段落の後ろに散った。
+describe('several images in a row (imageSpot / insertImageAt)', () => {
+  test('before the fix: inserting one by one at the moving cursor scatters them after every other paragraph', () => {
+    const t = open('一\n\n二\n\n三\n\n四', { images })
+    t.pm.commands.setTextSelection(2) // 「一」の後ろ
+    for (const i of [1, 2, 3]) expect(t.ed.run({ type: 'insertImage', attachment: ID(i), alt: `絵${i}` })).toBe(true)
+    // 今までの insertImage を続けて呼ぶと、こうなる（画面は、もうこの呼び方をしない）。
+    expect(order(t.ed)).toBe('一|[絵1]|二|[絵2]|三|[絵3]|四')
+  })
+
+  test('all images go together, in the chosen order, right after the paragraph with the cursor', () => {
+    const t = open('一\n\n二\n\n三\n\n四', { images })
+    t.pm.commands.setTextSelection(2)
+    let spot = t.ed.imageSpot()
+    expect(spot?.replace).toBe(false)
+    for (const i of [1, 2, 3, 4, 5, 6, 7]) {
+      spot = t.ed.insertImageAt(spot, ID(i), `絵${i}`)
+      expect(spot === null).toBe(false)
+    }
+    expect(order(t.ed)).toBe('一|[絵1]|[絵2]|[絵3]|[絵4]|[絵5]|[絵6]|[絵7]|二|三|四')
+    // カーソルは画像の後ろ（次の段落の頭）。打った字は画像を置き換えない。
+    t.ed.run({ type: 'insertText', text: '続き' })
+    expect(order(t.ed)).toBe('一|[絵1]|[絵2]|[絵3]|[絵4]|[絵5]|[絵6]|[絵7]|続き二|三|四')
+  })
+
+  test('on an empty paragraph the first image takes its place and the rest follow it', () => {
+    const t = open('一\n\n二', { images })
+    t.pm.commands.setTextSelection(2)
+    t.pm.commands.splitBlock()
+    let spot = t.ed.imageSpot()
+    expect(spot?.replace).toBe(true)
+    for (const i of [1, 2, 3]) spot = t.ed.insertImageAt(spot, ID(i), `絵${i}`)
+    expect(order(t.ed)).toBe('一|[絵1]|[絵2]|[絵3]|二')
+  })
+
+  test('typing elsewhere while uploading neither moves the images nor the typing cursor', () => {
+    const t = open('一\n\n二\n\n三', { images })
+    t.pm.commands.setTextSelection(2)
+    let spot = t.ed.imageSpot()
+    spot = t.ed.insertImageAt(spot, ID(1), '絵1')
+    // 人が「三」の後ろへ移って打つ。
+    t.pm.commands.setTextSelection(t.pm.state.doc.content.size - 1)
+    t.ed.run({ type: 'insertText', text: 'あ' })
+    spot = t.ed.insertImageAt(spot, ID(2), '絵2')
+    t.ed.run({ type: 'insertText', text: 'い' })
+    spot = t.ed.insertImageAt(spot, ID(3), '絵3')
+    t.ed.run({ type: 'insertText', text: 'う' })
+    expect(order(t.ed)).toBe('一|[絵1]|[絵2]|[絵3]|二|三あいう')
+  })
+
+  test('typing into the empty paragraph meanwhile: the images go after it instead of replacing it', () => {
+    const t = open('一', { images })
+    t.pm.commands.setTextSelection(2)
+    t.pm.commands.splitBlock()
+    let spot = t.ed.imageSpot()
+    t.ed.run({ type: 'insertText', text: '書いた' })
+    for (const i of [1, 2]) spot = t.ed.insertImageAt(spot, ID(i), `絵${i}`)
+    expect(order(t.ed)).toBe('一|書いた|[絵1]|[絵2]|')
+  })
+
+  test('a change from someone else (before the spot) does not shift where the images go', () => {
+    const t = open('一\n\n二', { images })
+    t.pm.commands.setTextSelection(2)
+    let spot = t.ed.imageSpot()
+    spot = t.ed.insertImageAt(spot, ID(1), '絵1')
+    // ほかの人が頭に段落を2つ足す（Yjs から届く変更）。
+    docModel.insert(tabBody(t.doc, t.tabId), 0, assignIds(parseMarkdown('割り込み\n\nもう一つ')))
+    spot = t.ed.insertImageAt(spot, ID(2), '絵2')
+    spot = t.ed.insertImageAt(spot, ID(3), '絵3')
+    expect(order(t.ed)).toBe('割り込み|もう一つ|一|[絵1]|[絵2]|[絵3]|二')
+  })
+
+  test('a failed one is skipped and the rest close up; a deleted spot falls back to the cursor', () => {
+    const t = open('一\n\n二', { images })
+    t.pm.commands.setTextSelection(2)
+    let spot = t.ed.imageSpot()
+    spot = t.ed.insertImageAt(spot, ID(1), '絵1')
+    // 形の合わない ID（上げに失敗した1枚の代わり）は入らず、所は変わらない。
+    expect(t.ed.insertImageAt(spot, 'not-an-id', '壊れ')).toBe(null)
+    spot = t.ed.insertImageAt(spot, ID(3), '絵3')
+    expect(order(t.ed)).toBe('一|[絵1]|[絵3]|二')
+    // 所のブロックが消えたら、今の選んだ所に入れる。
+    const gone = { block: 'x'.repeat(21), replace: false }
+    t.pm.commands.setTextSelection(t.pm.state.doc.content.size - 1)
+    expect(t.ed.insertImageAt(gone, ID(4), '絵4') === null).toBe(false)
+    expect(order(t.ed)).toBe('一|[絵1]|[絵3]|二|[絵4]|')
+  })
+
+  test('a reader cannot insert, and a selected image is a spot too', () => {
+    const r = open('段落', { images, editable: false })
+    expect(r.ed.insertImageAt(r.ed.imageSpot(), ID(1))).toBe(null)
+    const t = open(`![一](attachment:${A})\n\n後ろ`, { images })
+    t.pm.commands.setNodeSelection(0)
+    let spot = t.ed.imageSpot()
+    for (const i of [2, 3]) spot = t.ed.insertImageAt(spot, ID(i), `絵${i}`)
+    expect(order(t.ed)).toBe('[一]|[絵2]|[絵3]|後ろ')
+  })
+})
+
 describe('drawing an image', () => {
   test('the URL comes only from the screen’s src(); the document carries no URL', () => {
     const t = open(`![絵](attachment:${A})`, { images })
@@ -124,7 +234,7 @@ describe('drawing an image', () => {
     const figure = t.element.querySelector('figure.doc-image') as HTMLElement
     expect(figure.querySelector('img')!.hasAttribute('src')).toBe(false)
     expect(figure.dataset.state).toBe('broken')
-    const caption = figure.querySelector('figcaption')!
+    const caption = figure.querySelector('.doc-image-broken')!
     expect(caption.textContent).toBe('画像を読み込めません: <b>x</b>')
     expect(caption.querySelector('b') === null).toBe(true)
   })
@@ -134,7 +244,7 @@ describe('drawing an image', () => {
     const img = t.element.querySelector('figure.doc-image img') as HTMLImageElement
     img.dispatchEvent(new Event('error'))
     expect((t.element.querySelector('figure.doc-image') as HTMLElement).dataset.state).toBe('broken')
-    expect(t.element.querySelector('figcaption')!.textContent).toBe('画像を読み込めません: 絵')
+    expect(t.element.querySelector('.doc-image-broken')!.textContent).toBe('画像を読み込めません: 絵')
   })
 })
 
@@ -234,7 +344,13 @@ describe('fixing the alt text and taking an image out (T2b-5)', () => {
     const plain = open('段落', { images })
     expect(plain.ed.run({ type: 'setImageAlt', alt: '新しい' })).toBe(false)
     t.pm.commands.setNodeSelection(0)
-    expect(t.ed.selectedImage()).toEqual({ attachment: A, alt: '古い' })
+    expect(t.ed.selectedImage()).toEqual({
+      block: expect.any(String),
+      attachment: A,
+      alt: '古い',
+      caption: null,
+      gallery: null,
+    })
     expect(t.ed.run({ type: 'setImageAlt', alt: '  グラフ: 売上の推移  ' })).toBe(true)
     expect(
       t.ed
@@ -270,13 +386,19 @@ describe('fixing the alt text and taking an image out (T2b-5)', () => {
     const t = open(`![前](attachment:${A})`, { images: { ...images, src: () => null } })
     t.pm.commands.setNodeSelection(0)
     t.ed.run({ type: 'setImageAlt', alt: '後' })
-    expect(t.element.querySelector('figcaption')!.textContent).toBe('画像を読み込めません: 後')
+    expect(t.element.querySelector('.doc-image-broken')!.textContent).toBe('画像を読み込めません: 後')
   })
 
   test('a reader can see the selected image but cannot change its alt text', () => {
     const t = open(`![見る](attachment:${A})`, { images, editable: false })
     t.pm.commands.setNodeSelection(0)
-    expect(t.ed.selectedImage()).toEqual({ attachment: A, alt: '見る' })
+    expect(t.ed.selectedImage()).toEqual({
+      block: expect.any(String),
+      attachment: A,
+      alt: '見る',
+      caption: null,
+      gallery: null,
+    })
     expect(t.ed.run({ type: 'setImageAlt', alt: '変える' })).toBe(false)
     expect(t.ed.content()[0]?.attrs?.alt).toBe('見る')
   })

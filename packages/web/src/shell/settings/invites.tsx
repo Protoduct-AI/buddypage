@@ -6,6 +6,7 @@
 import { UserPlus } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
+import { NameNudge } from '@/components/display-name'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { type InvitationItem, inviteApi } from '@/shell/invite/api'
@@ -117,6 +118,7 @@ export function InviteSection({ orgId, adminRoles = true }: { orgId: string; adm
             {problem}
           </p>
         ) : null}
+        <NameNudge />
         {box ? (
           <InviteLinkBox
             who={box.who}

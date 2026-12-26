@@ -33,6 +33,17 @@ export interface RoomTicketClaims {
   g?: number
   /** 画面の文書のクライアント番号（TC-2。世代が古いとき、部屋が「どこまで受け取っていたか」を答えるため）。 */
   c?: number
+  /**
+   * 画面が「自分の更新をまとめて送る」と名乗った（TY-1 の S9。SPEC_room_writes_v02 6.1）。名乗った時だけ `1`。部屋は接続の
+   * 状態に持つだけ（TY-2 が、回数の上限の段を選ぶのに使う）。偽れるので、守りには使わない。
+   */
+  b?: 1
+  /**
+   * 画面が「回数の上限の断り（`rate`）を知っていて、言われた時間だけ止めてから送り直せる」と名乗った（TY-2。SPEC_room_writes_v02
+   * 9.1）。名乗った時だけ `1`。部屋は、越えたときに、名乗った接続には `rate` で断り（切らない）、名乗らない接続は閉じる。
+   * 偽っても、緩い段は選べない（段は `b` と部屋の W で決まる）。
+   */
+  r?: 1
 }
 
 /** 世代の名乗り: `-1`（空の文書）か、0 以上の整数。 */
@@ -65,6 +76,10 @@ export interface SignInput {
   generation?: number
   /** 画面の文書のクライアント番号（TC-2）。 */
   clientId?: number
+  /** 画面が、まとめて送ると名乗った（TY-1 の S9）。 */
+  batches?: boolean
+  /** 画面が、回数の上限の断り（`rate`）を知っていると名乗った（TY-2）。 */
+  knowsRate?: boolean
 }
 
 export async function signRoomTicket(
@@ -83,6 +98,8 @@ export async function signRoomTicket(
     rv: input.rulesVersion,
     ...(isGenerationClaim(input.generation) ? { g: input.generation } : {}),
     ...(isClientClaim(input.clientId) ? { c: input.clientId } : {}),
+    ...(input.batches === true ? { b: 1 as const } : {}),
+    ...(input.knowsRate === true ? { r: 1 as const } : {}),
   }
   if (!isUsableSecret(secret)) throw new Error('ROOM_TICKET_SECRET is missing or too short')
   const body = b64urlEncode(new Uint8Array(enc.encode(JSON.stringify(claims))).buffer)
@@ -105,6 +122,8 @@ function readClaims(value: unknown): RoomTicketClaims | null {
   if (c.rv !== null && !(typeof c.rv === 'number' && Number.isInteger(c.rv))) return null
   if (c.g !== undefined && !isGenerationClaim(c.g)) return null
   if (c.c !== undefined && !isClientClaim(c.c)) return null
+  if (c.b !== undefined && c.b !== 1) return null
+  if (c.r !== undefined && c.r !== 1) return null
   return {
     v: 1,
     art: c.art,
@@ -115,6 +134,8 @@ function readClaims(value: unknown): RoomTicketClaims | null {
     rv: c.rv,
     ...(c.g !== undefined ? { g: c.g } : {}),
     ...(c.c !== undefined ? { c: c.c } : {}),
+    ...(c.b === 1 ? { b: 1 as const } : {}),
+    ...(c.r === 1 ? { r: 1 as const } : {}),
   }
 }
 

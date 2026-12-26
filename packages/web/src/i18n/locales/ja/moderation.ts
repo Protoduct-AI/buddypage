@@ -1,0 +1,41 @@
+// 通報と運営の止め（TK-4。クラウド版）の言葉。英語は ../en/ の同じ名前のファイル。index.ts が広げて読み込む。キーは `moderation.` で始める。
+
+export const moderationJa = {
+  'moderation.report': '通報する',
+  'moderation.reportTitle': 'この公開を通報する',
+  'moderation.reportLead':
+    'サービスの運営に知らせます。ログインは要りません。通報だけで公開は止まらず、運営が確かめてから決めます。',
+  'moderation.reason': '理由',
+  'moderation.note': '書き添え（任意。1000字まで）',
+  'moderation.noteHelp': 'あなたの名前や連絡先は書かないでください。運営からの返事はありません。',
+  'moderation.send': '送る',
+  'moderation.sending': '送っています',
+  'moderation.cancel': 'やめる',
+  'moderation.sent': '通報を受け付けました。ありがとうございます。',
+  'moderation.limited': '短い間に送りすぎています。しばらくしてから、もう一度。',
+  'moderation.failed': '送れませんでした。少し後で、もう一度。',
+  'moderation.chooseReason': '理由を選んでください。',
+  'moderation.reason.spam': '迷惑・宣伝',
+  'moderation.reason.phishing': 'なりすまし・詐欺',
+  'moderation.reason.malware': '悪意のあるコード',
+  'moderation.reason.sexual': '性的な内容',
+  'moderation.reason.violence': '暴力・危険',
+  'moderation.reason.harassment': '嫌がらせ',
+  'moderation.reason.illegal': '違法なもの',
+  'moderation.reason.copyright': '著作権の侵害',
+  'moderation.reason.other': 'そのほか',
+  'moderation.heldTitle': 'この公開は止まっています',
+  'moderation.heldBody': 'サービスの運営の判断で、このリンクは止まっています。共有した人に聞いてください。',
+  'moderation.review':
+    '運営の確認用に開いています。運営の止めを見ずに表示しています。この画面を人に渡さないでください。',
+  'moderation.sharingHeld':
+    'サービスの運営が、この共有と公開を止めています（理由: {reason}）。開いて書き出すことはできます。',
+  'moderation.linkHeld': '運営が止めています（理由: {reason}）',
+  'moderation.appeal': '申し立てる',
+  'moderation.appealSupport': '申し立ては、サポートに連絡してください。',
+  'moderation.suspendedTitle': 'このアカウントは、運営が止めています',
+  'moderation.suspendedBody': '理由: {reason}。いまは、このアカウントで使うことも、中身を読むこともできません。',
+  'moderation.signOut': 'ログアウト',
+  'share.error.sharing_held': 'サービスの運営が、この共有と公開を止めています',
+  'share.error.moderation_unavailable': '今は確かめられません。少し後で、もう一度',
+} as const

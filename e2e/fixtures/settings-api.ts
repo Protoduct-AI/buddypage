@@ -185,19 +185,23 @@ export async function installSettingsApi(
     members?: Member[]
     limits?: Record<string, unknown>
     billing?: Record<string, unknown>
+    /** 組織の決まりで、エージェントを切る（TA-1 の知らせ）。 */
+    agentsOff?: boolean
+    /** つないだエージェントの一覧（既定は sampleGrants）。 */
+    grants?: ReturnType<typeof sampleGrants>
   } = {},
 ) {
   const admin = start.admin ?? true
   const store = {
     keys: start.keys ?? sampleKeys(),
-    grants: sampleGrants(),
+    grants: start.grants ?? sampleGrants(),
     members: start.members ?? sampleMembers(),
     sharing: true,
     /** 管理者の設定（TC-3）。外部共有は `sharing`。 */
     settings: {
       publicLinks: true,
       pages: true,
-      agents: true,
+      agents: !start.agentsOff,
       invitePolicy: 'admins' as 'admins' | 'members',
       inviteDomains: [] as string[],
       reportContact: null as string | null,
@@ -219,6 +223,10 @@ export async function installSettingsApi(
     const url = new URL(request.url())
     // 画面が描く前に読む設定（ログインの提供元。web/src/lib/login.ts）は、本物の Worker に聞く（直し H）。
     if (url.pathname === '/api/config') return route.continue()
+    // 開いた印（左のメニューの「最近使ったもの」）。本物は 204（routes/artifacts.ts）。
+    if (route.request().method() === 'PUT' && /^\/api\/artifacts\/[^/]+\/opened$/.test(url.pathname)) {
+      return route.fulfill({ status: 204 })
+    }
     const method = request.method()
     const body = request.postData() ? request.postDataJSON() : undefined
     store.calls.push({ method, path: url.pathname + url.search, body })
@@ -238,6 +246,8 @@ export async function installSettingsApi(
         undeliverable: false,
       })
     }
+    // 画面の言語をメールの言語として伝える（TI-5。web/src/lib/mail-locale.ts）。受けるだけ。
+    if (path === '/api/notifications/mail' && route.request().method() === 'PUT') return json(route, { ok: true })
     if (path === '/api/me') {
       return json(route, {
         user: { id: 'u-me', name: 'うめ', email: 'ume@mihon.example', avatarUrl: null },

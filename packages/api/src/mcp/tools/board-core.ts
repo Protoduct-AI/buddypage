@@ -48,10 +48,11 @@ import {
   requestMarkOf,
 } from '../../lib/idempotency'
 import { APPROVAL_PREVIEW_MAX_CHARS, type IdemBinding, requestContentApproval } from '../../routes/approvals'
-import { defaultOrgIdIn, insertArtifactStatement } from '../../routes/artifacts'
+import { defaultOrgIdIn, entryRecheck, insertArtifactStatement } from '../../routes/artifacts'
+import { entryDecision } from '../../lib/projects'
 import { checkLimits, limitProblem } from '../../lib/limits'
 import type { Person } from '../../types'
-import { MAINTENANCE, type ToolOutcome, denied, fail, isWriteFrozen, notFound, ok } from '../tool'
+import { MAINTENANCE, type ToolOutcome, denied, fail, isWriteFrozen, notFound, ok, deniedEntry } from '../tool'
 import { boardThreadPlace } from '@app/board'
 import { boardPlaceOut } from './comments-core'
 import {
@@ -583,6 +584,8 @@ async function askForBoardEdit(
 
 export interface BoardCreateInput {
   title?: string | undefined
+  /** 題の左のアイコン（`@app/board` の BOARD_ICON_NAMES の名前）。題が要る */
+  titleIcon?: string | undefined
   layout?: Record<string, unknown> | undefined
   units?: Record<string, unknown>[] | undefined
   orgId?: string | undefined
@@ -639,13 +642,17 @@ export async function createBoardContent(
     if (err instanceof InputError) return fail(err.status, err.body)
     throw err
   }
+  const titleIcon = input.titleIcon
   const create = {
     ...(title !== '' ? { title } : {}),
+    ...(titleIcon !== undefined ? { titleIcon } : {}),
     ...(input.layout !== undefined ? { layout: input.layout } : {}),
     units,
   }
+  // 題のアイコンだけでも、ボードに題を置く（アイコンは題の文字の左に描く）。
+  const writes = units.length > 0 || titleIcon !== undefined
   // 中身を先に確かめる（上限・形の誤りで、空のボードだけが残らないように）。部屋も、置くときにもう1度確かめる。
-  if (units.length > 0) {
+  if (writes) {
     try {
       checkBoardRequest(create)
     } catch (e) {
@@ -665,7 +672,7 @@ export async function createBoardContent(
   // 権限の判定（組織の「作る」。券の範囲 `artifacts:write` もここで見る）と、フォルダの確かめを、同じ1回で読む。
   const { facts, extras } = await collectFacts(
     ctx.db,
-    { principals: [person], orgIds: [orgId] },
+    { principals: [person], orgIds: [orgId], folderIds: folderId === null ? [] : [folderId] },
     ctx.db
       .select({ id: folders.id, orgId: folders.orgId })
       .from(folders)
@@ -684,6 +691,9 @@ export async function createBoardContent(
       ),
     )
   if (folderId !== null && extras[0][0]?.orgId !== orgId) return folderMissing()
+  // 共有のプロジェクトの中に作るなら、そのプロジェクトの決まり（SPEC_projects 5.3、7章。道具からは人の承認が要る）。
+  const entry = entryDecision(facts, person, folderId, null, now, ctx.placementProjectId ?? null)
+  if (entry && !entry.decision.ok) return deniedEntry(entry.decision, folderMissing)
 
   // ボードの行（と監査の行）。冪等キーがあれば、D1 の冪等の部品で守る。中身（部屋）は、同じキーの部屋の印で守る。
   // 上限（TC-4）。数えて足すのは、書く文（insertArtifactStatement）の中で。
@@ -692,7 +702,10 @@ export async function createBoardContent(
   const key = input.idempotency_key
   const created = await idempotentCore<ToolOutcome>(
     { db: ctx.db, person, key },
-    { operation: 'POST /api/boards', payload: { title, layout: input.layout ?? null, units, orgId, folderId } },
+    {
+      operation: 'POST /api/boards',
+      payload: { title, titleIcon: titleIcon ?? null, layout: input.layout ?? null, units, orgId, folderId },
+    },
     async (idem) => {
       const id = crypto.randomUUID()
       const answer = { id, url: artifactUrl(ctx.origin, 'board', id), title }
@@ -710,6 +723,7 @@ export async function createBoardContent(
           updatedAt: now,
           createdBy: actorOf(person),
           limits: allowance.limits,
+          folderShape: entry?.shape ?? null,
         }),
         auditWhenStatement(
           ctx.db,
@@ -732,6 +746,8 @@ export async function createBoardContent(
         // 同時に作った分で、上限に当たった（TC-4）。
         const hit = await limitProblem(ctx.db, orgId, allowance.limits, { artifact: 'board' })
         if (hit) return refuse(API_STATUS.forbidden, hit)
+        const again = await entryRecheck(ctx.db, person, folderId, null, ctx.placementProjectId ?? null)
+        if (again) return deniedEntry(again, folderMissing)
         return folderId !== null ? folderMissing() : notFound()
       }
       return ok(answer)
@@ -753,7 +769,7 @@ export async function createBoardContent(
   const read = await readRoom(ctx.env, row.id, { userId: person.userId, kind: 'board' })
   if (!read.ok) return fillFailed((read.status === 404 ? notFound() : ROOM_UNAVAILABLE()) as never, made)
   const base = { ...made, title: row.title, version: read.rev, ...(replayedRow ? { replayed: true } : {}) }
-  if (units.length === 0) return ok({ ...base, units: [] })
+  if (!writes) return ok({ ...base, units: [] })
   // 中身の書き込みも、board_edit と同じ判定（content.edit。公開共有中は承認）を通す。作ったばかりのボードはふつう公開
   // 共有ではないが、同じキーの送り直しの間に、持ち主が公開リンクを作っていることがある。
   const idem = key === undefined ? null : await roomMark(person, `board_create ${row.id}`, key, { create })

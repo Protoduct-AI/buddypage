@@ -23,7 +23,8 @@ import { publicTree } from '../doc/read/public'
 import { withVersionDoc } from '../doc/read/form'
 import { readDocContent } from '../doc/read/tabs'
 import { readPage } from '../page/content'
-import { type PublicSheetBook, type PublicSlide, publicSheet, publicSlides } from './public'
+import { type PublicSheetBook, type PublicSlide, publicSheet, publicSlidesContent } from './public'
+import type { Theme } from '@app/slides'
 
 /** 版の写しの形（公開リンクの READABLE_FORMAT と同じ決め）。 */
 export const VERSION_VIEW_FORMAT = /^yjs-update-v1(;|$)/
@@ -50,6 +51,9 @@ export interface BoardVersionContent {
 export interface SlidesVersionContent {
   type: 'slides'
   slides: PublicSlide[]
+  /** テーマ（既定と違うキー）と共通の CSS（TG-2）。 */
+  theme: Partial<Theme>
+  css: string
   skipped: 0
 }
 
@@ -91,7 +95,12 @@ export const VERSION_READERS: Partial<Record<string, VersionReader>> = {
       }
     }),
   board: (bytes) => ({ type: 'board', elements: publicBoard(bytes), skipped: 0 }),
-  slides: (bytes) => ({ type: 'slides', slides: withVersionDoc(bytes, (doc) => publicSlides(doc)), skipped: 0 }),
+  slides: (bytes) => ({
+    type: 'slides',
+    // TJ-10: 版 5 では、型のスライドの版も HTML へ移し替えて返す（公開リンクと同じ読み方）。
+    ...withVersionDoc(bytes, publicSlidesContent),
+    skipped: 0,
+  }),
   sheet: (bytes) => ({ type: 'sheet', book: withVersionDoc(bytes, (doc) => publicSheet(doc)), skipped: 0 }),
   page: (bytes) => ({ type: 'page', ...withVersionDoc(bytes, (doc) => readPage(doc)), skipped: 0 }),
 }

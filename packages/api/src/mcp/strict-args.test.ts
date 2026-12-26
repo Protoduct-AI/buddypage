@@ -10,7 +10,7 @@
 // - 断りの文と `fields` に、送られた値は出ない。項目の名前は、英数字と `_` だけ（ほかは `?`）、40 字まで。
 // - `get_guide` に「知らない引数は断る」。
 // - HTTP の文書・ボード・スライドを作る・直す経路と、コメントの書き込みの経路も、同じ断り（`unknown_field`、422）。
-import { describe, expect, mock, test } from 'bun:test'
+import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { DOC_RULES } from '@app/shared'
 import { sql } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -28,6 +28,7 @@ import { createSlidesRoutes } from '../routes/slides'
 import { mintKey } from '../test/api-key-kit'
 import { makeRoomNamespace } from '../test/doc-kit'
 import { makeR2 } from '../test/harness'
+import { closeHtmlGate, HTML_TUNING, openHtmlGate } from '../test/html-gate'
 import { ORIGIN, makeMcpWorld } from '../test/mcp-kit'
 import { unknownFieldPaths, unknownTopFields } from '../lib/unknown-fields'
 import type { AppEnv, Person, SessionPerson } from '../types'
@@ -58,7 +59,12 @@ const PNG = (() => {
   return Buffer.from(out).toString('base64')
 })()
 
+// HTML のスライド・テーマ・CSS の形も確かめるので、部屋（版 4）と本体の門を開ける（M2）。本番の設定で断ることは
+// slides-html-tools.test.ts の「production settings」で見る。
+afterEach(closeHtmlGate)
+
 async function setup() {
+  openHtmlGate()
   // 道具が動いた回数を数える（断った呼び出しで、道具が動かないことを確かめる）。
   const runs = new Map<string, number>()
   // biome-ignore lint/suspicious/noExplicitAny: 道具ごとに入力の型が違う
@@ -82,7 +88,7 @@ async function setup() {
   for (const id of [board, deck, sheet, page]) {
     await seedShare(w.db, { artifactId: id, userId: cast.commenter, role: 'commenter', createdBy: cast.owner })
   }
-  const rooms = makeRoomNamespace(Room, w.db, { docRulesTarget: EDITOR })
+  const rooms = makeRoomNamespace(Room, w.db, { docRulesTarget: EDITOR, ...HTML_TUNING })
   const r2 = makeR2()
   snapshotIo.db = () => w.db
   snapshotIo.bucket = () => r2 as unknown as SnapshotBucket
@@ -92,6 +98,8 @@ async function setup() {
     PUBLIC_ORIGIN: ORIGIN,
     WRITE_FREEZE: '0',
     RL_WRITE: { limit: async () => ({ success: true }) },
+    // T6: プロジェクトの3つの道具も、表で確かめる（off で一覧から外れることは entrance.test.ts で見る）。
+    PROJECTS_MODE: 'on',
   }
   w.setEnv(env)
 
@@ -184,6 +192,7 @@ async function setup() {
   const boardVersion = async () => (await tool('board_read', { id: board })).data?.version as number
   const deckRead = async () => (await tool('slides_read', { id: deck })).data as Loose
   const slideIds = async () => ((await deckRead()).slides as Loose[]).map((s) => String(s.id))
+  const htmlSlide = async () => String(((await deckRead()).slides as Loose[]).find((s) => s.layout === 'html')?.id)
   const sheetVersion = async () => (await tool('sheet_read', { id: sheet, values: 'formulas' })).data?.version as number
   const pageRead = async () => (await tool('page_read', { id: page })).data as Loose
 
@@ -206,6 +215,7 @@ async function setup() {
     boardVersion,
     deckRead,
     slideIds,
+    htmlSlide,
     sheetVersion,
     page,
     pageRead,
@@ -243,6 +253,7 @@ async function seed(s: S) {
     ops: [
       { op: 'add_slide', layout: 'title', slots: { title: 'Plan' } },
       { op: 'add_slide', layout: 'content', slots: { title: 'Goals', body: '- one' } },
+      { op: 'add_slide', layout: 'html', html: '<h1>Hi there</h1>' },
     ],
   })
   expect(deck.error).toBeNull()
@@ -445,6 +456,12 @@ const CASES: Case[] = [
     at: [[]],
   },
   {
+    tool: 'upload_file',
+    label: 'upload_file',
+    args: async (s) => ({ artifact: s.cast.doc, name: 'b.png', data: PNG }),
+    at: [[]],
+  },
+  {
     tool: 'restore_version',
     label: 'restore_version',
     args: async (s, seeded) => ({ id: s.cast.doc, version: seeded.versionNo }),
@@ -523,10 +540,15 @@ const CASES: Case[] = [
     label: 'slides_create',
     args: async (s) => ({
       title: '新しい発表',
-      slides: [{ layout: 'content', slots: { title: 'A', body: 'b' } }],
+      slides: [
+        { layout: 'content', slots: { title: 'A', body: 'b' }, notes: 'Say hi', chapter: 'Intro' },
+        { layout: 'html', html: '<h1>B</h1>', notes: 'Say bye' },
+      ],
+      theme: { colors: { bg: '#ffffff', text: '#111111', muted: '#555555', accent: '#1d4ed8', onAccent: '#ffffff' } },
+      css: 'h1 { margin: 0; }',
       orgId: s.cast.orgId,
     }),
-    at: [[], ['slides', 0], ['slides', 0, 'slots']],
+    at: [[], ['slides', 0], ['slides', 0, 'slots'], ['slides', 1], ['theme'], ['theme', 'colors']],
   },
   { tool: 'slides_read', label: 'slides_read', args: async (s) => ({ id: s.deck }), at: [[]] },
   {
@@ -536,7 +558,7 @@ const CASES: Case[] = [
     args: async (s) => ({
       id: s.deck,
       base_version: (await s.deckRead()).version,
-      ops: [{ op: 'add_slide', after: null, layout: 'section', slots: { title: 'Part' } }],
+      ops: [{ op: 'add_slide', after: null, layout: 'section', slots: { title: 'Part' }, notes: 'n', chapter: 'Part' }],
     }),
     at: [[], ['ops', 0], ['ops', 0, 'slots']],
   },
@@ -548,6 +570,28 @@ const CASES: Case[] = [
       id: s.deck,
       base_version: (await s.deckRead()).version,
       ops: [{ op: 'set_slot', slide: (await s.slideIds())[0], slot: 'title', markdown: 'New' }],
+    }),
+    at: [['ops', 0]],
+  },
+  {
+    tool: 'slides_edit',
+    label: 'slides_edit set_notes',
+    op: 'set_notes',
+    args: async (s) => ({
+      id: s.deck,
+      base_version: (await s.deckRead()).version,
+      ops: [{ op: 'set_notes', slide: (await s.slideIds())[0], markdown: 'Talk about **this**' }],
+    }),
+    at: [['ops', 0]],
+  },
+  {
+    tool: 'slides_edit',
+    label: 'slides_edit set_chapter',
+    op: 'set_chapter',
+    args: async (s) => ({
+      id: s.deck,
+      base_version: (await s.deckRead()).version,
+      ops: [{ op: 'set_chapter', slide: (await s.slideIds())[0], title: 'Part 1' }],
     }),
     at: [['ops', 0]],
   },
@@ -584,6 +628,59 @@ const CASES: Case[] = [
       id: s.deck,
       base_version: (await s.deckRead()).version,
       ops: [{ op: 'duplicate_slide', slide: (await s.slideIds())[0] }],
+    }),
+    at: [['ops', 0]],
+  },
+  {
+    tool: 'slides_edit',
+    label: 'slides_edit set_html',
+    op: 'set_html',
+    args: async (s) => ({
+      id: s.deck,
+      base_version: (await s.deckRead()).version,
+      ops: [{ op: 'set_html', slide: await s.htmlSlide(), html: '<h1>Hi there</h1>' }],
+    }),
+    at: [['ops', 0]],
+  },
+  {
+    tool: 'slides_edit',
+    label: 'slides_edit replace_html',
+    op: 'replace_html',
+    args: async (s) => ({
+      id: s.deck,
+      base_version: (await s.deckRead()).version,
+      ops: [{ op: 'replace_html', slide: await s.htmlSlide(), find: 'there', replace: 'there' }],
+    }),
+    at: [['ops', 0]],
+  },
+  {
+    tool: 'slides_edit',
+    label: 'slides_edit set_theme',
+    op: 'set_theme',
+    args: async (s) => ({
+      id: s.deck,
+      base_version: (await s.deckRead()).version,
+      ops: [
+        {
+          op: 'set_theme',
+          theme: { fonts: { heading: 'mono', body: 'sans', weight: 800, scale: 'large' }, radius: 'soft' },
+        },
+      ],
+    }),
+    at: [
+      ['ops', 0],
+      ['ops', 0, 'theme'],
+      ['ops', 0, 'theme', 'fonts'],
+    ],
+  },
+  {
+    tool: 'slides_edit',
+    label: 'slides_edit set_css',
+    op: 'set_css',
+    args: async (s) => ({
+      id: s.deck,
+      base_version: (await s.deckRead()).version,
+      ops: [{ op: 'set_css', css: 'p { margin: 0; }' }],
     }),
     at: [['ops', 0]],
   },
@@ -707,6 +804,29 @@ const CASES: Case[] = [
     tool: 'find_people',
     label: 'find_people',
     args: async (s) => ({ id: s.cast.doc, query: '', in: 'body' }),
+    at: [[]],
+  },
+  {
+    tool: 'set_star',
+    label: 'set_star',
+    args: async (s) => ({ id: s.cast.doc, starred: true }),
+    at: [[]],
+  },
+  // T6（SPEC_projects v12 の 7章）。表は PROJECTS_MODE=on で回す（off では、この3つは一覧に無い）。
+  { tool: 'list_projects', label: 'list_projects', args: async (s) => ({ orgId: s.cast.orgId }), at: [[]] },
+  {
+    tool: 'project_create',
+    label: 'project_create',
+    args: async (s) => ({ orgId: s.cast.orgId, name: '新しいプロジェクト' }),
+    at: [[]],
+  },
+  {
+    tool: 'move_artifact',
+    label: 'move_artifact',
+    args: async (s) => {
+      const read = await s.tool('get_artifact', { id: s.cast.doc })
+      return { id: s.cast.doc, metaRev: (read.data as Loose).metaRev, folderId: null }
+    },
     at: [[]],
   },
 ]

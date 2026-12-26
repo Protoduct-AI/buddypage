@@ -88,6 +88,18 @@ test('keyboard opens, writes, and closes the whole-artifact comment panel', asyn
   await page.keyboard.press('Enter')
   const panel = page.getByRole('complementary', { name: 'コメント' })
   await expect(panel.getByRole('heading')).toBeFocused()
+  // 見出しの焦点の輪は見え、丸みは焦点の輪の丸み（見た目 C で 8px。ボタンの 999px にしない。2026-12-07）。
+  const ring = await panel.getByRole('heading').evaluate((el) => {
+    const s = getComputedStyle(el)
+    return {
+      visible: el.matches(':focus-visible'),
+      shadow: s.boxShadow,
+      radius: Number.parseFloat(s.borderTopLeftRadius),
+    }
+  })
+  expect(ring.visible).toBe(true)
+  expect(ring.shadow).not.toBe('none')
+  expect(ring.radius).toBeLessThanOrEqual(8)
   await expect(panel).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   await expect(panel.getByText('コメントはまだありません。')).toBeVisible()
   await page.keyboard.press('Tab')

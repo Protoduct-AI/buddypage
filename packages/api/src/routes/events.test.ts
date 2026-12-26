@@ -10,11 +10,32 @@ const eventPath = (id: string, query = '') => `/api/artifacts/${id}/events${quer
 const past = () => Date.now() - ALL_EVENTS_SETTLE_MS - 1000
 
 const readMatrix = {
-  owner: 200, editor: 200, commenter: 404, viewer: 404, admin: 404, orgOwner: 404,
-  member: 404, outsider: 404, guestEditor: 200, guestCommenter: 404, guestViewer: 404,
-  guestNoShare: 404, removed: 404, inactive: 403,
-  keyCommenter: 404, keyEditor: 200, keyViewer: 404, keyMember: 404, keyReadOnly: 404, keyRevoked: 401, keyExpired: 401,
-  oauthCommenter: 404, oauthEditor: 200, oauthViewer: 404, oauthReadOnly: 404, oauthRevoked: 401,
+  owner: 200,
+  editor: 200,
+  commenter: 404,
+  viewer: 404,
+  admin: 404,
+  orgOwner: 404,
+  member: 404,
+  outsider: 404,
+  guestEditor: 200,
+  guestCommenter: 404,
+  guestViewer: 404,
+  guestNoShare: 404,
+  removed: 404,
+  inactive: 403,
+  keyCommenter: 404,
+  keyEditor: 200,
+  keyViewer: 404,
+  keyMember: 404,
+  keyReadOnly: 404,
+  keyRevoked: 401,
+  keyExpired: 401,
+  oauthCommenter: 404,
+  oauthEditor: 200,
+  oauthViewer: 404,
+  oauthReadOnly: 404,
+  oauthRevoked: 401,
 } as const
 
 test('the document and cross-document feeds both apply the event permission for each role and credential', async () => {
@@ -22,9 +43,30 @@ test('the document and cross-document feeds both apply the event permission for 
   const foreignDoc = await seedArtifact(db, { orgId: cast.otherOrgId, ownerId: cast.outsider })
   const now = past()
   await db.insert(events).values([
-    { artifactId: cast.doc, seq: 1, type: 'thread.created', payload: { sentinel: 'visible' }, ...SYSTEM_ACTOR, createdAt: now },
-    { artifactId: foreignDoc, seq: 1, type: 'thread.created', payload: { sentinel: 'foreign' }, ...SYSTEM_ACTOR, createdAt: now },
-    { artifactId: cast.trashed, seq: 1, type: 'thread.created', payload: { sentinel: 'trashed' }, ...SYSTEM_ACTOR, createdAt: now },
+    {
+      artifactId: cast.doc,
+      seq: 1,
+      type: 'thread.created',
+      payload: { sentinel: 'visible' },
+      ...SYSTEM_ACTOR,
+      createdAt: now,
+    },
+    {
+      artifactId: foreignDoc,
+      seq: 1,
+      type: 'thread.created',
+      payload: { sentinel: 'foreign' },
+      ...SYSTEM_ACTOR,
+      createdAt: now,
+    },
+    {
+      artifactId: cast.trashed,
+      seq: 1,
+      type: 'thread.created',
+      payload: { sentinel: 'trashed' },
+      ...SYSTEM_ACTOR,
+      createdAt: now,
+    },
   ])
   for (const [who, status] of Object.entries(readMatrix)) {
     const actor = as(people[who])
@@ -65,19 +107,30 @@ test('one-artifact feed walks the sequence without missing or repeating a commit
     if (!page.more) break
   }
   expect(walked).toEqual(Array.from({ length: 31 }, (_, index) => index + 1))
-  expect(await json(await owner.get(eventPath(cast.doc, `?after=${after}`)))).toEqual({ events: [], next: 31, more: false })
+  expect(await json(await owner.get(eventPath(cast.doc, `?after=${after}`)))).toEqual({
+    events: [],
+    next: 31,
+    more: false,
+  })
 })
 
 test('global cursor breaks ties by artifact and seq, then resumes with fresh access checks', async () => {
   const { as, cast, db, people } = await makeWorld()
   const firstDoc = await seedArtifact(db, { id: 'a-test', orgId: cast.orgId, ownerId: cast.owner })
   const secondDoc = await seedArtifact(db, { id: 'b-test', orgId: cast.orgId, ownerId: cast.owner })
-  const share = await seedShare(db, { artifactId: secondDoc, userId: cast.editor, role: 'editor', createdBy: cast.owner })
+  const share = await seedShare(db, {
+    artifactId: secondDoc,
+    userId: cast.editor,
+    role: 'editor',
+    createdBy: cast.owner,
+  })
   await seedShare(db, { artifactId: firstDoc, userId: cast.editor, role: 'editor', createdBy: cast.owner })
   const now = past()
   for (const artifactId of [secondDoc, firstDoc]) {
     for (const seq of [2, 1]) {
-      await db.insert(events).values({ artifactId, seq, type: 'version.created', payload: {}, ...SYSTEM_ACTOR, createdAt: now })
+      await db
+        .insert(events)
+        .values({ artifactId, seq, type: 'version.created', payload: {}, ...SYSTEM_ACTOR, createdAt: now })
     }
   }
   const editor = as(people.editor)
@@ -85,10 +138,17 @@ test('global cursor breaks ties by artifact and seq, then resumes with fresh acc
   const two = await json(await editor.get(`/api/events?limit=2&cursor=${one.next}`))
   expect(one.events.map((e) => [e.artifactId, e.seq])).toEqual([[firstDoc, 1]])
   expect(one.more).toBe(true)
-  expect(two.events.map((e) => [e.artifactId, e.seq])).toEqual([[firstDoc, 2], [secondDoc, 1]])
+  expect(two.events.map((e) => [e.artifactId, e.seq])).toEqual([
+    [firstDoc, 2],
+    [secondDoc, 1],
+  ])
   expect(two.more).toBe(true)
   await db.update(shares).set({ revokedAt: Date.now() }).where(eq(shares.id, share))
-  expect(await json(await editor.get(`/api/events?cursor=${two.next}`))).toEqual({ events: [], next: two.next, more: false })
+  expect(await json(await editor.get(`/api/events?cursor=${two.next}`))).toEqual({
+    events: [],
+    next: two.next,
+    more: false,
+  })
   expect((await editor.get(eventPath(secondDoc))).status).toBe(404)
   await db.update(artifacts).set({ deletedAt: Date.now(), deletedBy: cast.owner }).where(eq(artifacts.id, firstDoc))
   expect((await editor.get(eventPath(firstDoc))).status).toBe(404)

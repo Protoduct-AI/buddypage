@@ -11,6 +11,7 @@ import type { mock as bunMock } from 'bun:test'
 import { primaryDb } from '../db/client'
 import { appendEvent } from '../db/comments'
 import { type McpEntranceOptions, createMcpEntrance } from '../mcp/server'
+import type { McpTarget } from '../oauth/provider'
 import type { ToolDefinition } from '../mcp/tool'
 import { unframe } from '../mcp/untrusted'
 import type { ApiKeyScope } from '@app/shared'
@@ -68,6 +69,8 @@ export interface McpWorldOptions {
   eventsWait?: McpEntranceOptions['eventsWait']
   /** `get_events` の「全部」の待ち幅（既定は本物の値）。 */
   settleMs?: number
+  /** `PUT /mcp/upload` の先（TD-6。既定は本物の mcp/upload.ts。テストはハッシュの作りなどを差し替える）。 */
+  upload?: McpTarget
 }
 
 export async function makeMcpWorld(mockModule: MockModule, options: McpWorldOptions = {}) {
@@ -90,7 +93,10 @@ export async function makeMcpWorld(mockModule: MockModule, options: McpWorldOpti
     eventsWait: options.eventsWait,
     settleMs: options.settleMs,
   })
-  const worker = world.provider.createWithOAuth({ mcp: entrance })({
+  const worker = world.provider.createWithOAuth({
+    mcp: entrance,
+    ...(options.upload ? { upload: options.upload } : {}),
+  })({
     fetch: async () => new Response('the app should not answer /mcp', { status: 418 }),
   })
 

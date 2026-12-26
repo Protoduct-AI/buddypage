@@ -28,7 +28,7 @@ import { primaryOnly } from '../db/client'
 import { sha256Hex } from '../db/hash'
 import { orgModeFor } from '../db/ensure-user'
 import type { AppEnv, LoginProvider, PersonResult } from '../types'
-import { CONSENT_TTL_MS, DEFAULT_REQUESTED_SCOPES, GRANTABLE_SCOPES, SCOPE_READ } from './constants'
+import { CONSENT_TTL_MS, DEFAULT_REQUESTED_SCOPES, GRANTABLE_SCOPES, SCOPE_OFFLINE, SCOPE_READ } from './constants'
 import {
   CONSENT_DATA_ELEMENT_ID,
   type ConsentErrorCode,
@@ -61,6 +61,7 @@ const STATUS: Record<ConsentErrorCode, 400 | 403 | 429 | 503> = {
   maintenance: 503,
   rate_limited: 429,
   signup_closed: 403,
+  signup_limited: 429,
   deletion_pending: 403,
   terms_required: 403,
 }
@@ -84,6 +85,7 @@ async function page(c: Context<AppEnv>, view: ConsentView, status: number, extra
   const headers = new Headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
   // 保守の間は、本体の書き込み止めと同じ `Retry-After`。
   if (view.kind === 'error' && view.code === 'maintenance') headers.set('Retry-After', '300')
+  if (view.kind === 'error' && view.code === 'signup_limited') headers.set('Retry-After', '3600')
   for (const cookie of extra?.getSetCookie() ?? []) headers.append('Set-Cookie', cookie)
   return new Response(body, { status, headers })
 }
@@ -122,6 +124,20 @@ function bindingCookie(headers: Headers): { name: string; value: string } | null
   return { name: first.slice(0, eq), value: first.slice(eq + 1) }
 }
 
+/** クライアントが、更新の方式（refresh_token）を名乗っているか（登録か、client_id の説明の文書で）。 */
+async function refreshCapable(
+  api: { lookupClient(clientId: string): Promise<{ grantTypes?: string[] } | null> },
+  clientId: string,
+): Promise<boolean> {
+  // 調べられない（client_id の文書が取れないなど）ときは、足さないだけにする（画面は今までどおり出す）。
+  try {
+    const client = await api.lookupClient(clientId)
+    return client?.grantTypes?.includes('refresh_token') ?? false
+  } catch {
+    return false
+  }
+}
+
 export function createOAuthPages(options: OAuthPagesOptions = {}): Hono<AppEnv> {
   const currentPerson = options.currentPerson ?? realCurrentPerson
   const now = options.now ?? (() => Date.now())
@@ -134,6 +150,7 @@ export function createOAuthPages(options: OAuthPagesOptions = {}): Hono<AppEnv> 
     if (!checked.ok) {
       if (checked.reason === 'maintenance') return { refusal: await errorPage(c, 'maintenance') }
       if (checked.reason === 'not_admitted') return { refusal: await errorPage(c, 'signup_closed') }
+      if (checked.reason === 'signup_limited') return { refusal: await errorPage(c, 'signup_limited') }
       // 退会の猶予の間（TK-5）。ログインの画面へ返すと、提供元ではログインしたままなので、行き来が続く。
       if (checked.reason === 'deletion_pending') return { refusal: await errorPage(c, 'deletion_pending') }
       if (checked.reason === 'unavailable') {
@@ -179,6 +196,14 @@ export function createOAuthPages(options: OAuthPagesOptions = {}): Hono<AppEnv> 
       const shown = GRANTABLE_SCOPES.filter((s) => requested.includes(s))
       if (shown.length === 0) {
         return c.redirect(authorizationErrorRedirect(request, 'invalid_scope', 'No supported scope requested'), 302)
+      }
+      // 「離れている間も使う」（offline_access）を頼まないクライアントにも、更新の方式（refresh_token）を名乗って
+      // いれば、画面で選べるようにする。ChatGPT は資源の説明（RFC 9728）の scopes_supported をそのまま頼み、
+      // ライブラリはそこから offline_access を外す（資源の要件ではないため）。頼まれないと更新券が出ず、1時間で
+      // 切れて、つなぎ直しになる。印は外せる（外せば、今までと同じ）。足すのは、扱える範囲を1つ以上頼んだときだけ
+      // （何も頼まないクライアントは読む権限だけ、扱えない範囲だけなら、今までどおり断る）。
+      if (details.scope.length > 0 && !shown.includes(SCOPE_OFFLINE) && (await refreshCapable(api, request.clientId))) {
+        shown.push(SCOPE_OFFLINE)
       }
       // 読む権限は外せない（`/mcp` は、読む権限の無い券を通さない）。頼まれていなければ、足して見せる。
       if (!shown.includes(SCOPE_READ)) shown.unshift(SCOPE_READ)

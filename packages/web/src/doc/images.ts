@@ -10,6 +10,7 @@
 import { t } from '@/i18n'
 import { limitTextOf } from '@/lib/limit-text'
 import { ApiError, api } from '@/lib/api'
+import { settleRoom } from '@/lib/room-settle'
 
 /** サーバーの上限と同じ（packages/api/src/lib/attachments.ts の ATTACHMENT_MAX_BYTES）。 */
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024
@@ -196,6 +197,8 @@ const removeProblemOf = (err: unknown): RemoveProblem => {
 /** 1つ取り消す。失敗は `ImageRemoveError`。 */
 export async function removeImage(artifactId: string, id: string): Promise<void> {
   if (!ID.test(id)) throw new ImageRemoveError('gone')
+  // TY-1 の S4: サーバーは、今の中身が指す画像かを部屋に聞く。送り切って、部屋が受け取るのを待ってから（上限 3 秒）。
+  await settleRoom(artifactId)
   try {
     await api.delete(`${base(artifactId)}/${id}`)
   } catch (err) {
@@ -206,6 +209,8 @@ export async function removeImage(artifactId: string, id: string): Promise<void>
 /** 使っていない画像を、まとめて取り消す（サーバーは1回に決まった数まで。残りがあれば続けて呼ぶ）。 */
 export async function cleanupImages(artifactId: string): Promise<{ removed: number }> {
   let removed = 0
+  // TY-1 の S4: 使っていないかは、部屋の今の中身で決まる。送り切って、部屋が受け取るのを待ってから（上限 3 秒）。
+  await settleRoom(artifactId)
   // 残りがある限り続ける。進まなくなったら止める（ほかの人が同時に使い始めたなど）。
   for (let round = 0; round < 20; round++) {
     let answer: { removed: string[]; remaining: number }

@@ -64,6 +64,12 @@ type ReplayAccess =
   | { orgId: string; action: OrgAction }
   | { artifactId: string; action: ArtifactAction | 'trash-or-restore' }
 
+/**
+ * 名前を替えた操作の、前の名前（覚えた答えの中に、替える前の名前が残っている。覚えるのは 24時間）。
+ * `artifact.pin` → `artifact.star`（SPEC_projects v03 T1。決まりは同じ）。
+ */
+const LEGACY_ARTIFACT_ACTIONS: Readonly<Record<string, ArtifactAction>> = { 'artifact.pin': 'artifact.star' }
+
 /** The response and the permission needed to disclose it are recorded together. */
 interface StoredResponse {
   body: unknown
@@ -273,7 +279,7 @@ export async function idempotentCore<R>(
           ? facts.artifacts.get(access.artifactId)?.deletedAt == null
             ? 'artifact.trash'
             : 'artifact.restore'
-          : access.action
+          : (LEGACY_ARTIFACT_ACTIONS[access.action as string] ?? access.action)
       decision = decideArtifact(facts, person, access.artifactId, action, at)
     }
     if (!decision.ok) {

@@ -20,7 +20,18 @@ import type { BatchItem, BatchResponse } from 'drizzle-orm/batch'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { API_KEY_SCOPES, ARTIFACT_ACTION_RULES, type ArtifactAction, OAUTH_SCOPES, type Scope } from '@app/shared'
-import { apiKeys, artifacts, oauthGrants, orgMembers, orgs, shares, users } from '../db/schema'
+import {
+  apiKeys,
+  artifacts,
+  folders,
+  oauthGrants,
+  orgMembers,
+  orgs,
+  projectMembers,
+  projects,
+  shares,
+  users,
+} from '../db/schema'
 import { batchAll } from '../lib/d1'
 import {
   type AccessFacts,
@@ -42,8 +53,10 @@ export interface FactsQuery {
   readonly principals: readonly Principal[]
   /** 判定する文書・ボード。 */
   readonly artifactIds?: readonly string[]
-  /** 判定する組織（文書・ボードの組織は、言わなくても入る）。 */
+  /** 判定する組織（文書・ボードの組織と、フォルダの組織は、言わなくても入る）。 */
   readonly orgIds?: readonly string[]
+  /** 判定するフォルダ（`decideFolder`）。文書・ボードの置き場のフォルダは、言わなくても入る。 */
+  readonly folderIds?: readonly string[]
 }
 
 /** 材料を集める文。この順で `assembleFacts` に渡す。 */
@@ -51,11 +64,21 @@ function factsStatements(db: DrizzleD1Database, query: FactsQuery) {
   const userIds = query.principals.map((p) => p.userId)
   const artifactIds = query.artifactIds ?? []
   const orgIds = query.orgIds ?? []
+  const folderIds = query.folderIds ?? []
   const apiKeyIds = query.principals.flatMap((p) => (p.via === 'api_key' ? [p.credentialId] : []))
   const grantIds = query.principals.flatMap((p) => (p.via === 'oauth' ? [p.credentialId] : []))
   // 文ごとに、条件を作り直す（drizzle の文は、自分の SQL のかけらを持つ）。
   const artifactOrgs = () =>
     db.select({ orgId: artifacts.orgId }).from(artifacts).where(inJsonList(artifacts.id, artifactIds))
+  // 材料に要るフォルダ: 判定するフォルダと、文書・ボードの置き場（表の名前つきの文字で書く。下の artifactRoleSql の説明）。
+  const wantedFolders = () => sql`(${inJsonList(sql`"folders"."id"`, folderIds)} OR "folders"."id" IN (
+    SELECT "artifacts"."folder_id" FROM "artifacts" WHERE ${inJsonList(sql`"artifacts"."id"`, artifactIds)}
+  ))`
+  const folderOrgs = () => sql`(SELECT "folders"."org_id" FROM "folders" WHERE ${wantedFolders()})`
+  // そのフォルダが入っているプロジェクト（いちばん上のフォルダ）。`project_id` が空の、いちばん上のフォルダは自分。
+  const wantedProjects = () =>
+    sql`(SELECT COALESCE("folders"."project_id", CASE WHEN "folders"."parent_id" IS NULL THEN "folders"."id" END)
+      FROM "folders" WHERE ${wantedFolders()})`
 
   const userRows = db
     .select({ id: users.id, isActive: users.isActive })
@@ -70,6 +93,7 @@ function factsStatements(db: DrizzleD1Database, query: FactsQuery) {
       deletedAt: artifacts.deletedAt,
       metaRev: artifacts.metaRev,
       currentVersion: artifacts.currentVersion,
+      folderId: artifacts.folderId,
     })
     .from(artifacts)
     .where(inJsonList(artifacts.id, artifactIds))
@@ -81,7 +105,7 @@ function factsStatements(db: DrizzleD1Database, query: FactsQuery) {
       agentsEnabled: orgFlagColumns.agentsEnabled,
     })
     .from(orgs)
-    .where(or(inJsonList(orgs.id, orgIds), sql`${orgs.id} IN ${artifactOrgs()}`))
+    .where(or(inJsonList(orgs.id, orgIds), sql`${orgs.id} IN ${artifactOrgs()}`, sql`${orgs.id} IN ${folderOrgs()}`))
   const membershipRows = db
     .select({
       orgId: orgMembers.orgId,
@@ -93,7 +117,11 @@ function factsStatements(db: DrizzleD1Database, query: FactsQuery) {
     .where(
       and(
         inJsonList(orgMembers.userId, userIds),
-        or(inJsonList(orgMembers.orgId, orgIds), sql`${orgMembers.orgId} IN ${artifactOrgs()}`),
+        or(
+          inJsonList(orgMembers.orgId, orgIds),
+          sql`${orgMembers.orgId} IN ${artifactOrgs()}`,
+          sql`${orgMembers.orgId} IN ${folderOrgs()}`,
+        ),
       ),
     )
   // 取り消していない共有。利用者あては、判定する相手の分だけ。組織あてと公開リンクは全部
@@ -144,11 +172,65 @@ function factsStatements(db: DrizzleD1Database, query: FactsQuery) {
     .from(oauthGrants)
     .where(inJsonList(oauthGrants.id, grantIds))
 
-  return [userRows, artifactRows, orgRows, membershipRows, shareRows, apiKeyRows, grantRows] as const
+  // フォルダ・プロジェクト・プロジェクトのメンバー（SPEC_projects）。2つの表の `id` などは、名前を付け直す
+  // （batch の結果は、列の名前で返る。ほかの文と同じ名前でも、文ごとなので重ならないが、読みやすさのため）。
+  const folderRows = db
+    .select({
+      id: sql<string>`"folders"."id"`.as('folder_row_id'),
+      orgId: sql<string>`"folders"."org_id"`.as('folder_org_id'),
+      parentId: sql<string | null>`"folders"."parent_id"`.as('folder_parent_id'),
+      projectId: sql<string | null>`"folders"."project_id"`.as('folder_project_id'),
+    })
+    .from(folders)
+    .where(sql`${wantedFolders()} OR "folders"."id" IN ${wantedProjects()}`)
+  // 管理の人が居るか: 外されていない `manager` で、今もその組織に居て、有効な利用者（`project.manager.appoint`）。
+  const projectRows = db
+    .select({
+      folderId: projects.folderId,
+      sharedAt: projects.sharedAt,
+      pausedAt: projects.pausedAt,
+      orgRole: sql<string | null>`"projects"."org_role"`.as('project_org_role'),
+      hasManager: sql<number>`EXISTS (
+        SELECT 1 FROM "project_members" pm
+        JOIN "folders" pf ON pf."id" = pm."project_id"
+        JOIN "org_members" om ON om."org_id" = pf."org_id" AND om."user_id" = pm."user_id" AND om."removed_at" IS NULL
+        JOIN "users" pu ON pu."id" = pm."user_id" AND pu."is_active" = 1
+        WHERE pm."project_id" = "projects"."folder_id" AND pm."role" = 'manager' AND pm."removed_at" IS NULL
+      )`.as('project_has_manager'),
+    })
+    .from(projects)
+    .where(sql`"projects"."folder_id" IN ${wantedProjects()}`)
+  const projectMemberRows = db
+    .select({
+      projectId: projectMembers.projectId,
+      userId: sql<string>`"project_members"."user_id"`.as('project_member_user_id'),
+      role: sql<string>`"project_members"."role"`.as('project_member_role'),
+      removedAt: sql<number | null>`"project_members"."removed_at"`.as('project_member_removed_at'),
+    })
+    .from(projectMembers)
+    .where(
+      and(
+        inJsonList(sql`"project_members"."user_id"`, userIds),
+        sql`"project_members"."project_id" IN ${wantedProjects()}`,
+      ),
+    )
+
+  return [
+    userRows,
+    artifactRows,
+    orgRows,
+    membershipRows,
+    shareRows,
+    apiKeyRows,
+    grantRows,
+    folderRows,
+    projectRows,
+    projectMemberRows,
+  ] as const
 }
 
 /** 材料を集める文の数。人数・個数によらず、いつも同じ。 */
-export const FACTS_STATEMENT_COUNT = 7
+export const FACTS_STATEMENT_COUNT = 10
 
 type FactsRows = BatchResponse<ReturnType<typeof factsStatements>>
 
@@ -163,7 +245,18 @@ function parseScopes(text: unknown): unknown {
 }
 
 function assembleFacts(rows: FactsRows): AccessFacts {
-  const [userRows, artifactRows, orgRows, membershipRows, shareRows, apiKeyRows, grantRows] = rows
+  const [
+    userRows,
+    artifactRows,
+    orgRows,
+    membershipRows,
+    shareRows,
+    apiKeyRows,
+    grantRows,
+    folderRows,
+    projectRows,
+    projectMemberRows,
+  ] = rows
   const credentials: CredentialFact[] = [
     ...apiKeyRows.map((k) => ({
       id: k.id,
@@ -197,6 +290,9 @@ function assembleFacts(rows: FactsRows): AccessFacts {
     memberships: membershipRows,
     shares: shareRows satisfies readonly ShareFact[],
     credentials,
+    folders: folderRows,
+    projects: projectRows.map((p) => ({ ...p, hasManager: Number(p.hasManager) === 1 })),
+    projectMembers: projectMemberRows,
   })
 }
 
@@ -292,8 +388,8 @@ export interface VisibleArtifacts {
 
 /**
  * 効いている役割を、SQL で出す（`artifacts` の表を、別名を付けずに引いている問い合わせの中で使う）。
- * **決まりは ./access.ts の `effectiveRole` と同じ**（有効な利用者、今の所属、持ち主か生きている共有。ゲストは、
- * 外部共有がオンの間の、その人あての共有だけ。ごみ箱の中は NULL）。2つが同じ答えになることを、テスト（list.test.ts）が、でたらめに作った場面で見張る。
+ * **決まりは ./access.ts の `effectiveRole` と同じ**（有効な利用者、今の所属、持ち主か生きている共有か共有のプロジェクトの
+ * 役割。ゲストは、外部共有がオンの間の、その人あての共有とプロジェクトのメンバーの役割だけ。ごみ箱の中は NULL）。2つが同じ答えになることを、テスト（list.test.ts）が、でたらめに作った場面で見張る。
  *
  * 列は、表の名前つきの文字で書いてある（`"artifacts"."id"`）。Drizzle の列（`${artifacts.id}`）を使うと、
  * SELECT の中では表の名前が外れて `"id"` になり、内側の問い合わせで別の表の `id` を指してしまう
@@ -302,8 +398,10 @@ export interface VisibleArtifacts {
  */
 export function artifactRoleSql(userId: string, now: number): SQL<string | null> {
   // m は、その文書・ボードの組織での、今の所属（外された人は、行が当たらないので NULL になる）。
-  //   メンバー以上 … 持ち主なら owner。そうでなければ、その人あて・組織の全員あての共有のいちばん強いもの。
-  //   ゲスト       … 組織の外部共有がオンの間だけ、その人あての共有のいちばん強いもの。
+  //   メンバー以上 … 持ち主なら owner。そうでなければ、その人あて・組織の全員あての共有と、共有のプロジェクトの役割の
+  //                  いちばん強いもの。
+  //   ゲスト       … 組織の外部共有がオンの間だけ、その人あての共有と、プロジェクトのメンバーの役割のいちばん強いもの。
+  // 強さは数で比べる（3 = 編集、2 = コメント、1 = 閲覧、0 = なし）。2つの数の大きいほうを、役割の言葉に戻す。
   return sql<string | null>`(CASE
     WHEN "artifacts"."deleted_at" IS NOT NULL THEN NULL
     WHEN NOT EXISTS (SELECT 1 FROM "users" WHERE "users"."id" = ${userId} AND "users"."is_active" = 1) THEN NULL
@@ -315,23 +413,59 @@ export function artifactRoleSql(userId: string, now: number): SQL<string | null>
           SELECT 1 FROM "orgs" WHERE "orgs"."id" = "artifacts"."org_id" AND "orgs"."external_sharing_enabled" = 1
         ) THEN NULL
         ELSE (
-          SELECT CASE MAX(CASE "shares"."role" WHEN 'editor' THEN 3 WHEN 'commenter' THEN 2 WHEN 'viewer' THEN 1 ELSE 0 END)
+          CASE MAX(
+            COALESCE((
+              SELECT MAX(CASE "shares"."role" WHEN 'editor' THEN 3 WHEN 'commenter' THEN 2 WHEN 'viewer' THEN 1 ELSE 0 END)
+              FROM "shares"
+              WHERE "shares"."artifact_id" = "artifacts"."id"
+                AND "shares"."revoked_at" IS NULL
+                AND ("shares"."expires_at" IS NULL OR (typeof("shares"."expires_at") IN ('integer', 'real') AND "shares"."expires_at" > ${now}))
+                AND "shares"."pinned_version" IS NULL
+                AND (
+                  ("shares"."subject_type" = 'user' AND "shares"."subject_id" = ${userId})
+                  OR ("shares"."subject_type" = 'org' AND "shares"."subject_id" = "artifacts"."org_id" AND m."role" <> 'guest')
+                )
+            ), 0),
+            ${projectRankSql(userId)}
+          )
             WHEN 3 THEN 'editor' WHEN 2 THEN 'commenter' WHEN 1 THEN 'viewer' ELSE NULL END
-          FROM "shares"
-          WHERE "shares"."artifact_id" = "artifacts"."id"
-            AND "shares"."revoked_at" IS NULL
-            AND ("shares"."expires_at" IS NULL OR (typeof("shares"."expires_at") IN ('integer', 'real') AND "shares"."expires_at" > ${now}))
-            AND "shares"."pinned_version" IS NULL
-            AND (
-              ("shares"."subject_type" = 'user' AND "shares"."subject_id" = ${userId})
-              OR ("shares"."subject_type" = 'org' AND "shares"."subject_id" = "artifacts"."org_id" AND m."role" <> 'guest')
-            )
         )
       END
       FROM "org_members" m
       WHERE m."org_id" = "artifacts"."org_id" AND m."user_id" = ${userId} AND m."removed_at" IS NULL
     )
   END)`
+}
+
+/**
+ * 共有のプロジェクトからの強さ（0〜3）。`artifactRoleSql` の中だけで使う（外の `m` は、今の所属の行）。
+ * **決まりは ./access.ts の `projectItemRole` と同じ**: 項目のフォルダ（同じ組織）の `project_id` が指すプロジェクト
+ * （いちばん上のフォルダも同じ組織）が、
+ * `shared_at` が入っていて `paused_at` が空のときだけ。外されていないメンバーの役割（`manager` は編集と同じ 3）と、
+ * 「組織の全員」の役割（ゲストには当てない）の大きいほう。知らない言葉は 0。
+ *
+ * 速さのため（SPEC_projects 11.2）: 置き場の無い項目と、生きている共有のプロジェクトが1つも無いときは、行ごとの
+ * 引き当てをしない（後の条件は、相関の無い問い合わせなので、文ごとに1回だけ数えられる）。答えは変わらない（どちらも 0）。
+ */
+function projectRankSql(userId: string): SQL {
+  return sql`CASE WHEN "artifacts"."folder_id" IS NULL
+    OR NOT EXISTS (SELECT 1 FROM "projects" WHERE "projects"."shared_at" IS NOT NULL AND "projects"."paused_at" IS NULL)
+    THEN 0 ELSE COALESCE((
+    SELECT MAX(
+      COALESCE((
+        SELECT CASE pm."role" WHEN 'manager' THEN 3 WHEN 'editor' THEN 3 WHEN 'commenter' THEN 2 WHEN 'viewer' THEN 1 ELSE 0 END
+        FROM "project_members" pm
+        WHERE pm."project_id" = p."folder_id" AND pm."user_id" = ${userId} AND pm."removed_at" IS NULL
+      ), 0),
+      CASE WHEN m."role" = 'guest' THEN 0
+        ELSE (CASE p."org_role" WHEN 'editor' THEN 3 WHEN 'commenter' THEN 2 WHEN 'viewer' THEN 1 ELSE 0 END) END
+    )
+    FROM "folders" pf
+    JOIN "folders" top ON top."id" = pf."project_id" AND top."org_id" = "artifacts"."org_id"
+    JOIN "projects" p ON p."folder_id" = pf."project_id"
+    WHERE pf."id" = "artifacts"."folder_id" AND pf."org_id" = "artifacts"."org_id"
+      AND p."shared_at" IS NOT NULL AND p."paused_at" IS NULL
+  ), 0) END`
 }
 
 /**

@@ -9,14 +9,17 @@ import {
   deleteSlide,
   duplicateSlide,
   moveSlide,
+  readChapters,
   readSlides,
   readSlotNodes,
+  setChapter,
   setLayout,
   setSlotNodes,
   slideKey,
   slidesKv,
   slotRoot,
   slotRootName,
+  type TabSlot,
 } from '@app/slides'
 import * as Y from 'yjs'
 import { seedArtifact, seedCast, seedShare } from '../db/seed'
@@ -26,6 +29,7 @@ import { type FakeClient, type RoomHarness, loadRoomClass, makeRoomHarness } fro
 import { ROOM_HEADER, ROOM_PATH } from '../room/wire'
 import { makeDb } from '../test/harness'
 import { slidesCleanupUpdate } from './cleanup'
+import { publicSlides } from '../routes/public'
 import { slidesRules } from './rules'
 
 const Room = await loadRoomClass(mock.module)
@@ -68,8 +72,23 @@ const bullets = (...items: string[]): DocNode => ({
   content: items.map((t) => ({ type: 'listItem', content: [para(t)] })),
 })
 
+/** rows 行 × cols 列の表（TQ-10）。 */
+const table = (rows: number, cols: number): DocNode => ({
+  type: 'table',
+  content: Array.from({ length: rows }, (_, r) => ({
+    type: 'tableRow',
+    content: Array.from({ length: cols }, (_, c) => ({ type: 'tableCell', content: [para(`${r}-${c}`)] })),
+  })),
+})
+/** ```chart の塊（TQ-10）。 */
+const chart = (text: string): DocNode => ({
+  type: 'codeBlock',
+  attrs: { language: 'chart' },
+  content: [{ type: 'text', text }],
+})
+
 /** 欄の見える文字（段落ごとに改行）。 */
-const slotText = (doc: Y.Doc, slideId: string, slot: 'title' | 'subtitle' | 'body' | 'body2' | 'image') => {
+const slotText = (doc: Y.Doc, slideId: string, slot: TabSlot) => {
   const walk = (n: DocNode): string => (typeof n.text === 'string' ? n.text : (n.content ?? []).map(walk).join(''))
   return readSlotNodes(doc, slideId, slot).map(walk).join('\n')
 }
@@ -161,17 +180,36 @@ describe('writing slides', () => {
     expect(slotText(roomDoc(harness), ids[1]!, 'body')).toBe('biclnext\n11a')
   })
 
+  test('an image in an image slot cannot carry a caption (TE-1, S8); the caption attribute alone is refused', async () => {
+    const { harness, a, ids } = await twoPeople()
+    setLayout(a.doc, ids[1]!, 'image_left')
+    setSlotNodes(a.doc, ids[1]!, 'image', [{ type: 'image', attrs: { attachment: 'a'.repeat(32), alt: 'chart' } }])
+    await harness.settle()
+    expect(refused(a)).toEqual([])
+    const image = slotRoot(a.doc, ids[1]!, 'image').get(0) as Y.XmlElement
+    image.setAttribute('caption', '説明' as never)
+    await harness.settle()
+    expect(refused(a)).toEqual(['content'])
+    expect(readSlotNodes(roomDoc(harness), ids[1]!, 'image')[0]?.attrs?.caption ?? null).toBeNull()
+  })
+
   test('viewers cannot write; a screen on another rules version cannot either', async () => {
     const { harness, viewer, owner, connect } = await setup()
     const v = await connect(viewer)
+    // 前の版の画面は、門（TG-1。room-slides-gate.test.ts）で、中身を受けずに閉じる。後の版の画面（デプロイの間）は
+    // 読むだけでつながり、書き込みは rules-mismatch で断る。
     const old = await connect(owner, { rules: SLIDES_RULES_TARGET - 1 })
+    const ahead = await connect(owner, { rules: SLIDES_RULES_TARGET + 1 })
     expect(v.hello()).toMatchObject({ canEdit: false })
     expect(old.hello()).toMatchObject({ canEdit: false, rulesOk: false })
+    expect(old.closeCode).not.toBeNull()
+    expect(ahead.hello()).toMatchObject({ canEdit: false, rulesOk: false })
     createDeck(v.doc, [{ layout: 'content' }])
     createDeck(old.doc, [{ layout: 'content' }])
+    createDeck(ahead.doc, [{ layout: 'content' }])
     await harness.settle()
     expect(refused(v)).toEqual(['read-only'])
-    expect(refused(old)).toEqual(['rules-mismatch'])
+    expect(refused(ahead)).toEqual(['rules-mismatch'])
     expect(readSlides(roomDoc(harness))).toEqual([])
   })
 })
@@ -214,12 +252,81 @@ describe('updates outside the slide rules are refused; only that connection stop
       'slides.slot-part',
     ],
     [
-      'a table in a body slot',
+      'a table in a title slot (TQ-10: tables are for body slots only)',
+      (c, ids) => docModel.insert(slotRoot(c.doc, ids[1]!, 'title'), 1, [table(1, 1)]),
+      'slides.slot-part',
+    ],
+    [
+      'a table with 9 rows in a body slot (TQ-10: 8 rows at most)',
+      (c, ids) => docModel.insert(slotRoot(c.doc, ids[1]!, 'body'), 0, [table(9, 2)]),
+      'slides.slot-shape',
+    ],
+    [
+      'a table with 6 columns in a body slot (TQ-10: 5 columns at most)',
+      (c, ids) => docModel.insert(slotRoot(c.doc, ids[1]!, 'body'), 0, [table(2, 6)]),
+      'slides.slot-shape',
+    ],
+    [
+      'a second chart in the same body slot (TQ-10: one chart per slot)',
+      (c, ids) => docModel.insert(slotRoot(c.doc, ids[1]!, 'body'), 0, [chart('a,1'), chart('b,2')]),
+      'slides.slot-shape',
+    ],
+    [
+      'a code block with another language (TQ-10: only ```chart)',
       (c, ids) =>
         docModel.insert(slotRoot(c.doc, ids[1]!, 'body'), 0, [
-          { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [para('x')] }] }] },
+          { type: 'codeBlock', attrs: { language: 'js' }, content: [{ type: 'text', text: 'x' }] },
+        ]),
+      'slides.slot-attr',
+    ],
+    [
+      'a code block with no language (TQ-10: only ```chart)',
+      (c, ids) =>
+        docModel.insert(slotRoot(c.doc, ids[1]!, 'body'), 0, [
+          { type: 'codeBlock', attrs: { language: null }, content: [{ type: 'text', text: 'x' }] },
+        ]),
+      'slides.slot-shape',
+    ],
+    [
+      'an image in the notes (TQ-10: notes are text only)',
+      (c, ids) =>
+        docModel.insert(slotRoot(c.doc, ids[1]!, 'notes'), 0, [
+          { type: 'image', attrs: { attachment: 'a'.repeat(32) } },
         ]),
       'slides.slot-part',
+    ],
+    [
+      'a table in the notes',
+      (c, ids) => docModel.insert(slotRoot(c.doc, ids[1]!, 'notes'), 0, [table(1, 1)]),
+      'slides.slot-part',
+    ],
+    [
+      'a line break in the notes',
+      (c, ids) =>
+        docModel.insert(slotRoot(c.doc, ids[1]!, 'notes'), 0, [
+          { type: 'paragraph', content: [{ type: 'text', text: 'a' }, { type: 'hardBreak' }] },
+        ]),
+      'slides.slot-part',
+    ],
+    [
+      'a chapter title that is blank',
+      (c, ids) => slidesKv(c.doc).set(slideKey(ids[1]!, 's'), { title: '  ' }),
+      'slides.bad-value',
+    ],
+    [
+      'a chapter record with another field',
+      (c, ids) => slidesKv(c.doc).set(slideKey(ids[1]!, 's'), { title: 'Part', x: 1 }),
+      'slides.bad-value',
+    ],
+    [
+      'a chapter title over 80 characters',
+      (c, ids) => slidesKv(c.doc).set(slideKey(ids[1]!, 's'), { title: 'a'.repeat(81) }),
+      'slides.bad-value',
+    ],
+    [
+      'a chapter for a slide that is not in the map',
+      (c) => slidesKv(c.doc).set(slideKey('lAAAAAAAAAA', 's'), { title: 'Part' }),
+      'slides.orphan-chapter',
     ],
     [
       'a list nested three levels',
@@ -243,6 +350,26 @@ describe('updates outside the slide rules are refused; only that connection stop
     [
       'a list in a title slot',
       (c, ids) => docModel.insert(slotRoot(c.doc, ids[1]!, 'title'), 1, [bullets('x')]),
+      'slides.slot-part',
+    ],
+    [
+      'a callout in a body slot (TE-1: documents allow it, slides do not)',
+      (c, ids) =>
+        docModel.insert(slotRoot(c.doc, ids[1]!, 'body'), 0, [
+          { type: 'callout', attrs: { kind: 'note' }, content: [para('x')] },
+        ]),
+      'slides.slot-part',
+    ],
+    [
+      'a gallery in a body slot (TE-1)',
+      (c, ids) =>
+        docModel.insert(slotRoot(c.doc, ids[1]!, 'body'), 0, [
+          {
+            type: 'gallery',
+            attrs: { columns: null },
+            content: [{ type: 'image', attrs: { attachment: 'a'.repeat(32) } }],
+          },
+        ]),
       'slides.slot-part',
     ],
     [
@@ -281,7 +408,7 @@ describe('updates outside the slide rules are refused; only that connection stop
     ],
     [
       'a slot with an unknown slot name',
-      (c, ids) => c.doc.getXmlFragment(`body:${ids[1]}-notes`).insert(0, [new Y.XmlElement('paragraph')]),
+      (c, ids) => c.doc.getXmlFragment(`body:${ids[1]}-speaker`).insert(0, [new Y.XmlElement('paragraph')]),
       'doc.unknown-tab',
     ],
     [
@@ -472,6 +599,88 @@ describe('writes that are not refused (a correct screen is never told to discard
     expect(readSlotNodes(doc, ids[0]!, 'body')).toEqual([])
     // 片づけの更新は、消す印だけ（新しい項目を作らない）。
     expect(Y.decodeUpdate(result!.updates![0]!).structs).toEqual([])
+  })
+})
+
+describe('TQ-10: speaker notes, tables and charts in a body slot, chapters', () => {
+  test('notes, a table, a chart (with newlines) and a chapter written by a person are kept and answered by the read port; the public link has no notes', async () => {
+    const { harness, a, b, ids, id } = await twoPeople()
+    setSlotNodes(a.doc, ids[1]!, 'notes', [para('Say hello', [{ type: 'bold' }]), bullets('point 1', 'point 2')])
+    setSlotNodes(b.doc, ids[2]!, 'body', [table(8, 5)])
+    setSlotNodes(b.doc, ids[2]!, 'body2', [chart('Q1,10\nQ2,20\nQ3,15')])
+    setChapter(a.doc, ids[1]!, 'Part 1')
+    await harness.settle()
+    expect(refused(a)).toEqual([])
+    expect(refused(b)).toEqual([])
+    for (const doc of [roomDoc(harness), a.doc, b.doc]) {
+      expect(slotText(doc, ids[1]!, 'notes')).toBe('Say hello\npoint 1point 2')
+      expect(readSlotNodes(doc, ids[2]!, 'body').map((n) => n.type)).toEqual(['table'])
+      expect(slotText(doc, ids[2]!, 'body2')).toBe('Q1,10\nQ2,20\nQ3,15')
+      expect(readChapters(doc)).toEqual([{ title: 'Part 1', first_slide: ids[1], count: 2 }])
+    }
+    const body = (await read(harness, id, b.userId)).body as {
+      slides: { id: string; notes: { rev: number; nodes: DocNode[] }; chapter: string | null; hidden: string[] }[]
+    }
+    const byId = new Map(body.slides.map((s) => [s.id, s]))
+    expect(byId.get(ids[1]!)!.chapter).toBe('Part 1')
+    expect(byId.get(ids[0]!)!.chapter).toBeNull()
+    expect(byId.get(ids[1]!)!.notes.nodes.length).toBe(2)
+    expect(byId.get(ids[1]!)!.notes.rev).toBeGreaterThan(0)
+    // ノートは隠れた欄の名前にも出ない。
+    expect(byId.get(ids[1]!)!.hidden).toEqual([])
+    expect(byId.get(ids[0]!)!.notes).toEqual({ rev: 0, nodes: [] })
+    // 公開リンクの中身には、ノートも章の名前も出ない。
+    const pub = JSON.stringify(publicSlides(roomDoc(harness)))
+    expect(pub).not.toContain('Say hello')
+    expect(pub).not.toContain('Part 1')
+    expect(pub).toContain('Q1,10')
+  })
+
+  test('notes: typing past 5,000 characters is refused; deleting from full notes is fine', async () => {
+    const { harness, a, b, ids } = await twoPeople()
+    setSlotNodes(a.doc, ids[1]!, 'notes', [para('x'.repeat(5000))])
+    await harness.settle()
+    expect(refused(a)).toEqual([])
+    ;((slotRoot(b.doc, ids[1]!, 'notes').get(0) as Y.XmlElement).get(0) as Y.XmlText).delete(0, 1)
+    await harness.settle()
+    expect(refused(b)).toEqual([])
+    ;((slotRoot(a.doc, ids[1]!, 'notes').get(0) as Y.XmlElement).get(0) as Y.XmlText).insert(0, 'yy')
+    await harness.settle()
+    expect(a.rejections()[0]).toMatchObject({ detail: 'slides.slot-too-long' })
+  })
+
+  test('a person may remove a chapter; deleting the first slide of a chapter moves the mark to the next slide in the same change', async () => {
+    const { harness, a, b, ids } = await twoPeople()
+    setChapter(a.doc, ids[0]!, 'Intro')
+    setChapter(a.doc, ids[2]!, 'Body')
+    await harness.settle()
+    setChapter(b.doc, ids[2]!, null)
+    deleteSlide(a.doc, ids[0]!)
+    await harness.settle()
+    expect(refused(a)).toEqual([])
+    expect(refused(b)).toEqual([])
+    for (const doc of [roomDoc(harness), a.doc, b.doc]) {
+      expect(readChapters(doc)).toEqual([{ title: 'Intro', first_slide: ids[1], count: 2 }])
+      expect(slidesKv(doc).has(slideKey(ids[0]!, 's'))).toBe(false)
+    }
+  })
+
+  test('a chapter or notes written to a slide someone deleted at the same time: not refused; the room cleans them', async () => {
+    const { harness, a, b, ids } = await twoPeople()
+    setSlotNodes(a.doc, ids[1]!, 'notes', [para('old notes')])
+    await harness.settle()
+    deleteSlide(a.doc, ids[1]!)
+    setChapter(b.doc, ids[1]!, 'Late')
+    docModel.insert(slotRoot(b.doc, ids[1]!, 'notes'), 1, [para('typed at the same time')])
+    await harness.settle()
+    expect(refused(a)).toEqual([])
+    expect(refused(b)).toEqual([])
+    for (const doc of [roomDoc(harness), a.doc, b.doc]) {
+      expect(readSlotNodes(doc, ids[1]!, 'notes')).toEqual([])
+      expect(slidesKv(doc).has(slideKey(ids[1]!, 's'))).toBe(false)
+      expect(readChapters(doc)).toEqual([])
+    }
+    expect(slidesCleanupUpdate(roomDoc(harness), ids)).toBeNull()
   })
 })
 

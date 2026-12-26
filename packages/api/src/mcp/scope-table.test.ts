@@ -478,7 +478,8 @@ export async function scopeWorld() {
   async function bearerFor(row: Row): Promise<string> {
     const userId = row.who === 'owner' ? cast.owner : cast.commenter
     if (row.via === 'api_key') return w.key(userId, row.scopes as readonly ApiKeyScope[])
-    const tokens = await w.connect({ userId, scope: row.scopes.join(' ') })
+    // 画面で、頼んだ範囲だけに印を付ける（更新の方式を名乗るクライアントには、画面が offline_access を足して見せる）。
+    const tokens = await w.connect({ userId, scope: row.scopes.join(' '), scopes: [...row.scopes] })
     const granted = tokens.scope.split(' ').sort()
     // 同意の画面は、読む権限を外せない（足して見せる）。頼んだとおりに付いたことを確かめる。
     const wanted = [...new Set(['artifacts:read', ...row.scopes])].sort()
@@ -763,6 +764,7 @@ describe('R1: an old grant never gains comments:reply by itself', () => {
       userId: s.cast.owner,
       clientId: old.clientId,
       scope: 'artifacts:read comments:reply',
+      scopes: ['artifacts:read', 'comments:reply'],
     })
     expect(again.scope.split(' ').sort()).toEqual(['artifacts:read', 'comments:reply'])
     const answered = await s.w.callTool(again.access_token, 'reply_comment', { thread_id: f.sent, body: '見ました' })

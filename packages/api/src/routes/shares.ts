@@ -644,7 +644,7 @@ function linkKeyUnavailable(c: Ctx) {
     apiError(
       'link_key_unavailable',
       'Public links cannot be made or copied on this server right now.',
-      'Ask an administrator to set LINK_TOKEN_KEY (see the self-host guide).',
+      'Ask an administrator to set LINK_TOKEN_KEY (see section 2c of docs/en/self-host.md).',
     ),
     API_STATUS.unavailable,
   )

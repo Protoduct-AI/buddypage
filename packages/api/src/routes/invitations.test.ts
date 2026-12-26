@@ -9,7 +9,7 @@ import { Hono } from 'hono'
 import { onError } from '../db/client'
 import { auditLog, artifacts, invitations, mailOutbox, orgMembers, shares, TABLE_NAMES, users } from '../db/schema'
 import { seedApiKey, seedArtifact, seedCast, seedMember, seedOrg, seedUser } from '../db/seed'
-import { deliverMail } from '../mail/deliver'
+import { INVITE_KEEP_AFTER_EXPIRY_DAYS, deliverMail, purgeMail } from '../mail/deliver'
 import { LOGIN_PROVIDERS } from '../login-providers'
 import { makeDb } from '../test/harness'
 import type { AppEnv, Person, SessionPerson } from '../types'
@@ -41,7 +41,7 @@ function fakeMail() {
   }
 }
 
-async function fixture(o: { mail?: 'none' | 'cloudflare'; login?: 'access' | 'cloud' } = {}) {
+async function fixture(o: { mail?: 'none' | 'cloudflare'; login?: 'access' | 'cloud'; caps?: string } = {}) {
   const db = makeDb()
   const clock = { now: NOW }
   const cast = await seedCast(db, { now: NOW })
@@ -55,6 +55,7 @@ async function fixture(o: { mail?: 'none' | 'cloudflare'; login?: 'access' | 'cl
     MAIL_PROVIDER: o.mail ?? 'none',
     MAIL_FROM: 'notify@example.com',
     MAIL: mail.binding,
+    ...(o.caps ? { MAIL_CAPS: o.caps } : {}),
     RL_WRITE: { limit: async () => ({ success: true }) },
   } as unknown as AppEnv['Bindings']
   const app = new Hono<AppEnv>()
@@ -455,6 +456,46 @@ describe('accepting', () => {
   })
 })
 
+describe('clearing invitations nobody accepted', () => {
+  test('expired and cancelled invitations are deleted 30 days after they expire; accepted ones stay; the purge is safe to repeat', async () => {
+    const t = await fixture()
+    const expired = await t.invite(await t.emailOf(t.cast.member), 'viewer')
+    const cancelled = await t.invite(await t.emailOf(t.cast.outsider), 'viewer')
+    expect((await t.call('DELETE', `/invitations/${cancelled.body.invitation.id}`)).status).toBe(200)
+    const accepted = await t.invite(await t.emailOf(t.cast.editor), 'viewer')
+    expect((await t.accept(accepted.token as string, t.cast.editor)).status).toBe(200)
+    const ids = () =>
+      t.db
+        .select({ id: invitations.id })
+        .from(invitations)
+        .then((rows) => rows.map((r) => r.id).sort())
+    const all = [expired.body.invitation.id, cancelled.body.invitation.id, accepted.body.invitation.id].sort()
+    const expiresAt = NOW + INVITE_LIMITS.ttlMs
+    // 期限の 30 日後ちょうどまでは残す。
+    await purgeMail(t.db, expiresAt + INVITE_KEEP_AFTER_EXPIRY_DAYS * DAY)
+    expect(await ids()).toEqual(all)
+    // それを過ぎたら、受けていない2つ（期限切れ・取り消し）を消す。受けた招待は残る。
+    await purgeMail(t.db, expiresAt + INVITE_KEEP_AFTER_EXPIRY_DAYS * DAY + 1)
+    expect(await ids()).toEqual([accepted.body.invitation.id])
+    const left = await t.db.select().from(invitations)
+    expect(left.map((r) => r.email)).toEqual([await t.emailOf(t.cast.editor)])
+    // もう一度回しても同じ。受けた人の共有はそのまま。
+    await purgeMail(t.db, expiresAt + 400 * DAY)
+    expect(await ids()).toEqual([accepted.body.invitation.id])
+    expect(await t.shareOf(t.cast.doc, t.cast.editor)).toBeDefined()
+  })
+
+  test('a pending invitation (not yet expired) is never cleared', async () => {
+    const t = await fixture()
+    t.clock.now = NOW + 100 * DAY
+    const pending = await t.invite(await t.emailOf(t.cast.member), 'viewer')
+    await purgeMail(t.db, NOW + 100 * DAY + 1)
+    expect((await t.db.select({ id: invitations.id }).from(invitations)).map((r) => r.id)).toEqual([
+      pending.body.invitation.id,
+    ])
+  })
+})
+
 describe('managing invitations', () => {
   test('inviting the same address again replaces the old link; a new link can be made and the old one stops', async () => {
     const t = await fixture()
@@ -635,6 +676,23 @@ describe('mail', () => {
     for (const r of await t.db.select().from(mailOutbox)) expect(r.linkPath).toBe('/invite')
   })
 
+  // TV-2（12/9 本番の通し試験のつまずき2）: 名前の無い人の招待の件名は「ほかの利用者」。表示名を入れた後の招待は、その名前で出る。
+  test('the subject names the inviter from users.name at sending time; with no name it says "another user"', async () => {
+    const t = await fixture({ mail: 'cloudflare' })
+    await t.db.update(users).set({ name: null }).where(eq(users.id, t.cast.owner))
+    await t.invite('nameless@example.org', 'viewer')
+    await deliverMail(t.env as never, NOW + 60_000, { db: t.db })
+    expect(t.mail.sent).toHaveLength(1)
+    expect(t.mail.sent[0].subject).toContain('Another user')
+    // 表示名を入れた（PUT /api/me/name が書く列）直後の招待は、その名前で出る。
+    await t.db.update(users).set({ name: '山田 花子' }).where(eq(users.id, t.cast.owner))
+    await t.invite('named@example.org', 'viewer')
+    await deliverMail(t.env as never, NOW + 120_000, { db: t.db })
+    expect(t.mail.sent).toHaveLength(2)
+    expect(t.mail.sent[1].subject).toContain('山田 花子')
+    expect(t.mail.sent[1].subject).not.toContain('Another user')
+  })
+
   test('a mail waiting to be sent is dropped when the invitation is accepted, and when the inviter can no longer share', async () => {
     const t = await fixture({ mail: 'cloudflare' })
     const a = await t.invite(await t.emailOf(t.cast.member), 'viewer')
@@ -676,6 +734,17 @@ describe('mail', () => {
     for (const d of docs) results.push(await t.invite(email, 'viewer', d))
     expect(results.map((r) => r.body.mail)).toEqual(['queued', 'queued', 'queued', 'not_sent'])
     expect(results.every((r) => r.status === 201)).toBe(true)
+  })
+
+  test('TU-3: over the global mail cap the invitation is still made and usable by link (mail not sent, same answer)', async () => {
+    const t = await fixture({ mail: 'cloudflare', caps: '{"invitesPerDay": 2}' })
+    const results = []
+    for (const email of ['a@example.org', 'b@example.org', 'c@example.org']) results.push(await t.invite(email))
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201])
+    expect(results.map((r) => r.body.mail)).toEqual(['queued', 'queued', 'not_sent'])
+    expect(typeof results[2]?.body.url).toBe('string')
+    // 答えに「全体の上限」とは出さない（外から全体の量を探らせない）。
+    expect(JSON.stringify(results[2]?.body)).not.toMatch(/global|limit/i)
   })
 
   test('on the cloud login the Access note is off', async () => {
