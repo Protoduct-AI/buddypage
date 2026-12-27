@@ -3,7 +3,10 @@
 
 # BuddyPage
 
-**One workspace where you and all your AI agents edit the same docs, boards, sheets, slides and pages. Runs on your own Cloudflare account.**
+**For anyone who has lost track of what their AI made.**<br>
+**For anyone going back and forth between Claude and Codex.**
+
+BuddyPage keeps your docs, boards, sheets, slides and pages in one place, where you or your AI can pick them up again. It runs on your own Cloudflare account.
 
 BuddyPage is 0.x until 1.0.0, so things may still change.
 
